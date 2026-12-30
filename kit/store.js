@@ -183,6 +183,13 @@ export function openStore({ manifest, backend = indexedDBBackend({ app: manifest
     return null;
   };
 
+  // A text that can be remembered as what a destination holds, or why not.
+  function parseSaved(text) {
+    const parsed = parse(text, manifest);
+    if (parsed.ok && parsed.copy) return refused('is-copy', 'This is a copy, so it is not a place to save to.');
+    return parsed;
+  }
+
   const copyWarnings = (warnings, copy) => (warnings ?? []).map(one => ({ ...one, copy }));
 
   // Records that the selected ones point at, which the backup has and the data in hand does not show by itself.
@@ -419,22 +426,43 @@ export function openStore({ manifest, backend = indexedDBBackend({ app: manifest
         warnings: [...copyWarnings(stored.warnings, 'stored'), ...copyWarnings(parsed.warnings, 'incoming')],
         ...structuredClone(lost),
       });
-      replacements.set(review, { mark, next: serialize(incoming) });
+      replacements.set(review, { mark, next: serialize(incoming), fileId: incoming.fileId });
       return review;
     },
 
     // Replace is never a merge. `backup` must be the stored text, which the user has been given as a file.
-    async replace(review, { backup } = {}) {
+    // In the same step: `device` values ({key: value}, `undefined` deletes) and `lastSaved` texts
+    // ([{destination, text}], checked as `setLastSaved` checks, against the incoming data) are written. With
+    // `discard: true`, everything the store holds is cleared first and no undo copy is kept.
+    async replace(review, { backup, device = {}, lastSaved = [], discard = false } = {}) {
       const held = replacements.get(review);
       if (!held) return refused('unknown-review', 'Look at what would be replaced again.');
-      return backend.transact([DATA], read => {
+      const extra = {};
+      for (const [key, value] of Object.entries(device)) {
+        if (!isDeviceKey(key)) return refused('bad-key', 'A device key is a non-empty string.');
+        extra[DEVICE + key] = value;
+      }
+      for (const { destination, text } of lastSaved) {
+        const parsed = parseSaved(text);
+        if (!parsed.ok) return parsed;
+        if (parsed.data.fileId !== held.fileId) {
+          return refused('different-file', 'The data that takes its place is not what that text belongs to.');
+        }
+        extra[savedKey(destination, held.fileId)] = { text, at: new Date(now()).toISOString() };
+      }
+      const clear = discard === true;
+      const result = await backend.transact([DATA], read => {
         const raw = read[DATA];
         if (raw !== held.mark) return { result: refused('changed', 'The data changed since this review. Look again.') };
         if (raw !== undefined && backup !== raw) {
           return { result: refused('backup-required', 'Download a backup of the data as it is now first.') };
         }
-        return { writes: { [DATA]: held.next, [UNDO]: undoRecord(raw, held.next, 'replace') }, result: ok() };
+        const undo = !clear && { [UNDO]: undoRecord(raw, held.next, 'replace') };
+        return { clear, writes: { [DATA]: held.next, ...undo, ...extra }, result: ok() };
       });
+      // The data let go of is not held on to in memory either.
+      if (clear && result.ok) kept = undefined;
+      return result;
     },
 
     // The records that a backup holds differently: [{collection, id, current, backup, currentLive, backupLive}].
@@ -534,9 +562,8 @@ export function openStore({ manifest, backend = indexedDBBackend({ app: manifest
 
     // What was last written to one destination for one data file. Give exactly the text written there.
     async setLastSaved(destination, text) {
-      const parsed = parse(text, manifest);
+      const parsed = parseSaved(text);
       if (!parsed.ok) return parsed;
-      if (parsed.copy) return refused('is-copy', 'This is a copy, so it is not a place to save to.');
       const key = savedKey(destination, parsed.data.fileId);
       // Only beside the data it is a text of: a late save must not put file text back after a removal.
       return backend.transact([DATA, key], read => {

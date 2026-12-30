@@ -64,6 +64,12 @@ export function openDrafts({ folder, storage } = {}) {
       else remove(accountId);
     },
     remove,
+    // Writes what is typed once more. False if a reload would not bring it back.
+    keep(accountId, form) {
+      if (retired) return true;
+      this.set(accountId, form);
+      return !formHasContent(form) || JSON.stringify(this.get(accountId)) === JSON.stringify(form);
+    },
     // The register it belongs to has gone: what is still typed into the old window is not kept.
     retire() { retired = true; },
   };
@@ -125,10 +131,103 @@ export function openFailed({ folder, storage } = {}) {
       changed();
     },
     onChange(run) { listeners.push(run); },
+    // False if a reload would not bring the list back as it is.
+    kept() {
+      const held = attempt(s => s.getItem(key));
+      return items.length ? held === JSON.stringify(items) : true;
+    },
     // As for the last account. What it holds is let go.
     retire() {
       retired = true;
       items = [];
     },
+  };
+}
+
+// The statement date and balance typed for each account being reconciled, per tab, as text. The ticks are in the data.
+export function openStatements({ folder, storage } = {}) {
+  if (!folder) throw new Error('Give the folder.');
+  const key = accountId => `gonkulator:${APP_ID}:${folder}:statement:${accountId}`;
+  let retired = false;
+  const attempt = work => {
+    try {
+      return work(storage ?? globalThis.sessionStorage);
+    } catch {
+      return null;
+    }
+  };
+  return {
+    get: accountId => attempt(s => JSON.parse(s.getItem(key(accountId)))),
+    // False if a reload would not bring it back.
+    set(accountId, typed) {
+      if (retired) return true;
+      return attempt(s => {
+        if (typed) s.setItem(key(accountId), JSON.stringify(typed));
+        else s.removeItem(key(accountId));
+        return true;
+      }) === true;
+    },
+    retire() { retired = true; },
+  };
+}
+
+// A bank import not yet made or cancelled, per tab: what was read from the file (`file`, written once) and what has
+// been chosen (`state`). The file's content is in storage only until Import, Cancel or leaving the register.
+export function openImports({ folder, storage } = {}) {
+  if (!folder) throw new Error('Give the folder.');
+  const key = name => `gonkulator:${APP_ID}:${folder}:${name}`;
+  let retired = false;
+  const attempt = work => {
+    try {
+      return work(storage ?? globalThis.sessionStorage);
+    } catch {
+      return null;
+    }
+  };
+  // False if a reload would not bring it back.
+  const put = (name, value) => retired || attempt(s => {
+    if (value) s.setItem(key(name), JSON.stringify(value));
+    else s.removeItem(key(name));
+    return true;
+  }) === true;
+  return {
+    file: () => attempt(s => JSON.parse(s.getItem(key('importFile')))),
+    state: () => attempt(s => JSON.parse(s.getItem(key('import')))),
+    setFile(file) {
+      // An older file must not be left for the new choices.
+      if (!retired) attempt(s => s.removeItem(key('importFile')));
+      return put('importFile', file);
+    },
+    setState: state => put('import', state),
+    clear() {
+      attempt(s => {
+        s.removeItem(key('importFile'));
+        s.removeItem(key('import'));
+      });
+    },
+    retire() { retired = true; },
+  };
+}
+
+// The budget setup guide, per tab: its place and what is chosen but not yet written.
+export function openSetup({ folder, storage } = {}) {
+  if (!folder) throw new Error('Give the folder.');
+  const key = `gonkulator:${APP_ID}:${folder}:setup`;
+  let retired = false;
+  const attempt = work => {
+    try {
+      return work(storage ?? globalThis.sessionStorage);
+    } catch {
+      return null;
+    }
+  };
+  return {
+    get: () => attempt(s => JSON.parse(s.getItem(key))),
+    // False if a reload would not bring it back.
+    set: value => retired || attempt(s => {
+      s.setItem(key, JSON.stringify(value));
+      return true;
+    }) === true,
+    retire() { retired = true; },
   };
 }

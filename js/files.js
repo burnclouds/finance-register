@@ -32,7 +32,9 @@ export function askPermission(handle) {
 
 // Writes `text` over a file that still holds `expected`, and reads it back. The file changes only on close(), so it is
 // read once more just before. A sync program can still write in the last instant.
-export async function writeChecked(handle, text, expected) {
+export async function writeChecked(handle, text, expected, watch) {
+  // A Drive file guards its own write (drivefile.js).
+  if (handle.write) return handle.write(text, expected, watch);
   let writable;
   const giveUp = async () => {
     try {

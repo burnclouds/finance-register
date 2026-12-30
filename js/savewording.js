@@ -1,5 +1,9 @@
 // Words for opening and saving: the line by Quick Save, the review of a merge, and what a save reports. No DOM.
 
+import { describePattern } from './recurring.js';
+import { SKIPPED } from './recurringcommands.js';
+import { notRecordedThen } from './schema.js';
+import { isNewStatement } from './unsaved.js';
 import { categoryLabels } from './view.js';
 import { FIELD_NAMES, TYPE_NAMES, droppedLines, money } from './wording.js';
 
@@ -8,6 +12,12 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // ---------------------------------------------------------------- the header
 
 export function targetLine(status) {
+  if (status.destination === 'drive') {
+    const line = status.target ? `Quick Save writes to ${status.target.name} in Google Drive.`
+      : 'Quick Save goes to Google Drive, and has no file there yet.';
+    if (status.drive === 'on' || status.drive === 'loading') return line;
+    return `${line} Google Drive cannot be used now${status.drive === 'off' ? ': it is not set up on this site' : ''}.`;
+  }
   if (!status.pickers) return 'Quick Save downloads a copy of your data.';
   return status.target ? `Quick Save writes to ${status.target.name}.` : 'Quick Save has no file yet.';
 }
@@ -57,13 +67,20 @@ export function recordText(collection, record, names) {
       const what = record.type === 'transfer'
         ? `transfer ${names.account(record.fromAccountId)} to ${names.account(record.toAccountId)}`
         : `${record.payee || '(no payee)'} in ${names.account(record.accountId)}`;
-      return `${record.date} ${what} ${money(record.amountCents)}`;
+      // A skipped repeat is a deletion mark with a time of long ago (recurringcommands.js).
+      const skipped = record.id?.startsWith('rec:') && record.deletedAt === SKIPPED ? ' (skipped repeat)' : '';
+      return `${record.date} ${what} ${money(record.amountCents)}${skipped}`;
     }
     case 'annualBudgets': return `Yearly budget for ${budget(record.id, names)}: ${money(record.annualCents)}`;
     case 'budgetMonths': return `Budget for ${budget(record.id, names)}: ${money(record.budgetedCents)}`;
+    case 'budgetCovers':
+      return `Cover in ${record.month}: ${money(record.amountCents)} from ${names.category(record.fromCategoryId)} to ${
+        names.category(record.toCategoryId)}`;
     case 'statementCheckpoints':
-      return `Statement of ${names.account(record.accountId)} on ${record.statementDate}: ${money(record.endingBalanceCents)}`;
-    case 'recurringRules': return `Repeating entry ${record.template?.payee ?? ''}`.trim();
+      return `Statement of ${names.account(record.accountId)} dated ${record.statementDate}`;
+    case 'recurringRules': return record.template?.type === 'transfer'
+      ? `Repeating transfer ${names.account(record.template.fromAccountId)} to ${names.account(record.template.toAccountId)}`
+      : `Repeating entry ${record.template?.payee ?? ''}`.trim();
     case 'importProfiles': return `Import settings for ${record.institution}`;
     case 'aliases': return `Payee name ${record.name}, the same as ${record.sameAs}`;
     case 'settings': return 'Settings';
@@ -86,14 +103,18 @@ const MORE_NAMES = {
   weekStart: 'first day of the week', postedDate: 'posted date', sortOrder: 'place in the day',
   annualCents: 'yearly amount', budgetedCents: 'budgeted amount', remainderMonth: 'month of the remainder',
   closedReason: 'closing reason', convertedTo: 'converted to', convertedFrom: 'converted from',
-  reimportedFrom: 'added again from', sameAs: 'same as', enteredBy: 'entered by',
+  template: 'details', pattern: 'schedule', reimportedFrom: 'added again from', pairedFrom: 'paired with', answers: 'stands for the repeating item of', bankCategory: 'bank’s category', statementDate: 'statement date', month: 'month', fromCategoryId: 'from category', toCategoryId: 'to category', sameAs: 'same as', enteredBy: 'entered by',
 };
 // The app's own bookkeeping.
-const HIDDEN = /(^|[a-z])UpdatedAt$|[sS]tatusBasis$|^(id|createdAt|updatedAt|deletedAt|notTaken|closedAt)$/;
+const HIDDEN = /(^|[a-z])UpdatedAt$|[sS]tatusBasis$|^(id|createdAt|updatedAt|deletedAt|notTaken|closedAt|imports|covers|typedAt|toUnset|reconciledAt|entryIds|heldIds|priorIds|excludedIds|endingBalanceCents)$/;
 
 function valueText(field, value, names) {
   if (value === undefined || value === null || value === '') return 'nothing';
   if (field === 'type') return TYPE_NAMES[value] ?? String(value);
+  if (field === 'pattern') return describePattern(value);
+  // The scheduled date ends the ID.
+  if (field === 'answers') return value.slice(-10);
+  if (field === 'template') return templateText(value, names);
   if (field === 'splits') {
     return value.length ? value.map(s => `${names.category(s.categoryId)} ${money(s.amountCents)}${
       s.memo ? ` (${s.memo})` : ''}`).join(', ') : 'none';
@@ -105,6 +126,14 @@ function valueText(field, value, names) {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
+
+// What a rule would post.
+const templateText = (t, names) => (t.type === 'transfer'
+  ? [`${names.account(t.fromAccountId)} to ${names.account(t.toAccountId)} ${money(t.amountCents ?? 0)}`,
+    t.chargeCents ? `charge ${money(t.chargeCents)}` : '', t.memo]
+  : [`${t.payee || '(no payee)'} in ${names.account(t.accountId)} ${money(t.amountCents ?? 0)}`,
+    (t.splits ?? []).map(s => `${names.category(s.categoryId)} ${money(s.amountCents)}`).join(', '), t.memo]
+).filter(Boolean).join(', ');
 
 const fieldName = field => FIELD_NAMES[field] ?? MORE_NAMES[field] ?? field;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -152,6 +181,10 @@ function warningText(warning, review, names) {
     case 'deadConflict': return `${what()}: changed on both, but it is deleted, so there is nothing to choose.`;
     case 'referencedDeleted': return `${what()}: deleted, but something still uses it, so it is kept.`;
     case 'app': return `${what()}: ${warning.message}`;
+    case 'fieldsRemoved': {
+      const gone = warning.fields.filter(f => !HIDDEN.test(f)).map(fieldName).filter(Boolean);
+      return `${what()}: the backup’s version has no ${gone.join(', ') || 'such bookkeeping'}, so that goes.`;
+    }
     case 'markInvalidated': return `${what()}: a ${warning.stored} mark no longer holds; it now reads ${warning.reads}.`;
     case 'future': return `${what()}: it has a time in the future. Check the clock of the device that changed it.`;
     case 'missingCollection': return `${warning.copy === 'stored' ? 'The data on this device' : 'The file'} had no list of ${
@@ -196,8 +229,10 @@ function amountLines(list, review, names) {
 
 // [{title, lines}], only those with something in them. The file is the "incoming" copy.
 export function reviewSections(review) {
-  const names = lookup(review.incoming, review.base, review.data);
-  const copies = [review.data, review.base, review.incoming];
+  const restoring = review.source === 'restore';
+  // A restore's "incoming" is not the backup, which names what only it has.
+  const names = lookup(...[review.backup, review.incoming, review.base, review.data].filter(Boolean));
+  const copies = [review.data, review.base, review.incoming, review.backup];
   const { checks } = review;
   const listed = (items, record) => items.map(item => itemText(item, record(item), names));
   const lacks = checks.fileLacks ?? [];
@@ -209,9 +244,9 @@ export function reviewSections(review) {
       : 'Missing from the file; saving to it puts them back',
     lacks.filter(one => !one.deleted).map(one => `${what(one)}${one.missing ? '' : ': the file has an older version'}`)],
     // A record added here may have been deleted on the other side; it is listed apart, and never as a deletion.
-    ['In the file and not on this device', listed(review.added.filter(one => one.live !== false), one => one.after)],
+    [restoring ? 'Added from the backup' : 'In the file and not on this device', listed(review.added.filter(one => one.live !== false), one => one.after)],
     ['In the file, already deleted', listed(review.added.filter(one => one.live === false), one => one.after)],
-    ['Changed by the file', review.changed.map(one => (one.id === null && one.collection !== 'settings'
+    [restoring ? 'Changed to the backup’s values' : 'Changed by the file', review.changed.map(one => (one.id === null && one.collection !== 'settings'
       ? `Other data: ${one.collection}`
       : `${recordText(one.collection, one.after, names)}: ${changes(one.before, one.after, names) || 'marks or bookkeeping only'}`))],
     ['Removed here, because the file has it deleted', listed(review.removed, one => one.before)],
@@ -223,6 +258,9 @@ export function reviewSections(review) {
       return `${title}: ${changes(one.incoming, one.kept, names)}`;
     })],
     ['Money to check', problemLines(checks, names, ...copies)],
+    ['Dated before the account opened', (checks.beforeOpening ?? []).map(one => entryText(one.id, names, ...copies))],
+    ['Used by what you ticked, also in the backup, and not ticked',
+      (review.bringAlong ?? []).map(one => found(one.collection, one.id, names, review.backup))],
     ['Amounts that are not kept', amountLines(checks.droppedAmounts, review, names)],
     ['Converted records that neither copy keeps', checks.lostConversions.map(one => one.ids
       .map(id => entryText(id, names, review.base, review.incoming)).join('; '))],
@@ -233,7 +271,7 @@ export function reviewSections(review) {
     ['Warnings', [...new Set([
       ...checks.missingReferences.map(one => `${found(one.collection, one.id, names, ...copies)}: points at an account or `
         + 'category that is not there.'),
-      ...review.warnings.filter(w => w.type !== 'missingReference').map(w => warningText(w, review, names)),
+      ...review.warnings.filter(w => w.type !== 'missingReference' && !notRecordedThen(w)).map(w => warningText(w, review, names)),
     ])]],
   ];
   return sections.filter(([, lines]) => lines.length).map(([title, lines]) => ({ title, lines }));
@@ -241,11 +279,16 @@ export function reviewSections(review) {
 
 export function reviewIntro(review) {
   const lines = [];
-  if (review.kind === 'adopt') lines.push('This device has no register yet. Opening puts what is in this file on it.');
+  if (review.source === 'restore') {
+    lines.push('Restoring puts the ticked records back as the backup has them. Nothing else is removed, and no file is changed.');
+  } else if (review.kind === 'adopt') lines.push('This device has no register yet. Opening puts what is in this file on it.');
   else if (review.source === 'quick-save') {
     lines.push(`Check this before ${review.name} is written. Saving merges the file into your data, then writes both to it.`);
+  } else if (review.source === 'drive-version') {
+    lines.push(`Saving went over ${review.name}, which someone else had saved. It is kept in Google Drive. Merge it in `
+      + 'here, then press Quick Save to write the file. Until then Quick Save writes nothing.');
   } else lines.push('Opening merges the file into the data on this device.');
-  if (review.isCopy) lines.push('This is a saved copy. Quick Save will not write to it.');
+  if (review.isCopy && review.source !== 'restore') lines.push('This is a saved copy. Quick Save will not write to it.');
   const lost = review.checks.fileLacks?.filter(one => one.deleted).length ?? 0;
   const lacks = (review.checks.fileLacks?.length ?? 0) - lost;
   if (lost) {
@@ -260,6 +303,9 @@ export function reviewIntro(review) {
   }
   const quiet = !['added', 'changed', 'removed', 'restored', 'conflicts'].some(key => review[key].length)
     && !review.checks.reimports.length;
+  if (review.endsUndo) {
+    lines.push('Entries the bank sent again are added in a second step, so Undo will not be able to reverse this.');
+  }
   if (quiet && !lacks && !lost && review.kind !== 'adopt') {
     lines.push(review.source === 'quick-save'
       ? 'The file has changed since it was last read or written, but nothing on this device changes.'
@@ -276,6 +322,20 @@ export const invalidText = errors => errors.map(one => `${one.collection} ${one.
 export function doneLines(result, data) {
   const lines = [];
   const names = lookup(data);
+  if (result.restoredFrom) {
+    lines.push(result.written ? `Restored from ${result.restoredFrom}.` : 'Nothing needed changing.');
+  }
+  if (result.replacedWith) {
+    lines.push(`All data was replaced with ${result.replacedWith}. Quick Save has no file now: use Save as, or Open a file.`);
+  }
+  if (result.endedUndo && (result.restoredFrom || result.replacedWith)) lines.push('This cannot be undone with Undo.');
+  if (result.copied) lines.push(`Saved a copy to Google Drive: ${result.name}. It changes nothing about saving.`);
+  if (result.merged) lines.push('Merged. Press Quick Save to write the file.');
+  if (result.secondFile) lines.push('An earlier try had also made a file in Google Drive. It holds older data.');
+  if (result.unchecked) {
+    lines.push('Saved. It could not be checked whether someone else’s save was written over; the next Quick Save looks '
+      + 'again.');
+  }
   if (result.reimported?.length) {
     lines.push(`Added again from the bank: ${reimportLines(result.reimported, names).join('; ')}.`);
   }
@@ -300,6 +360,83 @@ export function refusalLines(result) {
   return [result.message, one('On this device', result.current), one('In the file', result.other)];
 }
 
+// ---------------------------------------------------------------- unsaved changes and Undo
+
+const KINDS = {
+  added: 'Added', changed: 'Changed', deleted: 'Deleted', file: 'In the saved file', other: 'Changed',
+};
+
+// A deleted record is named as it was saved: that is what an Undo brings back.
+const lineRecord = ({ data, saved }, line) => itemText(
+  line, (line.kind === 'deleted' ? line.was : line.now) ?? line.now ?? line.was, lookup(saved, data),
+);
+
+export const lineTitle = (listed, line) => `${line.goneThere ? 'Deleted in the saved file' : KINDS[line.kind]}: ${
+  lineRecord(listed, line)}`;
+
+export function lineDetail({ data, saved, pickers }, line) {
+  const { kind, now, was } = line;
+  if (line.goneThere) {
+    return pickers ? 'It is still here. The next Quick Save will offer the deletion.'
+      : 'It is still here. Opening the file again will offer the deletion.';
+  }
+  if (kind === 'file') return now ? 'The saved file has a newer version than this device.' : 'It is not on this device.';
+  if (kind !== 'changed') return '';
+  return changes(was ?? {}, now, lookup(saved, data)) || 'Marks or bookkeeping only.';
+}
+
+// What undoing `line` does, with the lines that go with it.
+export function undoQuestion(listed, line) {
+  const { lines, data, saved } = listed;
+  const names = lookup(saved, data);
+  const members = line.together.map(key => lines.find(one => one.key === key));
+  const out = members.map(one => {
+    const what = lineRecord(listed, one);
+    if (one.kind === 'added') return `Take out: ${what}. It was added since your last save.`;
+    if (one.kind === 'deleted') {
+      // The link a conversion leaves is not an edit of the user's.
+      const lost = changes(one.now, { ...one.was, convertedTo: one.now.convertedTo }, names);
+      return `Bring back: ${what}.${lost
+        ? ` It was edited after your last save, before it was deleted, and that edit is not kept: ${lost}.` : ''}`;
+    }
+    return `Put back the saved values of ${what}: ${changes(one.now, one.was ?? {}, names) || 'marks or bookkeeping only'}.`;
+  });
+  if (isNewStatement(line)) {
+    out.push('The entries it reconciled go back to ticked. Nothing else about them changes.');
+  }
+  const paired = members.some(one => one.kind === 'added' && one.now?.pairedFrom !== undefined);
+  if (paired) out.push('The two entries each of these transfers was made from come back.');
+  if (members.length > 1) {
+    out.unshift(paired ? 'These were paired in one step, so they are undone together.' : line.collection.startsWith('budget') ? 'Budget was moved between these, so they are undone together.'
+      : 'These belong to one conversion, so they are undone together.');
+  }
+  // Converted from a record that was itself added since the save: nothing will stand in its place.
+  const there = new Set(members.map(one => one.id));
+  const alone = !members.some(one => one.kind === 'deleted') && members.some(one => one.kind === 'added' && one.now.convertedFrom !== undefined
+    && one.now.pairedFrom === undefined
+    && !there.has(one.now.convertedFrom) && !saved?.entries?.some(e => e.id === one.now.convertedFrom));
+  if (alone) {
+    out.push('What it was converted from was added since your last save too, so neither record will be left.');
+  }
+  return out;
+}
+
+export const undoFileLines = label => [`${label}?`,
+  'The data on this device goes back to how it was just before. What that brought in is taken out of the register '
+    + 'here again. No file is changed.'];
+
+export function undoneLines(result) {
+  if (result.kind === 'adopt') return ['Undone: this device has no register again. No file was changed.'];
+  if (result.kind === 'replace') {
+    return ['Undone: the data from before is back. Quick Save has no file now: use Save as, or Open a file.'];
+  }
+  if (result.kind !== 'merge') return ['Undone.'];
+  if (result.version) return ['Undone. The next Quick Save will offer that version again.'];
+  return [result.pickers
+    ? 'Undone. The file still holds what was merged, so the next Quick Save to it will offer the same changes.'
+    : 'Undone. The file still holds what was merged, so opening it again will offer the same changes.'];
+}
+
 // ---------------------------------------------------------------- leaving a register
 
 const LEAVING = {
@@ -310,11 +447,14 @@ const LEAVING = {
     + 'Save writes. No file is touched.',
 };
 
+// Said before another register takes this one's place.
+const FOR_GOOD = 'The register now in this browser is permanently removed from it. This cannot be undone.';
+
 // What would be lost, and whether a file holds it, as far as the app has seen.
 function lossLines({ state, colour, unsaved, target }) {
   if (state !== 'ready') {
     return ['The stored data cannot be read, so the app cannot tell what it holds or whether a file has it. A copy is '
-      + 'the stored text as it is.'];
+      + 'the stored text as it is.', 'A downloaded copy of that raw text is the only copy that will be left.'];
   }
   const one = unsaved === 1;
   let line;
@@ -332,7 +472,7 @@ function lossLines({ state, colour, unsaved, target }) {
   return [line, 'Anything half typed or not added, in this tab or another, is discarded.'];
 }
 
-export const leaveLines = (plan, kind) => [LEAVING[kind], ...lossLines(plan)];
+export const leaveLines = (plan, kind) => [LEAVING[kind], ...(kind === 'remove' ? [] : [FOR_GOOD]), ...lossLines(plan)];
 
 // Before a file takes the place of the data: what it holds, anything wrong in it, and what goes.
 export function anotherLines(another, plan, changed) {
@@ -346,13 +486,14 @@ export function anotherLines(another, plan, changed) {
     `${name} holds ${accounts.length ? `accounts ${accounts.join(', ')}` : 'no accounts'}, and ${
       count(entries, 'entry', 'entries')}.`,
     after,
-    ...another.warnings.filter(w => w.type === 'missingCollection')
+    ...another.warnings.filter(w => w.type === 'missingCollection' && !notRecordedThen(w))
       .map(w => `The file had no list of ${w.collection}; it reads as empty.`),
     ...problemLines(checks, names, incoming).map(line => line.replace(' would be ', ' may be ')),
     checks.missingReferences.length && `${count(checks.missingReferences.length, 'record points', 'records point')} at `
       + 'an account or category that is not in the file.',
     checks.reimports.length && `Will be added again, because the bank sent it after it was deleted: ${
       reimportLines(checks.reimports, names).join('; ')}.`,
+    FOR_GOOD,
     ...lossLines(plan),
   ].filter(Boolean);
 }
@@ -364,4 +505,80 @@ export function leftLines(result) {
   else if (result.action === 'remove') lines.push('Everything this app kept in this browser was removed. No file was touched.');
   if (result.cleared === false) lines.push('Some of what the browser kept for this app could not be cleared.');
   return lines;
+}
+
+// ---------------------------------------------------------------- Restore from a backup
+
+export const RESTORE_GROUPS = [
+  ['deleted', 'Deleted on this device'], ['missing', 'Not on this device'], ['changed', 'Different on this device'],
+  ['gone', 'Deleted in the backup: it stays here, and cannot be restored'],
+];
+
+export function restoreIntro({ rows, quiet, onlyHere, otherData }) {
+  return [
+    'Tick what to bring back. Restoring never deletes, and what you do not tick stays as it is.',
+    onlyHere && `${count(onlyHere, 'record')} on this device ${onlyHere === 1 ? 'is' : 'are'} not in the backup, and ${
+      onlyHere === 1 ? 'stays' : 'stay'}.`,
+    quiet && `${count(quiet, 'more record differs', 'more records differ')} with nothing to bring back: only in change `
+      + 'times or bookkeeping, or deleted in the backup or on both.',
+    otherData.length && `Other data in the backup differs and is not restored: ${otherData.join(', ')}.`,
+    !rows.length && 'Nothing in this backup differs from what is here.',
+  ].filter(Boolean);
+}
+
+export function restoreRowText({ data, backup }, row) {
+  const names = lookup(backup, data);
+  if (row.kind === 'gone') return recordText(row.collection, row.current, names);
+  if (row.kind !== 'changed') return recordText(row.collection, row.backup, names);
+  return `${recordText(row.collection, row.current, names)}: ${
+    changes(row.current, row.backup, names) || 'marks or bookkeeping only'}`;
+}
+
+// ---------------------------------------------------------------- Replace all data
+
+export function replaceIntro(replace) {
+  const lines = [`Everything on this device is replaced with what ${replace.name} holds. Nothing is merged.`];
+  if (replace.unreadable) {
+    lines.push('The stored data cannot be read, so the app cannot list what will be lost. Download it first: the raw '
+      + 'text is the copy of it you will have.');
+  }
+  lines.push('Other copies of this register, on other devices or in files, still hold what is removed here and can '
+    + 'bring it back when they are merged.');
+  lines.push('Quick Save will have no file afterwards: the next save is Save as. No file is changed now.');
+  if (replace.quiet) {
+    lines.push(`${count(replace.quiet, 'record differs', 'records differ')} only in change times, bookkeeping or what `
+      + 'an already deleted record held.');
+  }
+  lines.push(replace.checks.reimports.length
+    ? 'Entries the bank sent again are added in a second step, so Undo will not be able to reverse this.'
+    : 'Undo in the File menu can put the data back until it is changed again. It will not bring back where Quick Save writes.');
+  return lines;
+}
+
+export function replaceSections(replace) {
+  const { base, incoming, final, checks } = replace;
+  const names = lookup(...[base, incoming, final].filter(Boolean));
+  const listed = (items, side) => items.map(item => itemText(item, item[side], names));
+  const changed = item => `${itemText(item, item.current, names)}: ${
+    changes(item.current, item.incoming, names) || 'marks or bookkeeping only'}`;
+  const ids = list => list.map(one => one.ids.map(id => entryText(id, names, final)).join('; '));
+  return [
+    ['Only on this device: will be lost', listed(replace.lost, 'current')],
+    ['Deleted here: the deletion is forgotten', listed(replace.forgotten, 'current')],
+    ['Will be deleted', listed(replace.deleted, 'current')],
+    ['Deleted here, and comes back', listed(replace.returning, 'incoming')],
+    ['Changed to the file’s values', replace.changed.map(changed)],
+    ['Added from the file', listed(replace.added, 'incoming')],
+    ['Added from the file, already deleted', listed(replace.addedDeleted, 'incoming')],
+    ['Other data that changes', replace.unknown.map(one => one.key)],
+    ['Money to check', [
+      ...problemLines(checks, names, final).map(line => line.replace(' would be ', ' may be ')),
+      ...checks.missingReferences.map(one => `${found(one.collection, one.id, names, final)}: points at an account or `
+        + 'category that is not there.'),
+    ]],
+    ['Will be added again, because the bank sent it after it was deleted', reimportLines(checks.reimports, names)],
+    ['Bank transactions left on deleted records, so not added again', ids([...checks.deletedBankIds, ...checks.notReAdded])],
+    ['Warnings', replace.warnings.filter(w => w.type === 'missingCollection' && !notRecordedThen(w))
+      .map(w => `The file had no list of ${w.collection}; it reads as empty.`)],
+  ].filter(([, lines]) => lines.length).map(([title, lines]) => ({ title, lines }));
 }

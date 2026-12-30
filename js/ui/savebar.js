@@ -3,15 +3,19 @@
 // counts the click.
 
 import { hasPickers } from '../files.js';
-import { doneLines, downloadLine, leftLines, refusalLines, saveAsLines, targetLine, unsavedText } from '../savewording.js';
+import {
+  doneLines, downloadLine, leftLines, refusalLines, saveAsLines, targetLine, undoFileLines, undoneLines, unsavedText,
+} from '../savewording.js';
 import { button, dialog, el } from './dom.js';
 import { createLeaveUI } from './leave.js';
 import { fileMenu } from './menu.js';
+import { createRestoreUI } from './restore.js';
 import { reviewDialog } from './review.js';
+import { unsavedDialog } from './unsaved.js';
 
 // `reload()` shows the data as stored now, on whichever screen it calls for. `data()` gives it, or null. `left()` builds
 // the screens afresh, the register on them having gone. `download` hands a file to the browser.
-export function createSaveUI({ saving, env, reload, data, left, download }) {
+export function createSaveUI({ saving, env, reload, data, left, download, importFile }) {
   // What the last open or save has to say. It outlasts the screens being built again.
   const said = el('div', { class: 'warnings said', role: 'status', hidden: true });
   // An action that goes with what is said, such as after a refusal.
@@ -59,7 +63,8 @@ export function createSaveUI({ saving, env, reload, data, left, download }) {
     if (!result.ok) {
       if (result.code === 'cancelled') return;
       if (result.code === 'no-target') {
-        await saveAs('There is no file to save to yet.');
+        if (result.drive) await driveSaveAs('There is no file in Google Drive yet.');
+        else await saveAs('There is no file to save to yet.');
         return;
       }
       if (result.code === 'empty' || result.code === 'read-only') await reload();
@@ -68,8 +73,20 @@ export function createSaveUI({ saving, env, reload, data, left, download }) {
         && button('Open another register', () => leaving.begin('another', another), { class: 'button small' }));
       return;
     }
+    if (result.stage === 'drive-list') {
+      await chooseDrive(result.files);
+      return;
+    }
     if (result.stage === 'another') {
       await leaving.confirmAnother(result.another, result.changed);
+      return;
+    }
+    if (result.stage === 'restore') {
+      await restoring.restoreDialog(result.restore);
+      return;
+    }
+    if (result.stage === 'replace') {
+      await restoring.replaceDialog(result.replace, result.changed);
       return;
     }
     if (result.stage === 'review') {
@@ -153,7 +170,88 @@ export function createSaveUI({ saving, env, reload, data, left, download }) {
     return result;
   });
 
+  // ---- Google Drive
+  const driveOpen = () => run(() => saving.driveList());
+
+  async function chooseDrive(files) {
+    let picked = null;
+    const choices = files.map(file => {
+      const radio = el('input', { type: 'radio', name: 'drive-file' });
+      radio.addEventListener('change', () => { picked = file; });
+      return el('li', {}, el('label', { class: 'check' }, radio,
+        el('span', {}, `${file.name}, changed ${new Date(file.modified).toLocaleString()}`)));
+    });
+    let opening = null;
+    await dialog({
+      title: 'Open from Google Drive', action: 'Open',
+      body: [
+        el('p', {}, 'Only files this app saved to this Google account are listed.'),
+        files.length ? el('ul', { class: 'restore-list' }, choices) : el('p', {}, 'There are none.'),
+      ],
+      submit: say => {
+        if (!picked) {
+          say(files.length ? 'Choose a file.' : 'There is nothing to open.');
+          return false;
+        }
+        // Signing in again, if needed, must be asked for in the click itself.
+        opening = run(() => saving.driveOpen(picked));
+        return true;
+      },
+    });
+    await opening;
+  }
+
+  async function driveSaveAs(why) {
+    let saved = null;
+    const status = await saving.status();
+    await dialog({
+      title: 'Save as to Drive', action: 'Save to Drive',
+      body: [
+        why && el('p', {}, why),
+        el('p', {}, 'Makes a new file in your Google Drive, and Quick Save writes to it from then on. To use a file '
+          + 'already in Drive, choose Open from Google Drive.'),
+        status.target && el('p', {}, `${status.target.name} is left as it is, and other devices still use it.`),
+      ],
+      submit: () => {
+        saved = run(() => saving.driveSaveAs());
+        return true;
+      },
+    });
+    await saved;
+  }
+
+  const driveCopy = () => run(() => saving.driveSaveCopy());
+
+  async function setGoes(kind) {
+    const result = await saving.setGoes(kind);
+    if (!result.ok) say([result.message]);
+    else say([]);
+    await paint();
+  }
+
+  const showUnsaved = () => unsavedDialog({
+    saving,
+    reload: async () => {
+      await reload();
+      await paint();
+    },
+  });
+
+  async function undoLast(offered) {
+    const [title, ...body] = undoFileLines(offered.label);
+    if (!await dialog({
+      title, action: 'Undo', cancel: 'Keep it', body: body.map(line => el('p', {}, line)),
+    })) return;
+    let done = null;
+    await run(async () => {
+      done = await saving.undoLast(offered.at);
+      return done;
+    });
+    if (done?.ok) say(undoneLines(done));
+  }
+
   const leaving = createLeaveUI({ saving, env, download, run, handle, quickSave });
+  const restoring = createRestoreUI({ saving, env, run, handle, say });
 
   // ---- the header
   function enable() {
@@ -186,34 +284,42 @@ export function createSaveUI({ saving, env, reload, data, left, download }) {
   }
 
   function draw(status) {
-    const { save, line, chip, download, got } = header;
+    const { save, menu, line, chip, count, download, got } = header;
     save.setAttribute('class', `button save ${status.colour}${status.outline ? ' outline' : ''}`);
+    if (status.colour === 'yellow' && status.unsaved) save.setAttribute('data-count', status.unsaved);
+    else save.removeAttribute('data-count');
+    menu.setUndo(status.undo);
+    menu.setDrive(status);
     line.textContent = targetLine(status);
-    chip.textContent = unsavedText(status);
-    chip.hidden = !chip.textContent;
+    count.textContent = unsavedText(status);
+    chip.hidden = !count.textContent;
     download.textContent = downloadLine(status.download);
     download.hidden = got.hidden = !download.textContent;
     got.setAttribute('data-download', status.download?.id ?? '');
   }
 
   // The header's controls and the line under it, built afresh with each screen.
-  function controls() {
+  function controls(calculators) {
     const save = button('Quick Save', quickSave, { class: 'button save', disabled: true });
     const menu = fileMenu({
-      pickers: hasPickers(env), open, saveAs: () => saveAs(), saveCopy, leave: kind => leaving.begin(kind),
+      pickers: hasPickers(env), open, saveAs: () => saveAs(), saveCopy, undo: undoLast,
+      restore: restoring.restore, replace: restoring.replace, importFile,
+      leave: kind => leaving.begin(kind),
+      drive: { open: driveOpen, saveAs: () => driveSaveAs(), saveCopy: driveCopy, goes: setGoes },
     });
     const line = el('span', { class: 'target' });
-    const chip = el('span', { class: 'unsaved', role: 'status', hidden: true });
+    const count = button('', showUnsaved, { class: 'unsaved-count', 'aria-haspopup': 'dialog' });
+    const chip = el('span', { class: 'unsaved', role: 'status', hidden: true }, count);
     const download = el('span', { class: 'download', role: 'status', hidden: true });
     const got = button('Got it', async () => {
       const result = await saving.confirmDownload(got.getAttribute('data-download'));
       if (!result.ok) say([result.message]);
       paint();
     }, { class: 'button small', hidden: true });
-    header = { save, menu, line, chip, download, got };
+    header = { save, menu, line, chip, count, download, got };
     enable();
     return {
-      buttons: el('div', { class: 'head-actions' }, menu.node, save),
+      buttons: el('div', { class: 'head-actions' }, calculators, menu.node, save),
       bar: el('div', { class: 'savebar' }, line, chip, download, got),
     };
   }
@@ -236,9 +342,12 @@ export function createSaveUI({ saving, env, reload, data, left, download }) {
   }
 
   return {
-    said, controls, start, paint, open,
+    said, controls, start, paint, open, driveOpen,
+    // An open or a save is under way.
+    busy: () => running,
     leave: () => { header = null; },
     leaveRegister: kind => leaving.begin(kind),
+    replaceAll: restoring.replace,
     // Nothing said about a register that has gone stays.
     reset: () => say([]),
   };

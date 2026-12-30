@@ -3,16 +3,19 @@
 
 import { liveIds } from '../../kit/merge.js';
 import { canonical } from '../../kit/records.js';
+import { statementsOf } from '../reconcile.js';
+import { today } from '../draft.js';
 import { editCommand, formFromRow, parseCharge, resolveName } from '../forms.js';
 import * as commands from '../register.js';
 import { manifest } from '../schema.js';
 import { searchCategories } from '../suggest.js';
 import { TRANSFER_CATEGORY, accountList, categoryLabels, filterRows, registerView, warnings } from '../view.js';
 import { TYPE_NAMES, balanceText, droppedLines, money } from '../wording.js';
-import { accountDialog, closeDialog } from './accounts.js';
+import { accountDialog, closeDialog, closedTag } from './accounts.js';
 import { categoryBox } from './category.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { entryForm } from './entryform.js';
+import { ruleDialog } from './recurring.js';
 import { describeRecord, warningBox, warningLines } from './records.js';
 
 const PAGE = 200;
@@ -24,12 +27,17 @@ export function registerScreen(app, accountId) {
   const notice = el('p', { class: 'notice', role: 'status' });
   const filterSlot = el('div');
   const count = el('p', { class: 'note', role: 'status' });
+  // While there is nothing anywhere in the register.
+  const setupButton = button('Set up a budget from bank files', () => {
+    location.hash = '#setup';
+    app.refresh();
+  }, { class: 'button small', hidden: true });
   const list = el('ol', { class: 'rows' });
   const more = button('Show more', () => {
     limit += PAGE;
     drawRows();
   });
-  const node = el('section', { class: 'register' }, header, warningSlot, closedSlot, filterSlot, notice, count, list, more);
+  const node = el('section', { class: 'register' }, header, warningSlot, closedSlot, filterSlot, notice, count, setupButton, list, more);
 
   let view = null;
   let limit = PAGE;
@@ -97,7 +105,8 @@ export function registerScreen(app, accountId) {
   function closeEdit(focusId) {
     editing = null;
     drawRows();
-    if (focusId) list.querySelector(`[data-id="${focusId}"] [data-action=edit]`)?.focus();
+    if (focusId) [...list.querySelectorAll('[data-id]')].find(node => node.getAttribute('data-id') === focusId)
+      ?.querySelector('[data-action=edit]')?.focus();
   }
 
   async function startEdit(row) {
@@ -175,6 +184,63 @@ export function registerScreen(app, accountId) {
       }
       return;
     }
+  }
+
+  // Takes the reconciled mark off, after the command's own question.
+  async function unreconcile({ id }) {
+    const result = await app.gateway.writeAsking(commands.setStatus, { id, accountId, value: 'unreconciled' },
+      { doing: 'Unreconciling…', title: 'Reconciled entry', action: 'Unreconcile' });
+    if (!result.ok && result.code !== 'cancelled') notice.textContent = app.gateway.refusal(result);
+  }
+
+  // ---- statement lines: a date and when it was reconciled, with no amount
+  async function editStatementDate(line) {
+    const date = input('statementDate', { type: 'date' });
+    date.value = line.statementDate;
+    await dialog({
+      title: 'Statement date', action: 'Change date', body: [field('Statement date', date)],
+      submit: async say => {
+        const result = await app.gateway.write(commands.setStatementDate,
+          { id: line.id, statementDate: date.value }, 'Changing…');
+        if (!result.ok) say(app.gateway.refusal(result));
+        return result.ok;
+      },
+    });
+  }
+
+  async function deleteStatement(line) {
+    if (!await dialog({
+      title: 'Delete this statement line?', action: 'Delete', danger: true,
+      body: [el('p', {}, `${line.statementDate}. The entries it reconciled stay reconciled.`)],
+    })) return;
+    const result = await app.gateway.write(commands.deleteStatement, { id: line.id }, 'Deleting…');
+    if (!result.ok) notice.textContent = app.gateway.refusal(result);
+  }
+
+  function statementNode(line) {
+    return el('li', { class: 'row statement-line', 'data-id': line.id },
+      el('span', { class: 'r-date' }, line.statementDate),
+      el('div', { class: 'r-what' }, el('strong', {}, 'Statement reconciled'),
+        el('span', { class: 'note' }, `on ${today(new Date(line.reconciledAt))}`)),
+      el('div', { class: 'r-actions' },
+        button('Edit date', () => editStatementDate(line), { class: 'button small' }),
+        button('Delete', () => deleteStatement(line), { class: 'button small danger' })));
+  }
+
+  // The entry rows, newest first, with the statement lines among them by date, each above its own day. Lines older
+  // than the oldest row shown wait for "Show more". A search for an entry leaves them out.
+  function withStatements(data, shown, all, held) {
+    if (held.text || held.categoryId || held.status) return shown.map(row => ({ row }));
+    const lines = statementsOf(data, accountId)
+      .filter(l => (!held.dateFrom || l.statementDate >= held.dateFrom) && (!held.dateTo || l.statementDate <= held.dateTo))
+      .reverse();
+    const found = [];
+    for (const row of shown) {
+      while (lines.length && lines[0].statementDate >= row.date) found.push({ line: lines.shift() });
+      found.push({ row });
+    }
+    if (all) found.push(...lines.map(line => ({ line })));
+    return found;
   }
 
   async function convert({ id }) {
@@ -268,13 +334,18 @@ export function registerScreen(app, accountId) {
         row.memo && el('span', { class: 'note' }, row.memo),
         row.chargeCents > 0 && el('span', { class: 'note' },
           `Charge ${money(row.chargeCents)}, ${labels.get(row.chargeCategoryId) ?? 'missing category'}`),
-        row.status !== 'unreconciled' && el('span', { class: 'badge' }, row.status),
+        row.status !== 'unreconciled' && el('span', { class: 'badge' },
+          row.status === 'reconciled' ? '✓✓ reconciled' : '✓ cleared'),
         row.beforeOpening && el('span', { class: 'badge warn' }, 'before the opening date')),
       el('span', { class: `r-amount ${out ? 'out' : 'in'}` },
         el('span', { class: 'r-label' }, out ? 'Out ' : 'In '), money(out ? 0 - row.amountCents : row.amountCents)),
       el('span', { class: 'r-balance' }, el('span', { class: 'r-label' }, 'Balance '), money(row.runningCents)),
       el('div', { class: 'r-actions' },
+        row.status === 'reconciled' && button('Unreconcile', () => unreconcile(row),
+          { class: 'button small', 'aria-label': `Unreconcile ${row.date} ${payee}` }),
         button('Edit', () => startEdit(row), { class: 'button small', 'data-action': 'edit', 'aria-label': `Edit ${row.date} ${payee}` }),
+        button('Repeat', () => ruleDialog(app, { entry: app.data().entries.find(r => r.id === row.id) }),
+          { class: 'button small', 'data-action': 'repeat', 'aria-label': `Repeat ${row.date} ${payee}` }),
         button('Delete', () => remove(row), { class: 'button small danger', 'aria-label': `Delete ${row.date} ${payee}` })));
   }
 
@@ -291,11 +362,13 @@ export function registerScreen(app, accountId) {
     }
     const labels = categoryLabels(data);
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
-    list.replaceChildren(...shown.map(row => rowNode(row, labels)));
+    list.replaceChildren(...withStatements(data, shown, rows.length <= limit, held)
+      .map(one => (one.row ? rowNode(one.row, labels) : statementNode(one.line))));
     if (focused?.isConnected) focused.focus({ preventScroll: true });
     more.hidden = rows.length <= limit;
     const active = app.filters.isActive() && passed.shown !== passed.total;
     filterTitle.textContent = `Search and filter${active ? ` (on: ${passed.shown} of ${passed.total} shown)` : ''}`;
+    setupButton.hidden = data.entries.some(r => !r.deletedAt);
     count.textContent = !passed.total ? 'No entries yet.' : active && !passed.shown ? 'No entry passes the filters.'
       : rows.length > limit ? `Newest ${limit} of ${rows.length}.` : '';
     notice.textContent = '';
@@ -322,9 +395,12 @@ export function registerScreen(app, accountId) {
     header.replaceChildren(
       el('a', { href: '#', class: 'back' }, '‹ Accounts'),
       el('div', { class: 'title' }, el('h2', {}, account.name),
-        el('span', { class: 'note' }, `${TYPE_NAMES[account.type]}${account.status === 'closed' ? ' · closed' : ''}`)),
+        account.status === 'closed' && closedTag(), ' ',
+        el('span', { class: 'note' }, TYPE_NAMES[account.type])),
       el('p', { class: 'balance' }, balanceText(account.type, balanceCents)),
       el('div', { class: 'actions' },
+        el('a', { href: `#r/${accountId}`, class: 'button small' }, 'Reconcile'),
+        account.status !== 'closed' && button('Import bank file', () => app.startImport(accountId), { class: 'button small' }),
         button('Edit account', () => accountDialog(app, app.data().accounts.find(a => a.id === accountId)),
           { class: 'button small' }),
         account.status === 'closed'
@@ -357,5 +433,16 @@ export function registerScreen(app, accountId) {
     drawRows();
   }
 
-  return { node, refresh, noteAdded };
+  // Opens one row for editing, for a screen that lists entries from elsewhere.
+  async function edit(id) {
+    if (editing?.id === id) {
+      editing.form.focus();
+      return;
+    }
+    const row = view && current(id);
+    if (row) await startEdit(row);
+  }
+
+  // `pending`: an open edit holds a change that is only in this page.
+  return { node, refresh, noteAdded, pending, edit };
 }

@@ -101,6 +101,8 @@ export function newEntry(app) {
       open(true);
       return form.putBack(next);
     },
+    // False if something half typed would not come back after a reload.
+    keepTyped: () => !form || app.drafts.keep(NEW_ENTRY, form.value()),
     refresh() {
       opener.hidden = !openAccounts().length;
       form?.syncAccounts();

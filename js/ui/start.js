@@ -1,26 +1,38 @@
 // Start-up, the page's two panes, which account is on show, and keeping up with other tabs.
 
-import { claimKept, clearKept, openDrafts, openFailed, openLastAccount } from '../drafts.js';
+import { openDriveSetup } from '../drive.js';
+import { claimKept, clearKept, openDrafts, openFailed, openImports, openLastAccount, openSetup, openStatements } from '../drafts.js';
 import { openFilters } from '../filters.js';
+import { openCalculatorState } from '../calculators.js';
 import { openSaving } from '../saving.js';
-import { APP_ID, createRegister } from '../schema.js';
+import { APP_ID, createRegister, notRecordedThen } from '../schema.js';
+import { openUpdates } from '../update.js';
 import { markLines } from '../wording.js';
 import { accountsPane } from './accounts.js';
+import { budgetScreen } from './budget.js';
+import { calculatorsButton } from './calculators.js';
 import { button, el } from './dom.js';
 import { failedPane } from './failed.js';
+import { historyScreen } from './history.js';
+import { importScreen } from './importing.js';
 import { createGateway } from './gateway.js';
 import { keepingNotice } from './keeping.js';
 import { download } from './menu.js';
 import { newEntry } from './newentry.js';
+import { reconcileScreen } from './reconcile.js';
+import { recurringScreen } from './recurring.js';
 import { registerScreen } from './register.js';
 import { createSaveUI } from './savebar.js';
+import { setupScreen } from './setup.js';
+import { updateNotice } from './update.js';
 
 const MINUTE = 60 * 1000;
 
 // `env` is the window. `folder` keeps this copy of the app apart from any other on the same web address.
 export function startApp({ root, store, env, folder, save = download }) {
   const head = (...more) => el('header', { class: 'top' }, el('h1', {}, 'Finance Register'), ...more);
-  const message = (title, ...body) => root.replaceChildren(head(), el('main', { class: 'message' }, el('h2', {}, title), ...body));
+  const message = (title, ...body) => root.replaceChildren(head(), update,
+    el('main', { class: 'message' }, el('h2', {}, title), ...body));
 
   // What is on show: 'first', 'screens', 'unreadable' or nothing.
   let view = '';
@@ -54,8 +66,20 @@ export function startApp({ root, store, env, folder, save = download }) {
       tell([message]);
     },
   });
+  // Only the site's own settings file is read here; Google is not asked for anything until a Drive button is pressed.
+  const drive = openDriveSetup({
+    fetch: env.fetch && ((...args) => env.fetch(...args)),
+    google: () => env.google,
+    ...(env.driveScript && { loadScript: env.driveScript }),
+  });
+  // On the first screen, for a second device.
+  let firstDrive = null;
+  drive.onChange(() => {
+    if (view === 'first' && firstDrive) firstDrive.hidden = drive.state() !== 'on';
+    else ui.paint();
+  });
   const saving = openSaving({
-    store, env, folder, download: save, enqueue: gateway.enqueue, notify: post,
+    store, env, folder, download: save, enqueue: gateway.enqueue, notify: post, drive,
     // The old screens are still up while the change is being recorded, so they stop keeping things first.
     forget: () => {
       app?.retire();
@@ -66,8 +90,18 @@ export function startApp({ root, store, env, folder, save = download }) {
   const ui = createSaveUI({
     saving, env, download: save, reload: () => reload(), data: () => app?.data() ?? null,
     left: () => startAfresh(),
+    importFile: () => app?.startImport(''),
   });
   saving.onChange(() => ui.paint());
+  // Why the page must not be reloaded now, or ''.
+  function inTheWay() {
+    if (gateway.busy() || ui.busy()) return 'Something is still being opened or saved. Try again when it has finished.';
+    if (document.querySelector('dialog[open]')) return 'Close the open window first.';
+    return app?.unkept?.() ?? '';
+  }
+  const update = updateNotice(openUpdates({
+    serviceWorker: env.navigator?.serviceWorker, reload: () => env.location.reload(), blocked: inTheWay,
+  }));
   // For the outline that comes after a while.
   env.setInterval?.(() => ui.paint(), MINUTE);
 
@@ -90,6 +124,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       el('div', { class: 'actions' },
         button('Start a new register', () => ui.leaveRegister('new')),
         button('Open another register', () => ui.leaveRegister('another')),
+        button('Replace all data', () => ui.replaceAll()),
         button('Remove data from this device', () => ui.leaveRegister('remove'), { class: 'button danger' })),
       ui.said);
   }
@@ -110,11 +145,12 @@ export function startApp({ root, store, env, folder, save = download }) {
       }
       start.disabled = false;
     }, { class: 'button primary' });
+    firstDrive = button('Open from Google Drive', () => ui.driveOpen(), { hidden: drive.state() !== 'on' });
     message('Welcome',
       el('p', {}, 'A register for each of your accounts, kept on this device.'),
       el('p', {}, 'Already have a saved file, or a register on another device? Open its file, the newest one, rather '
         + 'than starting a new register: two registers started apart cannot be merged.'),
-      el('div', { class: 'actions' }, start, button('Open a file', ui.open)),
+      el('div', { class: 'actions' }, start, button('Open a file', ui.open), firstDrive),
       el('p', {}, 'Your entries are only in this browser until you save them to a file.'),
       problem, ui.said);
   }
@@ -131,7 +167,11 @@ export function startApp({ root, store, env, folder, save = download }) {
     const scrolled = new Map();
     let currentId = '';
     let drawn = false;
-    const accountId = () => (env.location.hash.startsWith('#a/') ? env.location.hash.slice(3) : '');
+    const accountId = () => (/^#[ar]\//.test(env.location.hash) ? env.location.hash.slice(3) : '');
+    // Which screen is beside the accounts: an account's ID, its reconciling ('#r/ID'), the budget, recurring, the bank import,
+    // history, the budget setup, or ''.
+    const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
+      ? env.location.hash : accountId());
     const mine = app = {
       fileId: data.fileId,
       // Its register has gone: what finishes late records nothing.
@@ -139,7 +179,11 @@ export function startApp({ root, store, env, folder, save = download }) {
         mine.drafts.retire();
         mine.filters.retire();
         mine.failed.retire();
+        mine.statements.retire();
+        mine.imports.retire();
+        mine.setup.retire();
         mine.lastAccount.retire();
+        mine.calculators.retire();
       },
       data: () => data,
       set: next => { data = next; },
@@ -148,7 +192,28 @@ export function startApp({ root, store, env, folder, save = download }) {
       drafts: openDrafts({ folder }),
       lastAccount: openLastAccount({ folder }),
       failed: openFailed({ folder }),
+      statements: openStatements({ folder }),
+      imports: openImports({ folder }),
+      setup: openSetup({ folder }),
+      // Whether a change written now could be undone.
+      canUndo: async () => (await saving.changes()).canUndo === true,
+      // The month the budget screen is asked to show.
+      budgetAsked: null,
+      calculators: openCalculatorState({ store, fileId: data.fileId }),
+      // What the last "Import bank file" button asked for, until the screen takes it.
+      importAsked: null,
+      startImport(accountId) {
+        mine.importAsked = { accountId };
+        env.location.hash = '#import';
+        mine.refresh();
+      },
       gateway,
+      // The entry's register, with that entry open for editing.
+      openEntry(accountId, entryId) {
+        env.location.hash = `#a/${accountId}`;
+        mine.refresh();
+        return current?.edit?.(entryId);
+      },
     };
 
     const accounts = accountsPane(mine);
@@ -164,12 +229,41 @@ export function startApp({ root, store, env, folder, save = download }) {
       mine.drafts.remove(account.id);
     }
     const failed = failedPane(mine);
+    // The way back to the setup guide from the import and the registers it sends the user to.
+    const guideBar = el('div', { class: 'setup-bar', hidden: true },
+      el('a', { href: '#setup', class: 'button small primary' }, '‹ Back to budget setup'),
+      button('Close the guide', () => {
+        mine.setup.set({ ...mine.setup.get(), active: false });
+        guideBar.hidden = true;
+      }, { class: 'button small' }));
+    // What is typed and would not outlast a reload, said as what to do about it, or ''.
+    mine.unkept = () => {
+      if (!mine.entry.keepTyped() || !mine.failed.kept()) {
+        return 'This browser cannot keep what you have typed over a reload. Add it, clear it or discard it first.';
+      }
+      for (const [id, screen] of held) {
+        if (screen.pending()) {
+          if (id === '#import') return 'Import or cancel the bank file first.';
+          if (id === '#setup') return 'Write or clear your choices in the budget setup first.';
+          if (id === '#budget') return 'Write or clear next year’s amounts in the year review first.';
+          if (id.startsWith('#r/')) return 'Clear the statement date and balance you typed to reconcile first.';
+          const name = data.accounts.find(a => a.id === id)?.name ?? 'an account';
+          return `Update or cancel the entry you are editing in ${name} first.`;
+        }
+      }
+      return '';
+    };
 
     mine.refresh = () => {
       // Left behind by another tab's change: its parts must not draw over what replaced it.
       if (app !== mine) return;
-      const id = accountId();
-      if (id && !held.has(id)) held.set(id, registerScreen(mine, id));
+      const id = screenKey();
+      if (id && !held.has(id)) {
+        held.set(id, id === '#budget' ? budgetScreen(mine) : id === '#history' ? historyScreen(mine)
+          : id === '#recurring' ? recurringScreen(mine)
+          : id === '#import' ? importScreen(mine) : id === '#setup' ? setupScreen(mine)
+          : id.startsWith('#r/') ? reconcileScreen(mine, id.slice(3)) : registerScreen(mine, id));
+      }
       const screen = held.get(id) ?? null;
       if (screen && !screen.refresh()) {
         held.delete(id);
@@ -181,11 +275,12 @@ export function startApp({ root, store, env, folder, save = download }) {
       if (changed) {
         current = screen;
         currentId = screen ? id : '';
-        place.replaceChildren(screen?.node ?? el('p', { class: 'note pick' }, 'Choose an account.'));
+        place.replaceChildren(guideBar, screen?.node ?? el('p', { class: 'note pick' }, 'Choose an account.'));
       } else if (!screen && !place.firstChild) {
-        place.replaceChildren(el('p', { class: 'note pick' }, 'Choose an account.'));
+        place.replaceChildren(guideBar, el('p', { class: 'note pick' }, 'Choose an account.'));
       }
       main.classList.toggle('has-register', Boolean(screen));
+      guideBar.hidden = !((id === '#import' || (id && !id.startsWith('#'))) && mine.setup.get()?.active);
       accounts.refresh();
       failed.refresh();
       mine.entry.refresh();
@@ -194,7 +289,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       drawn = true;
     };
     env.onscroll = () => {
-      if (current && accountId() === currentId) scrolled.set(currentId, env.scrollY);
+      if (current && screenKey() === currentId) scrolled.set(currentId, env.scrollY);
     };
     // Shows the data as stored now. What is being typed stays.
     mine.reload = async () => {
@@ -214,11 +309,11 @@ export function startApp({ root, store, env, folder, save = download }) {
     };
     env.onhashchange = () => mine.refresh();
 
-    const repairs = (loaded.warnings ?? []).map(w => (w.type === 'missingCollection'
+    const repairs = (loaded.warnings ?? []).filter(w => !notRecordedThen(w)).map(w => (w.type === 'missingCollection'
       ? `The stored data was missing its list of ${w.collection}; it reads as empty.` : w.message ?? w.type));
     const keeping = keepingNotice(env.navigator?.storage);
-    const { buttons, bar } = ui.controls();
-    root.replaceChildren(head(buttons), bar, keeping, marks, ui.said, failed.node, mine.entry.button, main);
+    const { buttons, bar } = ui.controls(calculatorsButton(mine));
+    root.replaceChildren(head(buttons), update, bar, keeping, marks, ui.said, failed.node, mine.entry.button, main);
     tell(repairs);
     mine.refresh();
     return ui.start();

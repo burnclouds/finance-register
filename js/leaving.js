@@ -1,25 +1,21 @@
 // Leaving the register on this device: Start a new register, Open another register, Remove data from this device.
 // Nothing here merges. No DOM. `openSaving` supplies the lock, the queue and the file checks.
 //
-// The data is swapped or removed in one step of the store. What this device remembers about saving is written after
-// it, in other steps, so it is written in an order that leaves no target rather than a wrong one. The kit keeps the
-// replaced data as its one-step undo, and cannot delete old last-synced texts; only Remove clears those.
+// The data is swapped or removed in one step of the store. What this device remembers about saving the new register
+// is written in that same step, and nothing of the old one is kept in this browser.
 
 import { serialize } from '../kit/envelopes.js';
 import { liveIds } from '../kit/merge.js';
 import { hasPickers, pickOpen, readText } from './files.js';
 import { newProblems } from './review.js';
 import { createRegister, manifest, missingReferences, reimports } from './schema.js';
-import { DIRTY_SINCE, DOWNLOAD, OPENED, SAVED_DOWNLOAD, setLastSynced, writeFiles } from './target.js';
+import { destination, entryFor, filesValue, makeCurrent, OPENED, readFiles } from './target.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
 const cancelled = () => refused('cancelled', '');
 const stale = () => refused('stale',
   'The data on this device changed since you were asked, so nothing was changed. Choose the action again.');
 const noFiles = () => ({ current: null, known: [] });
-const must = result => {
-  if (!result.ok) throw new Error(result.message);
-};
 
 export function openLeaving({
   store, env, locked, busy, guarded, enqueue, status, preview, behind, knownFile, markKnown, unread,
@@ -29,34 +25,25 @@ export function openLeaving({
   forget,
   // Tells the other tabs.
   left,
+  // Sign-in or permission for a handle, asked in the click, and the sign-in forgotten.
+  permit, forgetDrive,
 }) {
   // The register is another one from here on, whatever else fails.
-  async function swapped(incoming, text, into) {
+  function swapped(target) {
     let cleared = false;
     try {
-      reset(null);
+      reset(target);
       cleared = forget();
-      for (const key of [DOWNLOAD, SAVED_DOWNLOAD, OPENED, DIRTY_SINCE]) must(await store.setDevice(key, undefined));
-      must(await writeFiles(store, noFiles()));
-      let target = null;
-      if (into?.handle) {
-        target = { id: crypto.randomUUID(), fileId: incoming.fileId, name: into.name, handle: into.handle };
-        must(await setLastSynced(store, target.id, text));
-        must(await writeFiles(store, { current: target.id, known: [target] }));
-        reset(target);
-      } else if (into) {
-        must(await store.setDevice(OPENED, { fileId: incoming.fileId, text }));
-      }
-      return { ok: true, stage: 'left', left: true, cleared, target: target && { name: target.name } };
-    } catch (error) {
-      return refused('failed', 'The register was replaced, but where to save it could not be remembered, so there is '
-        + `no file to save to. Use Save as. (${error?.message ?? error})`, { left: true, cleared });
+    } catch {
+      // Reported as not cleared.
     } finally {
       left();
     }
+    return { ok: true, stage: 'left', left: true, cleared, target: target && { name: target.name } };
   }
 
-  // Puts `text` in place of the data, if that is still `mark`. Call under the lock.
+  // Puts `text` in place of the data, if that is still `mark`. `into` is the file Quick Save will write ({name,
+  // handle}), {} for a file without a handle, or null for neither. Call under the lock.
   async function swap(mark, text, into) {
     if (typeof mark !== 'string') {
       return refused('cannot-swap', 'The stored data cannot be replaced. Remove data from this device first.');
@@ -64,15 +51,23 @@ export function openLeaving({
     if ((await store.exportText()).text !== mark) return stale();
     const review = await store.previewReplace(text);
     if (!review.ok) return review;
-    // A target of data that cannot be read says nothing about what replaces it, which may have the same fileId. It is
-    // let go first, so that there is none even if what comes after the swap fails.
-    if (review.unreadable) {
-      const detached = await writeFiles(store, noFiles());
-      if (!detached.ok) return detached;
-    }
-    const done = await enqueue(() => store.replace(review, { backup: mark }));
+    const { fileId } = review.incoming;
+    const target = into?.handle ? entryFor(crypto.randomUUID(), fileId, into.name, into.handle) : null;
+    // Where Quick Save goes is a setting of this device, not of the register that leaves.
+    const { goes } = await readFiles(store);
+    const files = target ? makeCurrent(noFiles(), target) : { ...noFiles(), ...(goes === 'drive' && { goes }) };
+    const done = await enqueue(() => store.replace(review, {
+      backup: mark,
+      discard: true,
+      device: {
+        ...filesValue(files),
+        // Without a handle the text is only kept, to tell what is not unsaved.
+        ...(into && !target && { [OPENED]: { fileId, text } }),
+      },
+      lastSaved: target ? [{ destination: destination(target.id), text }] : [],
+    }));
     if (!done.ok) return done.code === 'changed' || done.code === 'backup-required' ? stale() : done;
-    return swapped(review.incoming, text, into);
+    return swapped(target);
   }
 
   // What the user is asked about before a file takes the place of the data. Call under the lock.
@@ -123,13 +118,18 @@ export function openLeaving({
 
   // The file can change while the question waits, so it is read again. That is not yet a write: a second question
   // asked from here must not take it for one.
-  const confirm = (mark, name, text, handle, copy) => guarded(() => locked(async () => {
+  const confirm = (mark, name, text, handle, copy) => {
+    // A Drive file is read again: the sign-in may have run out while the question waited.
+    const signed = handle?.driveId ? permit(handle) : null;
+    return guarded(async () => (signed && await signed) || reread(mark, name, text, handle, copy));
+  };
+  const reread = (mark, name, text, handle, copy) => locked(async () => {
     if (handle) {
       let current;
       try {
         current = await readText(handle);
-      } catch {
-        return unread(handle, `"${name}" could not be read again, so nothing was changed.`);
+      } catch (error) {
+        return unread(handle, `${why(error)}"${name}" could not be read again, so nothing was changed.`);
       }
       if (current !== text) {
         const again = await look(mark, name, current, handle);
@@ -138,14 +138,17 @@ export function openLeaving({
     }
     // Without a file handle there is nowhere to save to: the text is only kept, to tell what is not unsaved.
     return busy(() => swap(mark, text, handle ? (copy ? null : { name, handle }) : {}));
-  }));
+  });
+
+  // What Drive says when a file cannot be read, ahead of what that means.
+  const why = error => (error?.name === 'DriveError' ? `${error.message} ` : '');
 
   const lookAt = (mark, handle) => locked(async () => {
     let text;
     try {
       text = await readText(handle);
-    } catch {
-      return unread(handle, `"${handle.name}" could not be read, so nothing was changed.`);
+    } catch (error) {
+      return unread(handle, `${why(error)}"${handle.name}" could not be read, so nothing was changed.`);
     }
     return look(mark, handle.name, text, handle);
   });
@@ -178,6 +181,7 @@ export function openLeaving({
         const done = await enqueue(() => store.deleteDatabase({ backup: mark }));
         if (!done.ok) return done.code === 'backup-required' ? stale() : done;
         reset(null);
+        forgetDrive();
         const cleared = forget();
         left();
         return { ok: true, stage: 'left', action: 'remove', left: true, cleared };

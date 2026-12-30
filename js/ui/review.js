@@ -7,7 +7,7 @@ const FIRST = 20;
 const STEP = 100;
 
 // A list that shows its total, and the rest on request.
-function section({ title, lines }) {
+export function section({ title, lines }) {
   const list = el('ul', {});
   let shown = 0;
   const more = button('', () => show(STEP), { class: 'button small' });
@@ -44,7 +44,23 @@ export function reviewDialog(first, done) {
     return el('fieldset', { class: 'conflict' },
       el('legend', {}, text.title),
       text.note && el('p', { class: 'note' }, text.note),
-      option('base', 'Keep this device’s'), option('incoming', 'Keep the file’s'));
+      option('base', 'Keep this device’s'),
+      option('incoming', review.source === 'restore' ? 'Keep the backup’s' : 'Keep the file’s'));
+  }
+
+  // A restore with what the ticked records use.
+  async function include() {
+    if (working) return;
+    working = true;
+    action.disabled = true;
+    const next = await review.include();
+    working = false;
+    if (next.ok) {
+      review = first = next.review;
+      choices = {};
+      notes.replaceChildren();
+    } else notes.replaceChildren(el('p', { class: 'problem' }, next.message));
+    draw();
   }
 
   function draw() {
@@ -64,15 +80,19 @@ export function reviewDialog(first, done) {
       ...(review.errors.length ? [el('p', { class: 'problem' }, 'The merged data would not be valid, so it cannot be saved:'),
         ...invalidText(review.errors).map(line => el('p', { class: 'dropped' }, line))] : []),
       ...reviewSections(review).map(section),
+      ...(review.bringAlong?.length ? [button('Tick those too', include, { class: 'button small' })] : []),
     );
     if (!action) return;
-    action.textContent = open.length ? 'Use these choices' : review.source === 'quick-save' ? 'Save' : 'Open';
+    action.textContent = open.length ? 'Use these choices'
+      : { 'quick-save': 'Save', restore: 'Restore', 'drive-version': 'Merge' }[review.source] ?? 'Open';
     action.disabled = !open.length && !review.canConfirm;
   }
   draw();
 
   const closed = dialog({
-    title: first.source === 'quick-save' ? `Save to ${first.name}` : `Open ${first.name}`,
+    title: {
+      'quick-save': `Save to ${first.name}`, restore: `Restore from ${first.name}`, 'drive-version': `Merge ${first.name}`,
+    }[first.source] ?? `Open ${first.name}`,
     body: [body],
     action: 'Open',
     submit: async say => {
@@ -106,8 +126,11 @@ export function reviewDialog(first, done) {
         review = first = result.review;
         choices = {};
         // A file that moved just before it was written leaves the merge on this device.
-        notes.replaceChildren(el('p', { class: 'problem' }, `The data or the file changed while you were looking, so ${
-          review.source === 'quick-save' ? 'the file was not written' : 'nothing was merged'}.${
+        const lost = review.source === 'drive-version';
+        notes.replaceChildren(el('p', { class: 'problem' }, lost ? 'Check this too before it is merged.'
+          : `The data or the file changed while you were looking, so ${
+          { 'quick-save': 'the file was not written', restore: 'nothing was restored' }[review.source]
+            ?? 'nothing was merged'}.${
           result.dataChanged ? ' The changes you agreed to are already on this device.' : ''} Check the list again.`));
         draw();
         notes.scrollIntoView({ block: 'nearest' });
