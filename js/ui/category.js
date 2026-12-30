@@ -38,14 +38,15 @@ async function newCategory(app, typed) {
 }
 
 // `onChange(id, text)`: id is '' while the text names no one category. `filter` leaves out "New…".
-export function categoryBox(app, { name, label = 'Category', text = '', onChange, filter = false }) {
+export function categoryBox(app, { name, label = 'Category', text = '', onChange, filter = false, charge = false }) {
+  const found = typed => searchCategories(app.data(), typed, { charge });
   const box = combo({
     name, label, value: text,
     options: typed => [
-      ...searchCategories(app.data(), typed).map(c => ({ label: c.label, id: c.id })),
+      ...found(typed).map(c => ({ label: c.label, id: c.id })),
       ...(filter ? [] : [{ label: 'New…', action: true }]),
     ],
-    onType: typed => onChange(resolveName(searchCategories(app.data(), ''), typed), typed),
+    onType: typed => onChange(resolveName(found(''), typed), typed),
     onPick: async item => {
       if (!item.action) {
         box.set(item.label);

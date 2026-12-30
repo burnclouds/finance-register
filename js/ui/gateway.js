@@ -1,5 +1,6 @@
 // The one way the screens write. A write can take seconds on a large file, so while one runs the page takes no input,
-// but for the part that `keep` names: the quick-add stays open for the next entry, and what it submits waits its turn.
+// but for the part that `keep` names: the "New entry" window stays open for the next entry, and what it submits waits
+// its turn.
 
 import { run } from '../register.js';
 import { refusal } from '../wording.js';
@@ -23,7 +24,8 @@ function around(node) {
   return found;
 }
 
-export function createGateway({ store, onData, onReadOnly, onWarnings }) {
+// `register()` is the fileId of the data on show: a write is not applied to any other.
+export function createGateway({ store, onData, onReadOnly, onWarnings, onOtherRegister, register = () => null }) {
   // Writes asked for and not yet done, and the last of them.
   let pending = 0;
   let tail = Promise.resolve();
@@ -31,19 +33,24 @@ export function createGateway({ store, onData, onReadOnly, onWarnings }) {
   const notice = el('p', { class: 'busy', role: 'status', hidden: true });
 
   // A late Enter or space, typed while the page was busy, must not press whatever button now has the focus. The
-  // quick-add takes input all along, so there such a key was meant for it.
+  // new-entry form takes input all along, so there such a key was meant for it.
   document.addEventListener('keydown', event => {
     if ((event.key === 'Enter' || event.key === ' ') && event.target.tagName === 'BUTTON'
       && event.timeStamp < finishedAt && !event.target.closest('form.quick')) event.preventDefault();
   }, true);
-  // The quick-add is emptied before its entry is stored.
+  // The new-entry form is emptied before its entry is stored.
   globalThis.addEventListener?.('beforeunload', event => {
     if (pending) event.preventDefault();
   });
 
   function write(command, input, doing, options) {
     pending += 1;
-    const done = tail.then(() => perform(command, input, doing, options)).finally(() => { pending -= 1; });
+    const meant = register();
+    // Another tab can put another register here before this one hears of it.
+    const same = (data, ...rest) => (meant && data.fileId !== meant
+      ? { ok: false, code: 'other-register', message: 'The register was changed in another tab, so this was not done.' }
+      : command(data, ...rest));
+    const done = tail.then(() => perform(same, input, doing, options)).finally(() => { pending -= 1; });
     tail = done.catch(() => {});
     return done;
   }
@@ -61,10 +68,11 @@ export function createGateway({ store, onData, onReadOnly, onWarnings }) {
     const focused = document.activeElement;
     // A modal window escapes what its parent refuses, so it is told too.
     const open = [...document.querySelectorAll('dialog[open]')];
-    const still = (keep?.isConnected && !open.length ? around(keep) : [document.body, ...open])
-      .filter(node => !node.inert);
+    // A window on top of the part kept takes it with everything else.
+    const alone = keep?.isConnected && open.every(box => box === keep);
+    const still = (alone ? around(keep) : [document.body, ...open]).filter(node => !node.inert);
     for (const node of still) node.inert = true;
-    (document.querySelector('dialog[open]') ?? document.body).append(notice);
+    ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append(notice);
     notice.textContent = doing;
     notice.hidden = false;
     let result;
@@ -88,6 +96,8 @@ export function createGateway({ store, onData, onReadOnly, onWarnings }) {
       if (result.warnings?.length) onWarnings(result.warnings);
     } else if (result.code === 'read-only') {
       onReadOnly();
+    } else if (result.code === 'other-register') {
+      onOtherRegister?.(result.message);
     }
     return result;
   }

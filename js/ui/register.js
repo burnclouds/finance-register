@@ -1,14 +1,13 @@
-// One account's register: the quick-add row, the filters and the rows, with edit and delete in place.
-// The quick-add, the filters and an open edit stay as they are while the rows are redrawn around them.
+// One account's register: the filters and the rows, with edit and delete in place. New entries are made in the window of
+// `newentry.js`. The filters and an open edit stay as they are while the rows are redrawn around them.
 
 import { liveIds } from '../../kit/merge.js';
 import { canonical } from '../../kit/records.js';
-import { today } from '../draft.js';
-import { blankForm, editCommand, formFromRow, parseCharge, resolveName } from '../forms.js';
+import { editCommand, formFromRow, parseCharge, resolveName } from '../forms.js';
 import * as commands from '../register.js';
 import { manifest } from '../schema.js';
 import { searchCategories } from '../suggest.js';
-import { accountList, categoryLabels, filterRows, registerView, warnings } from '../view.js';
+import { TRANSFER_CATEGORY, accountList, categoryLabels, filterRows, registerView, warnings } from '../view.js';
 import { TYPE_NAMES, balanceText, droppedLines, money } from '../wording.js';
 import { accountDialog, closeDialog } from './accounts.js';
 import { categoryBox } from './category.js';
@@ -21,7 +20,7 @@ const PAGE = 200;
 export function registerScreen(app, accountId) {
   const header = el('div', { class: 'register-head' });
   const warningSlot = el('div');
-  const quickSlot = el('div');
+  const closedSlot = el('div');
   const notice = el('p', { class: 'notice', role: 'status' });
   const filterSlot = el('div');
   const count = el('p', { class: 'note', role: 'status' });
@@ -30,11 +29,10 @@ export function registerScreen(app, accountId) {
     limit += PAGE;
     drawRows();
   });
-  const node = el('section', { class: 'register' }, header, warningSlot, quickSlot, filterSlot, notice, count, list, more);
+  const node = el('section', { class: 'register' }, header, warningSlot, closedSlot, filterSlot, notice, count, list, more);
 
   let view = null;
   let limit = PAGE;
-  let quick = null;
   let editing = null;
   // The record last added or changed, to say where it went if it is not among the rows shown.
   let touched = null;
@@ -42,29 +40,9 @@ export function registerScreen(app, accountId) {
 
   const rowsById = () => new Map(view.rows.map(r => [r.id, r]));
 
-  // ---- quick add
-  function drawQuick() {
-    if (view.account.status === 'closed') {
-      quick = null;
-      quickSlot.replaceChildren(el('p', { class: 'closed-note' },
-        `This account was closed on ${view.account.closedDate}. Reopen it to add entries.`));
-      return;
-    }
-    if (quick) return;
-    const form = app.drafts.get(accountId) ?? blankForm({ accountId, date: today() });
-    quick = entryForm(app, {
-      form: { ...form, accountId },
-      onInput: typed => app.drafts.set(accountId, typed),
-      onSubmit: async command => {
-        const result = await app.gateway.writeAsking(commands[command.command], command.input,
-          { doing: 'Adding…', title: 'Confirm', action: 'Add', keep: quick.node });
-        if (!result.ok) return app.gateway.refusal(result);
-        touched = { id: result.id, what: 'The entry just added' };
-        drawRows();
-        return '';
-      },
-    });
-    quickSlot.replaceChildren(quick.node);
+  function drawClosed() {
+    closedSlot.replaceChildren(...(view.account.status === 'closed' ? [el('p', { class: 'closed-note' },
+      `This account was closed on ${view.account.closedDate}. Reopen it to add entries.`)] : []));
   }
 
   // ---- filters
@@ -221,9 +199,11 @@ export function registerScreen(app, accountId) {
       const charge = amountInput('charge');
       let category = { id: '', text: '' };
       const box = categoryBox(app, {
-        name: 'chargeCategory', label: 'Charge category', onChange: (id, text) => { category = { id, text }; },
+        name: 'chargeCategory', label: 'Charge category', charge: true, onChange: (id, text) => { category = { id, text }; },
       });
-      body.push(field('Other account', other), field('Transfer charge (optional)', charge), box.node);
+      body.push(field('Payee (the other account)', other), el('div', { class: 'field transfer-category' },
+        el('span', {}, 'Category'), el('p', { class: 'chip-line' }, TRANSFER_CATEGORY)),
+      field('Transfer charge (optional)', charge), box.node);
       let chargeCents = 0;
       problemFor = () => {
         if (!other.value) return 'Choose the other account.';
@@ -272,8 +252,9 @@ export function registerScreen(app, accountId) {
   function rowNode(row, labels) {
     if (editing?.id === row.id) return el('li', { class: 'row editing', 'data-id': row.id }, editing.form.node);
     const transfer = row.type === 'transfer';
-    const payee = transfer ? `Transfer ${row.side === 'from' ? 'to' : 'from'} ${row.payee || 'a missing account'}` : row.payee;
-    const category = transfer ? '' : row.splits.length > 1
+    // The other account of a transfer is its payee; Out or In says which way it went.
+    const payee = transfer ? row.payee || 'a missing account' : row.payee;
+    const category = transfer ? row.category : row.splits.length > 1
       // In the direction of the row, as they are typed.
       ? row.splits.map(s => `${labels.get(s.categoryId) ?? 'missing category'} ${
         money((row.amountCents < 0 ? 0 - s.amountCents : s.amountCents) || 0)}`).join(', ')
@@ -301,7 +282,7 @@ export function registerScreen(app, accountId) {
     const data = app.data();
     const held = app.filters.get();
     const passed = filterRows(data, view.rows, held);
-    // Newest first, next to the quick-add.
+    // Newest first.
     const rows = [...passed.rows].reverse();
     const shown = rows.slice(0, limit);
     // An open edit stays, whatever the filters say.
@@ -363,11 +344,18 @@ export function registerScreen(app, accountId) {
     drawHeader();
     if (checked.data !== data) checked = { data, found: warnings(data) };
     warningSlot.replaceChildren(warningBox(warningLines(data, checked.found, accountId)));
-    drawQuick();
+    drawClosed();
     if (!filterCategory || !filterSlot.contains(document.activeElement)) drawFilters();
     drawRows();
     return true;
   }
 
-  return { node, refresh, putBack: form => quick.putBack(form) };
+  // One just added in the window, to say where it is if it cannot be seen.
+  function noteAdded(id) {
+    if (!view || !rowsById().has(id)) return;
+    touched = { id, what: 'The entry just added' };
+    drawRows();
+  }
+
+  return { node, refresh, noteAdded };
 }

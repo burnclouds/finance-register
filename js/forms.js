@@ -6,7 +6,8 @@ import { assignRemainder, amountFromInputs, splitAmountFromInput, splitState, tr
 import { formatCents, parseCents } from './money.js';
 import * as commands from './register.js';
 import { isDate } from './schema.js';
-import { registerView } from './view.js';
+import { transferText } from './suggest.js';
+import { isReservedCategoryName, registerView } from './view.js';
 
 const blank = text => String(text ?? '').trim() === '';
 const fail = (field, message, more) => ({ ok: false, field, message, ...more });
@@ -35,6 +36,20 @@ export function resolveName(list, text) {
     if (found.length) return found.length === 1 ? found[0].id : '';
   }
   return '';
+}
+
+// The ID of the account a payee names, as its name or as "Transfer: name"; '' if none or several.
+export function namedAccount(accounts, text) {
+  const asked = transferText(text);
+  return resolveName(accounts, text) || (asked ? resolveName(accounts, asked.rest) : '');
+}
+
+// Why a payee written "Transfer: …" that names no account cannot be saved, or null. A past payee can.
+export function payeeProblem(payee, past) {
+  const asked = transferText(payee);
+  if (!asked?.colon || past) return null;
+  return fail('payee', asked.rest ? `No other open account is called “${asked.rest}”. Choose one from the list.`
+    : 'Choose the account from the list after “Transfer:”.');
 }
 
 // ---------------------------------------------------------------- the entry form
@@ -78,6 +93,9 @@ export const formHasContent = form => Boolean(form.payee || form.otherAccountId 
 const unnamed = (id, text) => !id && !blank(text);
 const NOT_A_CATEGORY = 'Choose a category from the list, add it with "New…", or clear the box.';
 
+const notACategory = text => (isReservedCategoryName(text)
+  ? '“Transfer” is not a category. To record a transfer, choose the other account as the payee.' : NOT_A_CATEGORY);
+
 function readAmount(form) {
   const found = amountFromInputs(form.outflow, form.inflow);
   if (found.ok) return found;
@@ -93,7 +111,7 @@ function readSplits(form, amountCents) {
   for (const [index, split] of form.splits.entries()) {
     const at = { index };
     if (!split.categoryId) {
-      return fail('split-category', blank(split.categoryText) ? 'Each split needs a category.' : NOT_A_CATEGORY, at);
+      return fail('split-category', blank(split.categoryText) ? 'Each split needs a category.' : notACategory(split.categoryText), at);
     }
     if (blank(split.amountText)) return fail('split-amount', 'Each split needs an amount.', at);
     const amount = splitAmountFromInput(split.amountText, amountCents);
@@ -154,7 +172,7 @@ export function addCommand(form) {
       ...(chargeCents > 0 && { chargeCategoryId: form.chargeCategoryId }),
     } };
   }
-  if (!form.splits.length && unnamed(form.categoryId, form.categoryText)) return fail('category', NOT_A_CATEGORY);
+  if (!form.splits.length && unnamed(form.categoryId, form.categoryText)) return fail('category', notACategory(form.categoryText));
   const amount = readAmount(form);
   if (!amount.ok) return amount;
   const input = {
@@ -228,7 +246,7 @@ function editTransferCommand(opened, form, row, latest) {
 function editEntryCommand(opened, form, row, latest) {
   const input = { id: row.id };
   for (const key of changedKeys(opened, form, ['accountId', 'date', 'payee', 'memo'])) input[key] = form[key];
-  if (!form.splits.length && unnamed(form.categoryId, form.categoryText)) return fail('category', NOT_A_CATEGORY);
+  if (!form.splits.length && unnamed(form.categoryId, form.categoryText)) return fail('category', notACategory(form.categoryText));
   const userAmount = !sameAmount(opened, form);
   const userCategories = categories(opened) !== categories(form);
   if (!userAmount && !userCategories) return finished('editEntry', input);

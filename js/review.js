@@ -1,6 +1,7 @@
 // What a merge would do, checked against the whole data. No DOM.
 
 import { parse } from '../kit/envelopes.js';
+import { selfLive } from '../kit/merge.js';
 import { canonical, groupsOf } from '../kit/records.js';
 import {
   closedWithBalance, deletedBankIds, doubleCounted, droppedAmounts, duplicateBankIds, lostConversions, manifest,
@@ -32,8 +33,15 @@ export function newProblems(before, after) {
   };
 }
 
+// Whether the file has lost the deletion `was` holds: it is not marked deleted as late as that, and nothing in it was
+// changed afterwards to bring the record back.
+const lostDeletion = (spec, theirs, was) => was.deletedAt !== undefined && !selfLive(was, spec)
+  && !(Date.parse(theirs?.deletedAt) >= Date.parse(was.deletedAt))
+  && !groupsOf(spec).some(g => g.revives && Date.parse(theirs?.[g.time]) > Date.parse(was.deletedAt));
+
 // What the last synced text had and the file has lost, as when an older version is put back:
-// [{collection, id, missing}], `missing` false where the file holds an earlier version. `id` is null for settings.
+// [{collection, id, missing, deleted?}]. `missing` is false where the file holds an earlier version; `deleted` is set
+// where what it lost is a deletion. `id` is null for settings.
 function fileLacks(lastSynced, incoming) {
   const saved = lastSynced === null ? null : parse(lastSynced, manifest);
   if (!saved?.ok) return [];
@@ -41,7 +49,8 @@ function fileLacks(lastSynced, incoming) {
     .some(g => was[g.time] !== undefined && !(Date.parse(theirs[g.time]) >= Date.parse(was[g.time])));
   const found = [];
   const look = (collection, spec, id, theirs, was) => {
-    if (!theirs) found.push({ collection, id, missing: true });
+    if (lostDeletion(spec, theirs, was)) found.push({ collection, id, missing: !theirs, deleted: true });
+    else if (!theirs) found.push({ collection, id, missing: true });
     else if (earlier(spec, theirs, was)) found.push({ collection, id, missing: false });
   };
   for (const [name, spec] of Object.entries(manifest.collections)) {

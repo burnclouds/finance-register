@@ -1,4 +1,4 @@
-// Working out what is being typed in the quick-add row and the split rows. No data is read or written.
+// Working out what is being typed in a new entry and its split rows. No data is read or written.
 
 import { formatCents, parseCents, validateSplits } from './money.js';
 

@@ -1,4 +1,4 @@
-// The File menu, and handing a file to the browser. Undo, Restore, Replace, Remove and Google Drive come later.
+// The File menu, and handing a file to the browser. Undo, Restore, Replace and Google Drive come later.
 
 import { button, el } from './dom.js';
 
@@ -23,8 +23,8 @@ function listen() {
   });
 }
 
-// `open`, `saveAs` and `saveCopy` are called in the click itself.
-export function fileMenu({ pickers, open, saveAs, saveCopy }) {
+// `open`, `saveAs` and `saveCopy` are called in the click itself. `leave(kind)` asks before it does anything.
+export function fileMenu({ pickers, open, saveAs, saveCopy, leave }) {
   const item = (label, work) => button(label, () => {
     show(false);
     work();
@@ -35,13 +35,19 @@ export function fileMenu({ pickers, open, saveAs, saveCopy }) {
     pickers && item('Save as', saveAs),
     item('Save a copy', saveCopy),
   ].filter(Boolean);
+  const leaving = [
+    item('Start a new register', () => leave('new')),
+    item('Open another register', () => leave('another')),
+    item('Remove data from this device', () => leave('remove')),
+  ];
   const panel = el('div', { class: 'menu-panel', id: 'file-menu', hidden: true },
     items,
     !pickers && el('p', { class: 'note' },
       'Quick Save downloads a dated file. On another device, or after working elsewhere, open the newest file first.'),
     el('p', { class: 'note' },
       'Your entries are in this browser, which can discard them: clearing its data does, and so may a shortage of '
-      + 'space. A saved file keeps them outside it.'));
+      + 'space. A saved file keeps them outside it.'),
+    el('div', { class: 'menu-leave', role: 'group', 'aria-label': 'Leave this register' }, leaving));
   const toggle = button('File', () => show(panel.hidden), { 'aria-expanded': 'false', 'aria-controls': 'file-menu' });
   const node = el('div', { class: 'menu' }, toggle, panel);
   function show(on) {
@@ -56,5 +62,5 @@ export function fileMenu({ pickers, open, saveAs, saveCopy }) {
   });
   listen();
   shown = { node, show };
-  return { node, disable: off => { for (const one of items) one.disabled = off; } };
+  return { node, disable: off => { for (const one of [...items, ...leaving]) one.disabled = off; } };
 }

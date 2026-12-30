@@ -7,6 +7,7 @@ import { parse, serializeCopy } from '../kit/envelopes.js';
 import { liveIds, unresolved } from '../kit/merge.js';
 import { sameJson } from '../kit/records.js';
 import { askPermission, datedName, hasPickers, pickOpen, pickSave, readText, writeChecked } from './files.js';
+import { openLeaving } from './leaving.js';
 import { addReimports, newProblems, reviewChecks } from './review.js';
 import { APP_ID, manifest, reimports } from './schema.js';
 import {
@@ -57,6 +58,9 @@ const liveCount = data => [...liveIds(data, manifest).values()].reduce((sum, ids
 export function openSaving({
   store, env = globalThis, folder, download, locks = env.navigator?.locks ?? localLocks,
   now = () => new Date(), enqueue = work => work(), notify = () => {},
+  // For leaving a register: clears what the browser keeps beside the store (false if it could not), and tells the
+  // other tabs that this one is gone.
+  forget = () => true, left = () => {},
 }) {
   const lockName = `gonkulator:${APP_ID}:${folder}`;
   const locked = work => locks.request(lockName, work);
@@ -180,57 +184,97 @@ export function openSaving({
 
   // ---------------------------------------------------------------- Open
 
+  const knownFile = async handle => {
+    const { files, fileId } = await state();
+    return findKnown(files, handle, fileId);
+  };
+
+  // A file seen not to hold the data. If Quick Save has written it before, its button stays yellow.
+  async function markKnown(known, result) {
+    if (!known) return result;
+    const marked = await lacking(known.id, result);
+    changed();
+    return marked;
+  }
+
+  const unread = async (handle, message) => markKnown(await knownFile(handle), refused('unreadable', message));
+
   async function openSource(name, text, handle) {
-    const source = { kind: 'open', name };
-    const look = async () => {
-      const { files, fileId } = await state();
-      const known = await findKnown(files, handle, fileId);
+    const look = async text => {
+      const known = await knownFile(handle);
       const found = await preview(text, known);
-      return found.ok ? found : named(found, text, name);
+      if (!found.ok) {
+        const refusal = await named(found, text, name);
+        // Another register can take the place of this one instead.
+        return markKnown(known, refusal.code === 'different-file'
+          ? { ...refusal, offerAnother: { name, text, handle } } : refusal);
+      }
+      return known && behind(found) ? markKnown(known, found) : found;
     };
-    source.confirm = kit => guarded(() => locked(() => busy(async () => {
-      const applied = await enqueue(() => store.applyMerge(kit));
-      if (!applied.ok) {
-        if (applied.code !== 'changed') return applied;
-        const again = await look();
-        return again.ok ? asked(again.kit, again.last, source, { changed: true }) : again;
-      }
-      let dataChanged = applied.written;
-      let entry = null;
-      let offerSwitch = null;
-      // From a file box there is no file to save to: what it holds is only kept, to tell what is not unsaved.
-      if (!handle) {
-        const kept = await store.setDevice(OPENED, { fileId: kit.result.fileId, text });
-        if (!kept.ok) return { ...kept, dataChanged };
-      }
-      // A copy is never somewhere to save to.
-      if (handle && !kit.copy) {
-        const fileId = kit.result.fileId;
-        let files = await readFiles(store);
-        const known = await findKnown(files, handle, fileId);
-        entry = { id: known?.id ?? crypto.randomUUID(), fileId, name, handle };
-        const synced = await setLastSynced(store, entry.id, text);
-        if (!synced.ok) return { ...synced, dataChanged };
-        files = upsert(files, entry);
-        const chosen = currentTarget(files, fileId);
-        if (!chosen) files = { ...files, current: entry.id };
-        else if (chosen.id !== entry.id) offerSwitch = { id: entry.id, name, current: chosen.name };
-        const kept = await writeFiles(store, files);
-        if (!kept.ok) return { ...kept, dataChanged };
-        held = currentTarget(files, fileId);
-      }
-      const pending = await addPending();
-      if (!pending.ok) return { ...pending, dataChanged };
-      dataChanged ||= pending.reimported.length > 0;
-      const after = (await store.load()).data;
-      return {
-        ok: true, stage: 'done', dataChanged, offerSwitch,
-        target: held && { id: held.id, name: held.name },
-        reimported: pending.reimported, endedUndo: pending.endedUndo, notices: newProblems(kit.base, after),
-      };
-    })));
-    const found = await locked(look);
-    return found.ok ? asked(found.kit, found.last, source) : found;
+    // The review of one reading of the file.
+    const sourceFor = text => {
+      const source = { kind: 'open', name };
+      source.confirm = kit => guarded(() => locked(() => busy(async () => {
+        // The file can change while the review waits, so what was read for it is not taken on trust.
+        if (handle) {
+          let current;
+          try {
+            current = await readText(handle);
+          } catch {
+            return unread(handle, 'The file could not be read again, so nothing was merged.');
+          }
+          if (current === '') {
+            return markKnown(await knownFile(handle), refused('empty-file', 'The file is empty now, so nothing was merged.'));
+          }
+          if (current !== text) {
+            const again = await look(current);
+            return again.ok ? asked(again.kit, again.last, sourceFor(current), { changed: true }) : again;
+          }
+        }
+        const applied = await enqueue(() => store.applyMerge(kit));
+        if (!applied.ok) {
+          if (applied.code !== 'changed') return applied;
+          const again = await look(text);
+          return again.ok ? asked(again.kit, again.last, source, { changed: true }) : again;
+        }
+        let dataChanged = applied.written;
+        let entry = null;
+        let offerSwitch = null;
+        // From a file box there is no file to save to: what it holds is only kept, to tell what is not unsaved.
+        if (!handle) {
+          const kept = await store.setDevice(OPENED, { fileId: kit.result.fileId, text });
+          if (!kept.ok) return { ...kept, dataChanged };
+        }
+        // A copy is never somewhere to save to.
+        if (handle && !kit.copy) {
+          const fileId = kit.result.fileId;
+          let files = await readFiles(store);
+          const known = await findKnown(files, handle, fileId);
+          entry = { id: known?.id ?? crypto.randomUUID(), fileId, name, handle };
+          const synced = await setLastSynced(store, entry.id, text);
+          if (!synced.ok) return { ...synced, dataChanged };
+          files = upsert(files, entry);
+          const chosen = currentTarget(files, fileId);
+          if (!chosen) files = { ...files, current: entry.id };
+          else if (chosen.id !== entry.id) offerSwitch = { id: entry.id, name, current: chosen.name };
+          const kept = await writeFiles(store, files);
+          if (!kept.ok) return { ...kept, dataChanged };
+          held = currentTarget(files, fileId);
+        }
+        const pending = await addPending();
+        if (!pending.ok) return { ...pending, dataChanged };
+        dataChanged ||= pending.reimported.length > 0;
+        const after = (await store.load()).data;
+        return {
+          ok: true, stage: 'done', dataChanged, offerSwitch,
+          target: held && { id: held.id, name: held.name },
+          reimported: pending.reimported, endedUndo: pending.endedUndo, notices: newProblems(kit.base, after),
+        };
+      })));
+      return source;
+    };
+    const found = await locked(() => look(text));
+    return found.ok ? asked(found.kit, found.last, sourceFor(text)) : found;
   }
 
   // The picker is asked first, while the click still counts.
@@ -244,7 +288,7 @@ export function openSaving({
       try {
         text = await readText(handle);
       } catch {
-        return refused('unreadable', 'That file could not be read.');
+        return locked(() => unread(handle, 'That file could not be read.'));
       }
       return openSource(handle.name, text, handle);
     });
@@ -307,6 +351,9 @@ export function openSaving({
       return (saved.data[key] ?? []).some(r => !theirs.has(r.id) || !sameJson(theirs.get(r.id), merged.get(r.id)));
     }) || Object.keys(manifest.singletons ?? {}).some(key => !sameJson(incoming[key] ?? null, result[key] ?? null));
   }
+
+  // Quick Save's test of a file that reads: a copy, another register, or behind on what was synced with it.
+  const behind = ({ kit, last }) => Boolean(kit.copy) || kit.incoming.fileId !== kit.base.fileId || lacksSaved(kit, last);
 
   // A merge of the target's text that may be written: the same register, not a copy.
   async function checkTarget(text, target) {
@@ -447,16 +494,22 @@ export function openSaving({
         const out = await exported();
         if (!out.ok) return out;
         const { files, target: old } = await state();
+        // Found before the read, so that a file that cannot be read is still marked.
+        const known = await findKnown(files, handle, out.data.fileId);
         let before;
         try {
           before = await readText(handle);
         } catch {
-          return refused('unreadable', 'That file could not be read, so it was not written.');
+          const result = refused('unreadable', 'That file could not be read, so it was not written.');
+          return known ? lacking(known.id, result) : result;
         }
         if (before !== '') {
-          return refused('not-empty', 'That file is not empty, so it was not written. To use an existing file, choose Open.');
+          const result = refused('not-empty', 'That file is not empty, so it was not written. To use an existing file, choose Open.');
+          // A file saved to before may no longer hold the data.
+          if (!known) return result;
+          const found = await preview(before, known);
+          return !found.ok || behind(found) ? lacking(known.id, result) : result;
         }
-        const known = await findKnown(files, handle, out.data.fileId);
         // The picker may have emptied a file that was saved to before.
         if (known) {
           const marked = await setPending(known.id, true);
@@ -554,10 +607,14 @@ export function openSaving({
     ).map(saved => differences(loaded.data, saved)).sort((a, b) => total(a) - total(b));
     const dirty = !diff.same || Boolean(target?.pending);
     const unsaved = diff.changed + diff.onlyHere + diff.onlyThere;
-    const stored = await store.getDevice(DIRTY_SINCE);
+    const found = await store.getDevice(DIRTY_SINCE);
+    // Another register's clock is not this one's.
+    const stored = found?.fileId === fileId ? found.at : null;
+    const remembered = dirtySince?.fileId === fileId ? dirtySince.at : null;
     // Kept in memory too, so that the button still repaints when storage takes no more.
-    dirtySince = dirty ? stored ?? dirtySince ?? now().toISOString() : null;
-    if (dirtySince !== stored) {
+    const since = dirty ? stored ?? remembered ?? now().toISOString() : null;
+    dirtySince = since && { fileId, at: since };
+    if (since !== stored) {
       try {
         await store.setDevice(DIRTY_SINCE, dirtySince ?? undefined);
       } catch {
@@ -571,7 +628,7 @@ export function openSaving({
       colour: writing ? 'green' : dirty ? 'yellow' : 'blue',
       unsaved,
       differences: { changed: diff.changed, onlyHere: diff.onlyHere, onlyThere: diff.onlyThere },
-      outline: dirty && (unsaved >= 20 || now() - new Date(dirtySince) >= MINUTES_15),
+      outline: dirty && (unsaved >= 20 || now() - new Date(since) >= MINUTES_15),
       target: target && { id: target.id, name: target.name },
       download: own && { id: own.id, name: own.name, at: own.at, confirmed: own.confirmed },
     };
@@ -589,7 +646,17 @@ export function openSaving({
     return { ...pending, dataChanged: true, notices: newProblems(loaded.data, after) };
   }));
 
+  const leaving = openLeaving({
+    store, env, locked, busy, guarded, enqueue, status, preview, behind, knownFile, markKnown, unread, forget, left,
+    reset(target) {
+      held = target;
+      dirtySince = null;
+      parsed = new Map();
+    },
+  });
+
   return {
+    leaving,
     start,
     // After another tab wrote.
     refresh: () => guarded(async () => {

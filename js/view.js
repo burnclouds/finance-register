@@ -100,7 +100,7 @@ export function registerView(data, accountId) {
         otherAccountId,
         splits,
         categoryId,
-        category: splits.length > 1 ? 'Split' : labels.get(categoryId) ?? '',
+        category: transfer ? TRANSFER_CATEGORY : splits.length > 1 ? 'Split' : labels.get(categoryId) ?? '',
         chargeCents: transfer ? charge : 0,
         chargeCategoryId: transfer && charge ? record.chargeCategoryId : undefined,
         status: effectiveMark(record, manifest.collections.entries, side || 'status'),
@@ -149,6 +149,12 @@ export function filterRows(data, rows, filters = {}) {
     && (!wanted || words(row).some(word => word.toLowerCase().includes(wanted))));
   return { rows: passed, shown: passed.length, total: rows.length };
 }
+
+// What a transfer shows as its category. It is the record type on display, never a stored category, so no category may
+// have the name.
+export const TRANSFER_CATEGORY = 'Transfer';
+export const isReservedCategoryName = name => String(name ?? '').normalize('NFKC')
+  .replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim().toLowerCase() === TRANSFER_CATEGORY.toLowerCase();
 
 // What makes two names the same: case and outer spaces do not count.
 export const nameKey = name => String(name ?? '').normalize('NFC').trim().toLowerCase();

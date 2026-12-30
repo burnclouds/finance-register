@@ -1,12 +1,14 @@
-// The entry form: the quick-add row, and the edit of a row in place. What it holds is a `forms.js` form.
+// The entry form: a new entry, in its window, and the edit of a row in place. What it holds is a `forms.js` form.
 
 import { amountFromInputs, stepDate } from '../draft.js';
 import {
   addCommand, applyFill, assignSplitRemainder, blankForm, blankSplit, editCommand, editFromForm, formHasContent,
-  resolveName, splitRemaining,
+  namedAccount, payeeProblem, resolveName, splitRemaining,
 } from '../forms.js';
-import { accountSuggestions, autofill, payeeSuggestions } from '../suggest.js';
-import { accountList, categoryLabels } from '../view.js';
+import {
+  accountSuggestions, autofill, isPastPayee, payeeSuggestions, transferSuggestions, transferText,
+} from '../suggest.js';
+import { TRANSFER_CATEGORY, accountList, categoryLabels } from '../view.js';
 import { money } from '../wording.js';
 import { categoryBox } from './category.js';
 import { combo } from './combo.js';
@@ -14,9 +16,14 @@ import { amountInput, button, el, field, input, select } from './dom.js';
 
 let count = 0;
 
-// `row` for an edit; without it the form adds. `onSubmit(command)` is async and returns a problem text or ''. A new
-// entry's row is emptied as soon as it is submitted, so that the next can be typed while it is written.
-export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInput, onCancel, onConvert, onDelete }) {
+const transferCategory = () => el('div', { class: 'field transfer-category' },
+  el('span', {}, 'Category'), el('p', { class: 'chip-line' }, TRANSFER_CATEGORY));
+
+// `row` for an edit; without it the form adds. `onSubmit(command, form)` is async and returns a problem text or ''. A
+// new entry's form is emptied as soon as it is submitted, so that the next can be typed while it is written.
+export function entryForm(app, {
+  form: initial, row, latestRow, onSubmit, onInput, onCancel, onConvert, onDelete,
+}) {
   const editing = Boolean(row);
   const transferRow = row?.type === 'transfer';
   let form = structuredClone(initial);
@@ -40,6 +47,8 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
   const changed = () => {
     edits += 1;
     problem.textContent = '';
+    accountProblem.textContent = '';
+    payeeNote.textContent = '';
     for (const marked of node.querySelectorAll('[aria-invalid]')) marked.removeAttribute('aria-invalid');
     keep();
   };
@@ -74,6 +83,34 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
   // ---- payee, or the other account of a transfer
   const payeeSlot = el('div', { class: 'payee-slot' });
   let payeeBox = null;
+  // A payee picked from the list stays a payee, though it reads like "Transfer: name".
+  let picked = '';
+  const payeeNote = el('p', { class: 'field-problem', role: 'alert', id: `${id}-payee-problem` });
+
+  // The account that the typed payee stands for, or ''.
+  const accountNamed = () => {
+    const accounts = accountSuggestions(app.data(), '', { excludeId: form.accountId });
+    if (form.payee === picked) return '';
+    const exact = resolveName(accounts, form.payee);
+    if (exact) return exact;
+    const asked = transferText(form.payee);
+    if (!asked || (!asked.colon && isPastPayee(app.data(), form.payee))) return '';
+    return namedAccount(accounts, form.payee);
+  };
+
+  // Transfers come first once something is typed. An empty box lists payees, then accounts.
+  const payeeOptions = text => {
+    // Reopened on a "Transfer: …" left in the box, the list is of accounts.
+    const typed = !editing && !text && transferText(form.payee)?.colon ? 'Transfer:' : text;
+    const asked = transferText(typed);
+    const payees = payeeSuggestions(app.data(), !editing && asked && !asked.rest ? 'transfer' : typed)
+      .map(p => ({ label: p.payee }));
+    if (editing) return payees;
+    const first = Boolean(typed.trim());
+    const transfers = transferSuggestions(app.data(), typed, { excludeId: form.accountId })
+      .map(a => ({ label: `Transfer: ${a.name}`, transfer: a.id, always: first }));
+    return first ? [...transfers, ...payees] : [...payees, ...transfers];
+  };
 
   const accountName = accountId => app.data().accounts.find(a => a.id === accountId)?.name ?? '';
   const amountCents = () => {
@@ -105,6 +142,7 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
   };
 
   function toTransferMode(accountId) {
+    delete form.lostOther;
     form.otherAccountId = accountId;
     form.payee = '';
     if (!touched) form = applyFill(form, {}, new Map());
@@ -124,10 +162,10 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
         form.otherAccountId = control.value;
         changed();
       });
-      payeeSlot.replaceChildren(field('Transfer: other account', control));
+      payeeSlot.replaceChildren(field('Payee (the other account)', control));
     } else if (form.otherAccountId) {
       payeeSlot.replaceChildren(el('div', { class: 'field transfer' },
-        el('span', {}, 'Transfer'),
+        el('span', {}, 'Payee'),
         el('p', { class: 'chip-line' }, el('strong', {}, accountName(form.otherAccountId)),
           button('Not a transfer', () => {
             form.otherAccountId = '';
@@ -137,22 +175,20 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
           }, { class: 'button small' })),
         el('p', { class: 'note' }, 'Outflow goes to it; inflow comes from it.')));
     } else {
-      // An exact account name means a transfer; shown at once, with a way back.
+      // An exact account name, or "Transfer: name", means a transfer; shown at once, with a way back.
       const takeAccount = () => {
         if (editing || !form.payee) return false;
-        const match = resolveName(accountSuggestions(app.data(), form.payee, { excludeId: form.accountId }), form.payee);
+        const match = accountNamed();
         if (match) toTransferMode(match);
         return Boolean(match);
       };
       payeeBox = combo({
         name: 'payee', label: editing ? 'Payee' : 'Payee or transfer', value: form.payee,
-        options: typed => [
-          ...payeeSuggestions(app.data(), typed).map(p => ({ label: p.payee })),
-          ...(editing ? [] : accountSuggestions(app.data(), typed, { excludeId: form.accountId })
-            .map(a => ({ label: `Transfer: ${a.name}`, transfer: a.id }))),
-        ],
+        options: payeeOptions,
         onType: typed => {
           form.payee = typed;
+          delete form.lostOther;
+          picked = '';
           // Filled while the payee box still has the focus, so that no box is redrawn as it is moved to.
           payeeChanged();
           changed();
@@ -164,6 +200,8 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
             return;
           }
           form.payee = item.label;
+          delete form.lostOther;
+          picked = item.label;
           payeeBox.set(item.label);
           payeeChanged();
           changed();
@@ -183,6 +221,10 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
           outflow.focus();
         }
       });
+      if (!editing) {
+        payeeBox.text.setAttribute('aria-describedby', payeeNote.id);
+        payeeBox.node.append(payeeNote);
+      }
       payeeSlot.replaceChildren(payeeBox.node);
     }
   }
@@ -267,7 +309,7 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
     }
     single = null;
     if (form.otherAccountId) {
-      categorySlot.replaceChildren();
+      categorySlot.replaceChildren(transferCategory());
       splitsBox.replaceChildren();
       return;
     }
@@ -304,7 +346,7 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
     const charge = amountInput('charge');
     bind(charge, 'chargeText');
     const box = categoryBox(app, {
-      name: 'chargeCategory', label: 'Charge category', text: form.chargeCategoryText,
+      name: 'chargeCategory', label: 'Charge category', charge: true, text: form.chargeCategoryText,
       onChange: (categoryId, text) => {
         Object.assign(form, { chargeCategoryId: categoryId, chargeCategoryText: text });
         changed();
@@ -344,19 +386,66 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
     drawPill();
   }
 
-  // ---- account (edit only) and actions
-  let accountField = null;
-  if (editing) {
-    const accounts = accountList(app.data(), { showClosed: true })
-      .filter(a => a.status !== 'closed' || a.id === form.accountId);
-    const control = select('accountId', accounts.map(a => [a.id, a.name]), form.accountId);
-    control.addEventListener('change', () => {
-      form.accountId = control.value;
-      drawPayee();
-      changed();
-    });
-    accountField = field('Account', control, 'account');
-  }
+  // ---- account and actions
+  // For an edit, any open account and the one it is in. For a new entry, the open ones, and none until one is chosen.
+  const accountChoices = () => {
+    const open = accountList(app.data(), { showClosed: true })
+      .filter(a => a.status !== 'closed' || (editing && a.id === form.accountId))
+      .map(a => [a.id, a.name]);
+    return editing ? open : [['', 'Choose…'], ...open];
+  };
+  const accountControl = select('accountId', accountChoices(), form.accountId);
+  const accountProblem = el('p', { class: 'field-problem', role: 'alert', id: `${id}-account-problem` });
+  const accountField = el('div', { class: 'field account' }, field('Account', accountControl), accountProblem);
+  accountControl.setAttribute('aria-describedby', accountProblem.id);
+  accountControl.addEventListener('change', () => {
+    form.accountId = accountControl.value;
+    delete form.lostAccount;
+    accountProblem.textContent = '';
+    drawPayee();
+    changed();
+    // A name typed as payee that now means another account is a transfer.
+    if (!editing && !form.otherAccountId && form.payee) {
+      const match = accountNamed();
+      if (match && form.accountId) toTransferMode(match);
+    }
+  });
+
+  // Why a new entry cannot go to the account as chosen, or ''.
+  const wrongAccount = () => {
+    // What was said when an account was taken off stays.
+    if (!form.accountId) return form.lostAccount || 'Choose the account.';
+    if (!accountChoices().some(([one]) => one === form.accountId)) return 'That account is closed or gone. Choose another.';
+    return form.otherAccountId === form.accountId
+      ? 'A transfer needs two different accounts. Choose another account, or press Not a transfer.' : '';
+  };
+  const showAccountProblem = message => {
+    accountProblem.textContent = message;
+    accountControl.setAttribute('aria-invalid', 'true');
+  };
+
+  // An account was taken off what is typed. It is kept in the form, so that it is still said, and nothing put in its
+  // place unasked, after a reload or a stay in the list of entries not added.
+  const gone = accountId => {
+    const record = app.data().accounts.find(a => a.id === accountId);
+    return record?.status === 'closed' && !record.deletedAt ? `${record.name} is closed.` : 'That account is gone.';
+  };
+  const showLosses = () => {
+    if (form.lostAccount && !form.accountId) showAccountProblem(form.lostAccount);
+    if (form.lostOther && !form.otherAccountId) payeeNote.textContent = form.lostOther;
+  };
+  // The other account of a new transfer that can no longer take it is taken off: true if it was. What is left is not
+  // added until a payee or account is chosen, or it would be recorded as spending.
+  const dropOther = () => {
+    const accountId = form.otherAccountId;
+    if (editing || !accountId || accountChoices().some(([one]) => one === accountId)) return false;
+    form.otherAccountId = '';
+    form.lostOther = `${gone(accountId)} Choose a payee or another account.`
+      + `${form.chargeText ? ' The charge is added only with a transfer.' : ''}`;
+    drawAll();
+    if (formHasContent(form)) keep();
+    return true;
+  };
 
   outflow.addEventListener('change', refill);
   inflow.addEventListener('change', refill);
@@ -381,7 +470,8 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
   drawAll();
 
   const show = (found) => {
-    problem.textContent = found.message;
+    // A new entry's payee is told off beside its box.
+    (found.field === 'payee' && !editing && payeeBox ? payeeNote : problem).textContent = found.message;
     const names = { 'split-category': '[name=split-category]', 'split-amount': '[name=split-amount]' };
     const all = node.querySelectorAll(names[found.field] ?? `[name="${found.field}"]`);
     const control = all[found.index ?? 0] ?? all[0];
@@ -393,7 +483,7 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
   };
 
   // A held key or a key still being composed must not add. Nor, in an edit, one pressed while a write was running;
-  // in the quick-add such a key counts, unless the row is empty: a second Enter is not a second entry.
+  // in a new entry such a key counts, unless the row is empty: a second Enter is not a second entry.
   node.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.target.tagName === 'BUTTON') return;
     const late = event.timeStamp < app.gateway.finishedAt();
@@ -419,6 +509,11 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
     form = structuredClone(next);
     touched = form.chosen ?? false;
     other = null;
+    picked = '';
+    payeeNote.textContent = '';
+    accountControl.value = form.accountId;
+    accountProblem.textContent = '';
+    accountControl.removeAttribute('aria-invalid');
     for (const [control, key] of [[date, 'date'], [memo, 'memo'], [outflow, 'outflow'], [inflow, 'inflow']]) {
       control.value = form[key];
     }
@@ -436,13 +531,13 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
     waiting += 1;
     let message;
     try {
-      message = await onSubmit(command);
+      message = await onSubmit(command, sent);
     } catch (error) {
       message = `The entry was not added: ${error?.message ?? error}`;
     }
     waiting -= 1;
     if (message) {
-      // Kept by the app, not by this row, which may be gone from the screen or go with its account.
+      // Kept by the app, not by this form, which may be closed, or go on to another entry.
       app.failed.add(sent.accountId, sent, message);
       if (edits === mark) problem.textContent = `${message} The entry is listed at the top of the page.`;
     }
@@ -457,6 +552,31 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
     if (!editing && !formHasContent(form) && (app.gateway.busy() || pressed < app.gateway.finishedAt())) {
       date.focus();
       return;
+    }
+    if (!editing && wrongAccount()) {
+      showAccountProblem(wrongAccount());
+      accountControl.focus();
+      return;
+    }
+    if (!editing && (dropOther() || (!form.otherAccountId && form.lostOther))) {
+      showLosses();
+      payeeBox?.text.focus();
+      return;
+    }
+    // "Transfer: …" left in the payee box, as a restored draft can be: never added as a payee without a word.
+    if (!editing && !form.otherAccountId && transferText(form.payee)) {
+      const match = accountNamed();
+      if (match) {
+        toTransferMode(match);
+        problem.textContent = `Now a transfer with ${accountName(match)}. Check it, then press Add entry.`;
+        outflow.focus();
+        return;
+      }
+      const refused = payeeProblem(form.payee, form.payee === picked || isPastPayee(app.data(), form.payee));
+      if (refused) {
+        show(refused);
+        return;
+      }
     }
     const command = editing ? editCommand(initial, form, row, latestRow()) : addCommand(form);
     if (!command.ok) {
@@ -474,15 +594,48 @@ export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInpu
 
   return {
     node,
+    accountControl,
+    value: () => structuredClone({ ...form, chosen: touched }),
+    focusDate: () => date.focus(),
+    // The account a new entry is for, set by the app and not by the user.
+    setAccount(accountId) {
+      form.accountId = accountId;
+      delete form.lostAccount;
+      accountControl.value = accountId;
+      accountProblem.textContent = '';
+      accountControl.removeAttribute('aria-invalid');
+      drawPayee();
+    },
+    // After accounts have changed, here or in another tab. Nothing typed is touched, and no box loses the focus, but
+    // for the charge boxes, which go with a transfer whose other account is taken off. A
+    // chosen account, on either side, that can no longer take entries is taken off, saying so.
+    syncAccounts() {
+      const choices = accountChoices();
+      const shownNow = [...accountControl.querySelectorAll('option')].map(o => [o.getAttribute('value'), o.textContent]);
+      if (JSON.stringify(choices) !== JSON.stringify(shownNow)) {
+        accountControl.replaceChildren(...choices.map(([value, label]) => el('option', { value }, label)));
+      }
+      const lost = Boolean(form.accountId) && !choices.some(([one]) => one === form.accountId);
+      if (lost) {
+        form.lostAccount = `${gone(form.accountId)} Choose another account.`;
+        form.accountId = '';
+        if (formHasContent(form)) keep();
+      }
+      accountControl.value = form.accountId;
+      dropOther();
+      showLosses();
+    },
     say: text => { problem.textContent = text; },
     // After the accounts or categories have changed elsewhere on the page.
     redraw: drawAll,
     focus: () => date.focus(),
-    // Puts a form in the row and returns what was there.
+    // Puts a form in place of this one and returns what was there.
     putBack(next) {
       const before = structuredClone({ ...form, chosen: touched });
       load(next);
       changed();
+      // After `changed`, which takes notices away.
+      showLosses();
       date.focus();
       return before;
     },

@@ -3,7 +3,7 @@
 import { liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { manifest, normalizePayee } from './schema.js';
-import { categoryLabels } from './view.js';
+import { categoryLabels, isReservedCategoryName } from './view.js';
 
 const liveOf = (data, name, live = liveIds(data, manifest)) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
 // Newest first: date, then when it was made.
@@ -55,13 +55,39 @@ export function accountSuggestions(data, typed = '', { excludeId } = {}) {
     .map(({ id, name, type }) => ({ id, name, type }));
 }
 
+// "Transfer", "Transfer: sav" or "transfer sav" as a payee: {colon, rest}, or null. "Transferwise" is not one.
+export function transferText(text) {
+  const found = /^\s*transfer(?:\s*(:)|(?=\s)|$)(.*)$/is.exec(text);
+  return found ? { colon: Boolean(found[1]), rest: found[2].trim() } : null;
+}
+
+// The accounts to offer for what was typed as a payee, by the text or by what follows "Transfer:". Names that start
+// with it come first, then the rest, each in order of name.
+export function transferSuggestions(data, typed, { excludeId } = {}) {
+  const whole = normalizePayee(typed);
+  const asked = transferText(typed);
+  const wanted = asked ? [whole, normalizePayee(asked.rest)] : [whole];
+  const last = wanted.at(-1);
+  const found = accountSuggestions(data, '', { excludeId })
+    .filter(a => wanted.some(part => normalizePayee(a.name).includes(part)));
+  const starts = a => normalizePayee(a.name).startsWith(last);
+  return [...found.filter(starts), ...found.filter(a => !starts(a))];
+}
+
+// Whether an entry already has exactly this payee, but for case and spaces.
+export function isPastPayee(data, text) {
+  const wanted = normalizePayee(text);
+  return history(data, liveIds(data, manifest)).some(({ record }) => normalizePayee(record.payee) === wanted);
+}
+
 // Categories that can be chosen (live, not archived) whose own or parents' name holds what was typed:
-// [{id, name, label, kind, parentId}], in order of label. No limit unless given.
-export function searchCategories(data, typed = '', { limit = Infinity, kind } = {}) {
+// [{id, name, label, kind, parentId}], in order of label. No limit unless given. For a transfer `charge`, none called
+// "Transfer".
+export function searchCategories(data, typed = '', { limit = Infinity, kind, charge = false } = {}) {
   const wanted = typed.trim().toLowerCase();
   const labels = categoryLabels(data);
   return liveOf(data, 'categories')
-    .filter(c => !c.archived && (!kind || c.kind === kind) && labels.get(c.id).toLowerCase().includes(wanted))
+    .filter(c => !c.archived && (!kind || c.kind === kind) && !(charge && isReservedCategoryName(c.name)) && labels.get(c.id).toLowerCase().includes(wanted))
     .map(c => ({ id: c.id, name: c.name, label: labels.get(c.id), kind: c.kind, parentId: c.parentId ?? null }))
     .sort((a, b) => a.label.localeCompare(b.label) || compare(a.id, b.id))
     .slice(0, limit);
