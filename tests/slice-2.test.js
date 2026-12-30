@@ -68,7 +68,7 @@ test('accounts: add, edit, debts, close with a balance, reopen', async () => {
 
   const refusedClose = await s.go(R.closeAccount, { id: s.checking, closedDate: '2026-03-01' });
   assert.deepEqual([refusedClose.code, refusedClose.balanceCents], ['nonzero-balance', 100000]);
-  await s.ok(R.closeAccount, { id: s.checking, closedDate: '2026-03-01', override: true });
+  await s.ok(R.closeAccount, { id: s.checking, closedDate: '2026-03-01', override: true, balanceCents: 100000 });
   assert.deepEqual(V.accountList(await s.load()).map(a => a.name), ['Example Car Loan', 'Example Savings']);
   assert.equal(V.accountList(await s.load(), { showClosed: true }).length, 3);
   const data = await s.load();

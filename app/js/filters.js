@@ -24,7 +24,8 @@ export function openFilters({ folder, storage } = {}) {
     }
   };
   let held = { ...NO_FILTERS, ...clean(attempt(s => JSON.parse(s.getItem(key)))) };
-  const keep = () => attempt(s => s.setItem(key, JSON.stringify(held)));
+  let retired = false;
+  const keep = () => { if (!retired) attempt(s => s.setItem(key, JSON.stringify(held))); };
   return {
     get: () => ({ ...held }),
     set(changes) {
@@ -37,6 +38,8 @@ export function openFilters({ folder, storage } = {}) {
       keep();
       return { ...held };
     },
+    // The register they were set on has gone.
+    retire() { retired = true; },
     isActive: () => Object.entries(NO_FILTERS).some(([name, value]) => held[name] !== value),
   };
 }

@@ -3,20 +3,25 @@
 // counts the click.
 
 import { hasPickers } from '../files.js';
-import { doneLines, downloadLine, refusalLines, saveAsLines, targetLine, unsavedText } from '../savewording.js';
+import { doneLines, downloadLine, leftLines, refusalLines, saveAsLines, targetLine, unsavedText } from '../savewording.js';
 import { button, dialog, el } from './dom.js';
+import { createLeaveUI } from './leave.js';
 import { fileMenu } from './menu.js';
 import { reviewDialog } from './review.js';
 
-// `reload()` shows the data as stored now, on whichever screen it calls for. `data()` gives it, or null.
-export function createSaveUI({ saving, env, reload, data }) {
+// `reload()` shows the data as stored now, on whichever screen it calls for. `data()` gives it, or null. `left()` builds
+// the screens afresh, the register on them having gone. `download` hands a file to the browser.
+export function createSaveUI({ saving, env, reload, data, left, download }) {
   // What the last open or save has to say. It outlasts the screens being built again.
   const said = el('div', { class: 'warnings said', role: 'status', hidden: true });
-  function say(lines, more = false) {
+  // An action that goes with what is said, such as after a refusal.
+  let offered = null;
+  function say(lines, more = false, action = null) {
+    offered = action ?? (more ? offered : null);
     const all = [...(more ? [...said.querySelectorAll('p')].map(p => p.textContent) : []), ...lines];
     said.hidden = !all.length;
     said.replaceChildren(...all.map(line => el('p', {}, line)),
-      ...(all.length ? [button('Dismiss', () => say([]), { class: 'button small' })] : []));
+      ...(all.length ? [offered, button('Dismiss', () => say([]), { class: 'button small' })].filter(Boolean) : []));
   }
 
   // One open or save at a time from this page.
@@ -43,6 +48,13 @@ export function createSaveUI({ saving, env, reload, data }) {
   }
 
   async function handle(result) {
+    // The register that was on show has gone.
+    if (result.left) {
+      await left();
+      const lines = leftLines(result);
+      if (lines.length) say(lines, true);
+      return;
+    }
     if (result.dataChanged) await reload();
     if (!result.ok) {
       if (result.code === 'cancelled') return;
@@ -51,7 +63,13 @@ export function createSaveUI({ saving, env, reload, data }) {
         return;
       }
       if (result.code === 'empty' || result.code === 'read-only') await reload();
-      say(refusalLines(result), true);
+      const another = result.offerAnother;
+      say(refusalLines(result), true, another
+        && button('Open another register', () => leaving.begin('another', another), { class: 'button small' }));
+      return;
+    }
+    if (result.stage === 'another') {
+      await leaving.confirmAnother(result.another, result.changed);
       return;
     }
     if (result.stage === 'review') {
@@ -135,6 +153,8 @@ export function createSaveUI({ saving, env, reload, data }) {
     return result;
   });
 
+  const leaving = createLeaveUI({ saving, env, download, run, handle, quickSave });
+
   // ---- the header
   function enable() {
     if (!header) return;
@@ -179,7 +199,9 @@ export function createSaveUI({ saving, env, reload, data }) {
   // The header's controls and the line under it, built afresh with each screen.
   function controls() {
     const save = button('Quick Save', quickSave, { class: 'button save', disabled: true });
-    const menu = fileMenu({ pickers: hasPickers(env), open, saveAs: () => saveAs(), saveCopy });
+    const menu = fileMenu({
+      pickers: hasPickers(env), open, saveAs: () => saveAs(), saveCopy, leave: kind => leaving.begin(kind),
+    });
     const line = el('span', { class: 'target' });
     const chip = el('span', { class: 'unsaved', role: 'status', hidden: true });
     const download = el('span', { class: 'download', role: 'status', hidden: true });
@@ -213,5 +235,11 @@ export function createSaveUI({ saving, env, reload, data }) {
     await paint();
   }
 
-  return { said, controls, start, paint, open, leave: () => { header = null; } };
+  return {
+    said, controls, start, paint, open,
+    leave: () => { header = null; },
+    leaveRegister: kind => leaving.begin(kind),
+    // Nothing said about a register that has gone stays.
+    reset: () => say([]),
+  };
 }

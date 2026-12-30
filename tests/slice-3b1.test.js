@@ -10,6 +10,7 @@ import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import { datedName } from '../app/js/files.js';
 import { openSaving } from '../app/js/saving.js';
+import { reviewIntro, reviewSections } from '../app/js/savewording.js';
 
 let clock = Date.UTC(2026, 0, 1);
 const now = () => new Date(clock += 1000);
@@ -1157,4 +1158,194 @@ test('local changes are not listed as lacking from an unchanged file', async () 
   });
   file.text = `${file.text}\n`;
   assert.deepEqual(review(await t.saving.quickSave()).checks.fileLacks, []);
+});
+
+// ---------------------------------------------------------------- an Open review that waits, and Open of the target
+
+const unreadable = () => { throw new Error('gone'); };
+const newer = text => text.replace('"schemaVersion": 1', '"schemaVersion": 9');
+const otherRegister = text => text.replace('file-1', 'file-9');
+const asCopy = text => serializeCopy(parse(text, S.manifest).data);
+
+// An Open review of the target, which holds something more than this device.
+async function openWaiting() {
+  const s = await synced();
+  s.file.text = edited(s.file.text, data => data.entries.push(entry(s.account, 'There', 'e-there')));
+  return { ...s, asked: review(await s.t.open(s.file)) };
+}
+
+test('a target put back while its Open review waits is reviewed again, and is yellow', async () => {
+  const { t, file, old, id, asked } = await openWaiting();
+  file.text = old;
+  const again = await asked.confirm();
+  assert.equal(again.changed, true);
+  assert.deepEqual(payees(await t.data()), ['Mine'], 'nothing was merged');
+  assert.deepEqual(review(again).checks.fileLacks, [{ collection: 'entries', id, missing: true }]);
+  again.review.cancel();
+  assert.equal(await colour(t), 'yellow');
+  await saveAgain(t);
+});
+
+test('a target that gains more while its Open review waits is reviewed again', async () => {
+  const { t, account, file, asked } = await openWaiting();
+  file.text = edited(file.text, data => data.entries.push(entry(account, 'Later', 'e-later')));
+  const again = await asked.confirm();
+  assert.equal(again.changed, true);
+  assert.deepEqual(review(again).added.map(a => a.id), ['e-later', 'e-there'].sort());
+  done(await again.review.confirm());
+  assert.deepEqual(payees(await t.data()), ['Later', 'Mine', 'There']);
+  assert.equal(await colour(t), 'blue');
+});
+
+for (const [what, spoil, code] of [
+  ['emptied', file => { file.text = ''; }, 'empty-file'],
+  ['unreadable', file => { file.hooks.read = unreadable; }, 'unreadable'],
+  ['made another register', file => { file.text = otherRegister(file.text); }, 'different-file'],
+  ['damaged', file => { file.text = '{'; }, 'malformed'],
+]) {
+  test(`a target ${what} while its Open review waits is not merged, and is yellow`, async () => {
+    const { t, file, asked } = await openWaiting();
+    spoil(file);
+    const result = await asked.confirm();
+    assert.equal(result.code, code);
+    file.hooks = {};
+    assert.deepEqual(payees(await t.data()), ['Mine']);
+    assert.equal(await colour(t), 'yellow');
+  });
+}
+
+test('a first file emptied while its Open review waits is not adopted as the target', async () => {
+  const source = await synced();
+  const file = fakeFile('phone.json', source.file.text);
+  const other = await started();
+  const asked = review(await other.t.open(file));
+  file.text = '';
+  assert.equal((await asked.confirm()).code, 'empty-file');
+  assert.equal((await other.t.status()).target, null);
+  assert.equal(await colour(other.t), 'yellow');
+});
+
+for (const [what, spoil, code] of [
+  ['empty', () => '', 'malformed'],
+  ['damaged', () => '{', 'malformed'],
+  ['another register', otherRegister, 'different-file'],
+  ['a newer version', newer, 'newer-version'],
+]) {
+  test(`Open of a target that is ${what} is refused and leaves it yellow`, async () => {
+    const { t, file } = await synced();
+    const good = file.text;
+    file.text = spoil(good);
+    let told = 0;
+    t.saving.onChange(() => { told += 1; });
+    assert.equal((await t.open(file)).code, code);
+    assert.ok(told, 'the button is told to repaint');
+    assert.equal(await colour(t), 'yellow');
+    file.text = good;
+    await saveAgain(t);
+  });
+}
+
+test('Open of a target that cannot be read leaves it yellow', async () => {
+  const { t, file } = await synced();
+  file.hooks.read = unreadable;
+  assert.equal((await t.open(file)).code, 'unreadable');
+  file.hooks = {};
+  assert.equal(await colour(t), 'yellow');
+  await saveAgain(t);
+});
+
+for (const [what, spoil] of [
+  ['rolled back', (good, old) => old],
+  ['a stale copy', (good, old) => asCopy(old)],
+]) {
+  for (const answer of ['cancel', 'confirm']) {
+    test(`Open of a target that is ${what}, then ${answer}, leaves it yellow`, async () => {
+      const { t, file, old } = await synced();
+      file.text = spoil(file.text, old);
+      const asked = review(await t.open(file));
+      if (answer === 'cancel') asked.cancel();
+      else done(await asked.confirm());
+      assert.equal(await colour(t), 'yellow');
+    });
+  }
+}
+
+test('Open of a target that only holds more, then cancel, stays blue', async () => {
+  const { t, asked } = await openWaiting();
+  asked.cancel();
+  assert.equal(await colour(t), 'blue');
+});
+
+// ---------------------------------------------------------------- Save as onto the current target
+
+test('Save as onto the current target is yellow if the first read fails', async () => {
+  const { t, file } = await synced();
+  file.text = '';
+  file.hooks.read = () => {
+    file.hooks = {};
+    unreadable();
+  };
+  assert.equal((await t.saveAs(file)).code, 'unreadable');
+  assert.equal(await colour(t), 'yellow');
+});
+
+test('Save as onto a target that is not empty is yellow only if it does not hold the data', async () => {
+  const { t, file } = await synced();
+  assert.equal((await t.saveAs(file)).code, 'not-empty');
+  assert.equal(await colour(t), 'blue');
+  file.text = 'xx';
+  assert.equal((await t.saveAs(file)).code, 'not-empty');
+  assert.equal(await colour(t), 'yellow');
+});
+
+// ---------------------------------------------------------------- a deletion the file has lost
+
+// The entry deleted and saved; `before` is the file as it was with the entry still there.
+async function lostDeletion() {
+  const s = await synced();
+  const before = s.file.text;
+  await s.t.ok(R.deleteEntry, { id: s.id });
+  done(await s.t.saving.quickSave());
+  s.file.text = before;
+  return s;
+}
+
+for (const how of ['quickSave', 'open']) {
+  test(`a lost deletion is told on ${how}, and leaves the target yellow`, async () => {
+    const { t, file, id } = await lostDeletion();
+    const asked = review(how === 'open' ? await t.open(file) : await t.saving.quickSave());
+    assert.deepEqual(asked.checks.fileLacks, [{ collection: 'entries', id, missing: false, deleted: true }]);
+    const sections = reviewSections(asked);
+    const told = sections.find(one => one.title === 'Deletions the file has lost');
+    assert.equal(told.lines.length, 1);
+    assert.match(told.lines[0], /Mine/);
+    assert.ok(!sections.some(one => one.title.startsWith('Missing from the file')));
+    assert.match(reviewIntro(asked).join(' '), /lost 1 deletion/);
+    assert.doesNotMatch(reviewIntro(asked).join(' '), /missing|older version|Nothing on this device/);
+    asked.cancel();
+    assert.equal(await colour(t), 'yellow');
+    await saveAgain(t);
+    assert.deepEqual(payees(fileData(file)), []);
+  });
+}
+
+test('a deleted record that the file no longer has at all is told as a lost deletion', async () => {
+  const { t, file, id } = await lostDeletion();
+  file.text = edited(file.text, data => { data.entries = []; });
+  const asked = review(await t.saving.quickSave());
+  assert.deepEqual(asked.checks.fileLacks, [{ collection: 'entries', id, missing: true, deleted: true }]);
+  const told = reviewSections(asked).find(one => one.title === 'Deletions the file has lost');
+  assert.match(told.lines[0], /not in the file/);
+});
+
+test('a record changed again after its deletion is not a lost deletion', async () => {
+  const { t, file, id } = await lostDeletion();
+  const spec = S.manifest.collections.entries;
+  clock += 60000;
+  file.text = edited(file.text, data => {
+    data.entries = data.entries.map(e => editRecord(e, { memo: 'back again' }, spec, now()));
+  });
+  const asked = review(await t.saving.quickSave());
+  assert.deepEqual(asked.checks.fileLacks, []);
+  assert.deepEqual([...asked.restored, ...asked.changed].some(one => one.id === id), true);
 });

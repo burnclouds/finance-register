@@ -132,7 +132,7 @@ function settleDialog(app, account, request, balanceCents) {
           return false;
         }
       }
-      const way = shown === 0 ? {} : how === 'anyway' ? { override: true }
+      const way = shown === 0 ? {} : how === 'anyway' ? { override: true, balanceCents: shown }
         : { settle: how, balanceCents: shown, ...(how === 'transfer' && { otherAccountId: other.value }) };
       const result = await app.gateway.write(commands.closeAccount, { ...request, ...way }, 'Closing the account…');
       // `nonzero-balance` here: a balance that was shown as zero no longer is.

@@ -8,11 +8,11 @@ import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import * as V from '../app/js/view.js';
 import * as F from '../app/js/forms.js';
-import { openDrafts, openFailed } from '../app/js/drafts.js';
+import { openDrafts, openFailed, openLastAccount } from '../app/js/drafts.js';
 import { failedPane } from '../app/js/ui/failed.js';
 import { openFilters } from '../app/js/filters.js';
 import { createGateway } from '../app/js/ui/gateway.js';
-import { entryForm } from '../app/js/ui/entryform.js';
+import { newEntry } from '../app/js/ui/newentry.js';
 import { registerScreen } from '../app/js/ui/register.js';
 import { closeDialog } from '../app/js/ui/accounts.js';
 import { warningLines } from '../app/js/ui/records.js';
@@ -72,6 +72,7 @@ async function screen(s) {
     accountId: () => s.checking,
     drafts: openDrafts({ folder: '/t/', storage }),
     failed: openFailed({ folder: '/t/', storage }),
+    lastAccount: openLastAccount({ folder: '/t/', storage }),
     storage,
     filters: openFilters({ folder: '/t/', storage }),
     refresh: () => {},
@@ -91,24 +92,33 @@ async function register(s) {
   const place = document.createElement('div');
   app.accountId = () => shown;
   const pane = failedPane(app);
+  app.entry = newEntry(app);
+  app.added = id => held.get(shown).noteAdded(id);
   app.refresh = () => {
     if (!held.has(shown)) held.set(shown, registerScreen(app, shown));
     held.get(shown).refresh();
     if (place.firstChild !== held.get(shown).node) place.replaceChildren(held.get(shown).node);
     pane.refresh();
+    app.entry.refresh();
   };
   app.show = id => {
     shown = id;
     app.refresh();
-    return held.get(id);
   };
-  document.body.append(pane.node, place);
+  document.body.append(pane.node, place, app.entry.button);
   app.refresh();
   const node = held.get(s.checking).node;
-  const quick = node.querySelector('form.quick');
+  click(app.entry.button);
+  const dialog = document.querySelector('dialog[open]');
+  const quick = dialog.querySelector('form.quick');
   const box = name => quick.querySelector(`[name=${name}]`);
   const entries = async () => (await s.load()).entries.filter(e => !e.deletedAt);
-  return { app, node, quick, box, entries, pane: pane.node };
+  // The page behind the window can be pressed only once it is closed.
+  const close = async () => {
+    click(buttonNamed(dialog, 'Close'));
+    await settle(() => !dialog.hasAttribute('open'));
+  };
+  return { app, node, dialog, quick, box, close, entries, pane: pane.node };
 }
 const idle = app => settle(() => !app.gateway.busy());
 const dialogNamed = title => document.querySelectorAll('dialog[open]')
@@ -288,7 +298,7 @@ test('the closing window asks again if a balance that was zero no longer is', as
 
 // ---------------------------------------------------------------- 4. keys during a write
 
-test('the quick-add is ready for the next entry as soon as Enter is pressed', async () => {
+test('the form is ready for the next entry as soon as Enter is pressed', async () => {
   const s = await basics();
   const r = await register(s);
   type(r.box('payee'), 'First');
@@ -306,7 +316,7 @@ test('the quick-add is ready for the next entry as soon as Enter is pressed', as
   assert.equal(r.box('payee').value, 'Second');
   assert.equal(document.activeElement, r.box('payee'));
   assert.equal(r.node.querySelector('.register-head').inertNow, false);
-  assert.equal(r.app.drafts.get(s.checking).payee, 'Second');
+  assert.equal(r.app.drafts.get('new').payee, 'Second');
   assert.deepEqual((await r.entries()).map(e => e.payee), ['First']);
 });
 
@@ -326,7 +336,7 @@ test('an entry finished during a write is added after it; a blank Enter is ignor
   assert.equal(r.box('payee').value, '');
   await idle(r.app);
   assert.deepEqual((await r.entries()).map(e => [e.payee, e.amountCents]), [['First', -300], ['Second', -400]]);
-  assert.equal(r.app.drafts.get(s.checking), null);
+  assert.equal(r.app.drafts.get('new'), null);
 });
 
 async function failOne(s, r, payee = 'First') {
@@ -350,12 +360,14 @@ test('an entry that was not added is listed, and can be put back without overwri
   s.control.fail = false;
   assert.equal(r.box('payee').value, 'Second');
   assert.match(r.pane.textContent, /Example Checking.*First.*not kept/);
+  await r.close();
   click(buttonNamed(r.pane, 'Put it back'));
   await settle(() => r.box('payee').value === 'First');
   assert.equal(r.box('outflow').value, '3');
   assert.match(r.pane.textContent, /Second/);
   press('Enter');
   await idle(r.app);
+  await r.close();
   click(buttonNamed(r.pane, 'Put it back'));
   await settle(() => r.box('payee').value === 'Second');
   assert.equal(r.pane.textContent, '');
@@ -367,7 +379,8 @@ test('a failed entry survives closing the account, here or elsewhere, and a relo
     const s = await basics();
     const r = await register(s);
     await failOne(s, r);
-    const request = { id: s.checking, closedDate: '2026-03-01', override: true };
+    await r.close();
+    const request = { id: s.checking, closedDate: '2026-03-01', override: true, balanceCents: 100000 };
     if (where === 'here') {
       assert.ok((await r.app.gateway.write(R.closeAccount, request)).ok);
     } else {
@@ -385,7 +398,8 @@ test('a failed entry survives closing the account, here or elsewhere, and a relo
     await r.app.reload();
     click(buttonNamed(r.pane, 'Put it back'));
     await settle(() => !r.app.failed.list().length);
-    assert.equal(r.node.querySelector('form.quick [name=payee]').value, 'First', where);
+    assert.equal(r.box('payee').value, 'First', where);
+    assert.equal(r.box('accountId').value, s.checking, where);
   }
 });
 
@@ -396,9 +410,10 @@ test('a failure shows on whatever account is on screen, and discarding asks firs
   type(r.box('payee'), 'Gone back');
   type(r.box('outflow'), '9');
   press('Enter');
+  await r.close();
   r.app.show(s.savings);
   await idle(r.app);
-  assert.equal(r.quick.isConnected, false);
+  assert.equal(r.dialog.hasAttribute('open'), false);
   assert.match(r.pane.textContent, /Example Checking.*Gone back.*not kept/);
   click(buttonNamed(r.pane, 'Discard'));
   await settle(() => dialogNamed('Discard this entry?'));
@@ -490,6 +505,7 @@ test('delete asks again when the entry changed while the question was open', asy
     accountId: s.checking, date: '2026-01-05', payee: 'Old Name', amountCents: -1000,
   })).id;
   const r = await register(s);
+  await r.close();
   click(r.node.querySelector(`[data-id="${id}"] .danger`));
   await settle(() => dialogNamed('Delete this entry?'));
   const first = dialogNamed('Delete this entry?');
@@ -510,6 +526,7 @@ test('conversion asks again, with the record as it now is, when it changed while
     accountId: s.checking, date: '2026-01-05', payee: 'Example Move', amountCents: -1000,
   })).id;
   const r = await register(s);
+  await r.close();
   click(r.node.querySelector(`[data-id="${id}"] [data-action=edit]`));
   await settle(() => r.node.querySelector('form.editing'));
   click(buttonNamed(r.node.querySelector('form.editing'), 'Make it a transfer…'));

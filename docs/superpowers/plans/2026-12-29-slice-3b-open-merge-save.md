@@ -7,7 +7,7 @@
 ## Screens
 - Header: File and **Quick Save**, with a line naming the target file, or saying a copy is downloaded.
 - Button blue when the data equals the baseline, yellow when it differs (not judged by the count of lines), green while writing. Chip "N unsaved changes". No "saved" card. Outline after 20 changes or 15 minutes.
-- File menu: Open a file · Save as · Save a copy · Undo (named for what it undoes) · Restore from a backup · Replace all data · Remove data.
+- File menu: Open a file · Save as · Save a copy · Undo (named for what it undoes) · Restore from a backup · Start a new register · Open another register · Replace all data · Remove data from this device.
 - First run offers "Open a file" beside "New register", and says that a second register started there can only be joined by Replace.
 - Remove the old "a copy cannot be loaded back" wording.
 
@@ -53,6 +53,7 @@
 - No Undo for an account or category in use. Conversion pairs undo together. Closing and its transfer are listed apart; the transfer has no Undo while the close is unsaved. No target: no Undo.
 
 **3B-3** Restore, Replace, Remove.
+- **Moved ahead of 3B-2 (owner, 2026-12-29):** Start a new register, Open another register and Remove data, built to `gonkulator-kit/docs/file-menu-pattern.md`, "Leaving a dataset". A `different-file` refusal from Open offers Open another. First run keeps "Open a file" and "New register".
 - Restore: show `bringAlong`; run `doubleCounted`, `duplicateBankIds`, `closedWithBalance`.
 - Replace: show losses, download current data, ask; then clear the target so the next save is Save as; warn that other copies can bring records back. Reachable from the unreadable-data screen; backup is the raw text.
 - Remove: offer a copy, confirm, `deleteDatabase({ backup })` with the stored text (refused if it changed), clear this app's `localStorage` keys, reload other tabs under the same lock. Never put file text in `setCalculatorState`.

@@ -200,11 +200,14 @@ export function reviewSections(review) {
   const copies = [review.data, review.base, review.incoming];
   const { checks } = review;
   const listed = (items, record) => items.map(item => itemText(item, record(item), names));
+  const lacks = checks.fileLacks ?? [];
+  const what = one => found(one.collection, one.id, names, ...copies);
   const sections = [
+    ['Deletions the file has lost',
+      lacks.filter(one => one.deleted).map(one => `${what(one)}${one.missing ? ': not in the file at all' : ''}`)],
     [review.source === 'quick-save' ? 'Missing from the file, put back by saving'
       : 'Missing from the file; saving to it puts them back',
-    (checks.fileLacks ?? []).map(one => `${found(one.collection, one.id, names, ...copies)}${
-      one.missing ? '' : ': the file has an older version'}`)],
+    lacks.filter(one => !one.deleted).map(one => `${what(one)}${one.missing ? '' : ': the file has an older version'}`)],
     // A record added here may have been deleted on the other side; it is listed apart, and never as a deletion.
     ['In the file and not on this device', listed(review.added.filter(one => one.live !== false), one => one.after)],
     ['In the file, already deleted', listed(review.added.filter(one => one.live === false), one => one.after)],
@@ -243,7 +246,13 @@ export function reviewIntro(review) {
     lines.push(`Check this before ${review.name} is written. Saving merges the file into your data, then writes both to it.`);
   } else lines.push('Opening merges the file into the data on this device.');
   if (review.isCopy) lines.push('This is a saved copy. Quick Save will not write to it.');
-  const lacks = review.checks.fileLacks?.length ?? 0;
+  const lost = review.checks.fileLacks?.filter(one => one.deleted).length ?? 0;
+  const lacks = (review.checks.fileLacks?.length ?? 0) - lost;
+  if (lost) {
+    lines.push(`The file has lost ${count(lost, 'deletion')} it had before (listed below). What was deleted stays deleted ${
+      review.source === 'quick-save' ? 'here; saving deletes it in the file again.'
+        : 'on this device; saving to the file deletes it there again.'}`);
+  }
   if (lacks) {
     const them = lacks === 1 ? 'it' : 'them';
     lines.push(`The file is missing ${count(lacks, 'record')} it had before, or holds an older version (listed below). ${
@@ -251,7 +260,7 @@ export function reviewIntro(review) {
   }
   const quiet = !['added', 'changed', 'removed', 'restored', 'conflicts'].some(key => review[key].length)
     && !review.checks.reimports.length;
-  if (quiet && !lacks && review.kind !== 'adopt') {
+  if (quiet && !lacks && !lost && review.kind !== 'adopt') {
     lines.push(review.source === 'quick-save'
       ? 'The file has changed since it was last read or written, but nothing on this device changes.'
       : 'Nothing on this device changes.');
@@ -289,4 +298,70 @@ export function refusalLines(result) {
   const one = (label, side) => `${label}${side.name ? `, ${side.name}` : ''}: ${
     side.accounts.length ? `accounts ${side.accounts.join(', ')}` : 'no accounts'} (register ${side.fileId}).`;
   return [result.message, one('On this device', result.current), one('In the file', result.other)];
+}
+
+// ---------------------------------------------------------------- leaving a register
+
+const LEAVING = {
+  new: 'An empty register takes the place of the one in this browser.',
+  another: 'A register from another file takes the place of the one in this browser. Nothing is merged, and nothing '
+    + 'changes until you have chosen the file and agreed.',
+  remove: 'Everything this app keeps in this browser is removed: the register, the copy kept for undo, and where Quick '
+    + 'Save writes. No file is touched.',
+};
+
+// What would be lost, and whether a file holds it, as far as the app has seen.
+function lossLines({ state, colour, unsaved, target }) {
+  if (state !== 'ready') {
+    return ['The stored data cannot be read, so the app cannot tell what it holds or whether a file has it. A copy is '
+      + 'the stored text as it is.'];
+  }
+  const one = unsaved === 1;
+  let line;
+  if (colour === 'blue') {
+    line = target ? `When it was last read or written, ${target.name} held all of this register.`
+      : 'A file you opened, or a download you confirmed, holds all of this register.';
+  } else if (!unsaved) {
+    line = target ? `${target.name} may not hold all of this register. What it lacks would be lost.`
+      : 'As far as the app knows, no file holds this register.';
+  } else {
+    const changes = count(unsaved, 'unsaved change');
+    line = target ? `${changes} ${one ? 'is' : 'are'} not in ${target.name}, and would be lost.`
+      : `${changes}: as far as the app knows, no file holds ${one ? 'it, and it' : 'them, and they'} would be lost.`;
+  }
+  return [line, 'Anything half typed or not added, in this tab or another, is discarded.'];
+}
+
+export const leaveLines = (plan, kind) => [LEAVING[kind], ...lossLines(plan)];
+
+// Before a file takes the place of the data: what it holds, anything wrong in it, and what goes.
+export function anotherLines(another, plan, changed) {
+  const { name, accounts, entries, checks, incoming } = another;
+  const names = lookup(incoming);
+  let after = 'Quick Save downloads a copy of your data.';
+  if (another.isCopy) after = 'It is a saved copy, so Quick Save will not write to it.';
+  else if (another.becomesTarget) after = `Quick Save will write to ${name}.`;
+  return [
+    changed && 'The file changed while you were looking. Check it again.',
+    `${name} holds ${accounts.length ? `accounts ${accounts.join(', ')}` : 'no accounts'}, and ${
+      count(entries, 'entry', 'entries')}.`,
+    after,
+    ...another.warnings.filter(w => w.type === 'missingCollection')
+      .map(w => `The file had no list of ${w.collection}; it reads as empty.`),
+    ...problemLines(checks, names, incoming).map(line => line.replace(' would be ', ' may be ')),
+    checks.missingReferences.length && `${count(checks.missingReferences.length, 'record points', 'records point')} at `
+      + 'an account or category that is not in the file.',
+    checks.reimports.length && `Will be added again, because the bank sent it after it was deleted: ${
+      reimportLines(checks.reimports, names).join('; ')}.`,
+    ...lossLines(plan),
+  ].filter(Boolean);
+}
+
+// After leaving: nothing to say where the screen shows it all.
+export function leftLines(result) {
+  const lines = [];
+  if (!result.ok) lines.push(result.message);
+  else if (result.action === 'remove') lines.push('Everything this app kept in this browser was removed. No file was touched.');
+  if (result.cleared === false) lines.push('Some of what the browser kept for this app could not be cleared.');
+  return lines;
 }

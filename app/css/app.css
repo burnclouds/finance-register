@@ -76,6 +76,9 @@ input[type=checkbox], input[type=radio] { flex: none; width: 1.25rem; min-height
 /* Anchored to the header, so that it stays on a narrow screen wherever File stands. */
 .menu-panel { position: absolute; top: 100%; right: .75rem; z-index: 5; width: min(18rem, calc(100vw - 1.5rem)); padding: .6rem; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
 .menu-panel .button { width: 100%; margin-bottom: .4rem; }
+.menu-leave { border-top: 2px solid var(--rule); margin-top: .75rem; padding-top: .75rem; }
+.menu-leave .button { color: var(--danger); }
+.menu-panel { max-height: calc(100dvh - 5rem); overflow-y: auto; }
 .button.save.blue { border-color: var(--save-blue); background: var(--save-blue); color: var(--save-ink); }
 .button.save.yellow { border-color: var(--save-yellow); background: var(--save-yellow); color: #231a00; }
 .button.save.green { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
@@ -85,6 +88,7 @@ input[type=checkbox], input[type=radio] { flex: none; width: 1.25rem; min-height
 .unsaved { padding: .1rem .7rem; border-radius: 999px; background: var(--warn-paper); color: var(--warn-ink); font-weight: 600; }
 .download { flex: 1 1 100%; text-align: right; color: var(--ink); }
 .said p { white-space: pre-line; }
+.said .button { margin-right: .5rem; }
 .message .actions { margin-block: .75rem; }
 dialog.wide { width: min(40rem, calc(100vw - 1rem)); }
 .review { min-width: 0; }
@@ -96,7 +100,7 @@ dialog.wide { width: min(40rem, calc(100vw - 1rem)); }
 .message, .opening { max-width: 36rem; margin: 2rem auto; padding: 0 1rem; }
 #app > .warnings, .failed > .warnings { margin-inline: .75rem; }
 
-.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 80rem; margin: 0 auto; padding: .75rem; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 80rem; margin: 0 auto; padding: .75rem .75rem 5rem; }
 .layout.has-register > .accounts { display: none; }
 .layout:not(.has-register) > .place { display: none; }
 .pane-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
@@ -148,6 +152,14 @@ details summary { min-height: 44px; display: flex; align-items: center; cursor: 
 .entry .actions { margin-top: .2rem; }
 .entry .actions .primary { flex: 1 1 8rem; }
 
+/* Fixed, so that it is at hand wherever the page is scrolled to; the space under the page lets the last row clear it. */
+.new-entry { position: fixed; z-index: 3; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom)); border-radius: 999px; padding-inline: 1.2rem; box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
+dialog.entry-dialog { width: min(40rem, calc(100vw - 1rem)); padding-top: 0; scroll-padding-top: 4rem; }
+.entry-head { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-block: .75rem .25rem; background: var(--sheet); }
+.entry-dialog .entry { margin: .25rem 0 0; padding: 0; border: 0; }
+.field-problem { margin: 0; color: var(--danger); font-weight: 600; font-size: .9rem; }
+.field-problem:empty { display: none; }
+
 .rows { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .4rem; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .6rem; padding: .5rem .65rem; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; }
 .row.editing { display: block; padding: 0; border: 2px solid var(--accent); }
@@ -174,7 +186,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 @media (min-width: 640px) {
   .entry-fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .entry-fields > .date, .entry-fields > .payee-slot, .entry-fields > .category-slot { grid-column: span 3; }
-  .entry-fields > .account, .entry-fields > .memo, .entry-fields > .amount { grid-column: span 3; }
+  .entry-fields > .memo, .entry-fields > .amount { grid-column: span 3; }
   .entry-fields > .memo { grid-column: span 3; }
   .entry-fields > .amount { grid-column: span 3; }
   .split { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr) auto; }

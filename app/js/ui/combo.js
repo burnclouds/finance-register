@@ -5,7 +5,7 @@ import { el } from './dom.js';
 const MOST = 12;
 let count = 0;
 
-// `options(text)` gives [{label, note?, action?, ...}]. `onType(text)` on typing, `onPick(item)` on a choice.
+// `options(text)` gives [{label, note?, action?, always?, ...}]; `always` rows are never cut off. `onType(text)` on typing, `onPick(item)` on a choice.
 export function combo({ name, label, value = '', options, onType, onPick, onLeave, attrs = {} }) {
   const id = `combo-${count += 1}`;
   const text = el('input', {
@@ -44,12 +44,14 @@ export function combo({ name, label, value = '', options, onType, onPick, onLeav
     const all = options(query);
     const actions = all.filter(o => o.action);
     const found = all.filter(o => !o.action);
-    rows = [...found.slice(0, MOST), ...actions];
+    let room = MOST;
+    const kept = found.filter(o => o.always || (room -= 1) >= 0);
+    rows = [...kept, ...actions];
     list.replaceChildren(...rows.map((row, i) => el('li', {
       role: 'option', id: `${id}-${i}`, class: row.action ? 'action' : '', 'aria-selected': 'false',
       onclick: () => pick(row),
     }, row.label, row.note && el('span', { class: 'note' }, row.note))),
-    ...(found.length > MOST ? [el('li', { class: 'more', 'aria-disabled': 'true' }, 'Keep typing to narrow.')] : []));
+    ...(found.length > kept.length ? [el('li', { class: 'more', 'aria-disabled': 'true' }, 'Keep typing to narrow.')] : []));
     list.hidden = !list.childElementCount;
     text.setAttribute('aria-expanded', String(!list.hidden));
     highlight(-1);

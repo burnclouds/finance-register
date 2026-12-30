@@ -8,7 +8,7 @@ import {
   ACCOUNT_TYPES, canCloseAccount, closeAccount as closed, convertToEntry, convertToTransfer, makeAccount, makeCategory,
   makeEntry, makeTransfer, manifest, openingFromOwed, reopenAccount as reopened, accountBalanceCents,
 } from './schema.js';
-import { nameKey } from './view.js';
+import { isReservedCategoryName, nameKey } from './view.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
 const done = (data, id, more) => ({ ok: true, data, id, ...more });
@@ -108,6 +108,9 @@ function takenName(data, collection, { name, parentId, id }) {
 
 // ---------------------------------------------------------------- accounts
 
+const balanceChanged = balanceCents =>
+  refused('balance-changed', 'The balance changed while you were choosing.', { balanceCents });
+
 const OPTIONAL_ACCOUNT = ['creditLimitCents', 'aprBps', 'termMonths', 'statementCloseDay', 'dueDay', 'targetCents', 'apyBps'];
 const ACCOUNT_FIELDS = ['name', 'type', 'openingBalanceCents', 'openingDate', ...OPTIONAL_ACCOUNT];
 export const DEBT_TYPES = ['credit', 'loan'];
@@ -142,12 +145,16 @@ export function editAccount(data, input, now) {
   return taken || edited(data, 'accounts', old, changes, now);
 }
 
-// A balance that is not zero is a warning: `override: true` closes the account anyway, and `settle` first brings it
-// to zero (see `settleAndClose`).
+// A balance that is not zero is a warning: `override: true` closes the account anyway, with `balanceCents` the balance
+// the user was shown, and `settle` first brings it to zero (see `settleAndClose`).
 export function closeAccount(data, input, now) {
   if (input.settle !== undefined) return settleAndClose(data, input, now);
   const { id, closedDate, closedReason, override } = input;
   const can = canCloseAccount(data, id);
+  // "Anyway" answers for one balance. If it is another now, even zero, the user is asked again.
+  if (override === true && (can.ok || can.code === 'nonzero-balance') && input.balanceCents !== can.balanceCents) {
+    return balanceChanged(can.balanceCents);
+  }
   if (!can.ok && !(can.code === 'nonzero-balance' && override === true)) {
     const messages = {
       'not-found': 'That account is not there.',
@@ -168,9 +175,7 @@ function settleAndClose(data, input, now) {
   const plain = { id, closedDate, closedReason };
   const can = canCloseAccount(data, id);
   if (!can.ok && can.code !== 'nonzero-balance') return closeAccount(data, plain, now);
-  if (balanceCents !== can.balanceCents) {
-    return refused('balance-changed', 'The balance changed while you were choosing.', { balanceCents: can.balanceCents });
-  }
+  if (balanceCents !== can.balanceCents) return balanceChanged(can.balanceCents);
   if (can.ok) return closeAccount(data, plain, now);
   let moved;
   if (settle === 'transfer') {
@@ -210,6 +215,10 @@ export function reopenAccount(data, { id }, now) {
 
 // With `parentId` this is a subcategory, of its parent's kind.
 export function addCategory(data, input, now) {
+  if (isReservedCategoryName(input.name)) {
+    return refused('reserved-name', '“Transfer” is kept for money moved between your accounts, so no category can have '
+      + 'that name. To record a transfer, choose the other account as the payee.');
+  }
   const fields = pick(input, ['name', 'kind', 'rollover']);
   if (!blank(input.parentId)) {
     const parent = liveRecord(data, 'categories', input.parentId);
@@ -254,9 +263,16 @@ const TRANSFER_FIELDS = [
   'fromAccountId', 'toAccountId', 'amountCents', 'date', 'memo', 'enteredBy', 'chargeCents', 'chargeCategoryId',
 ];
 
-export const addTransfer = (data, input, now) => made(
-  data, 'entries', () => makeTransfer(pick(input, TRANSFER_FIELDS), now),
-);
+// A charge is spending, so it needs a real category: not one called "Transfer", which an older file may hold.
+function chargeProblem(data, categoryId) {
+  const category = (data.categories ?? []).find(c => c.id === categoryId);
+  return category && isReservedCategoryName(category.name)
+    ? refused('bad-category', 'A transfer charge cannot be put in “Transfer”. Choose the category the charge is spent in.')
+    : null;
+}
+
+export const addTransfer = (data, input, now) => chargeProblem(data, input.chargeCategoryId)
+  ?? made(data, 'entries', () => makeTransfer(pick(input, TRANSFER_FIELDS), now));
 
 const MARK_GROUPS = { entry: ['status'], transfer: ['from', 'to'] };
 const reconciledSides = record => MARK_GROUPS[record.type]
@@ -325,7 +341,9 @@ export function editTransfer(data, input, now) {
     return refused('cannot-reverse',
       'This transfer has marks or bank details for each account, so it cannot be turned round. Delete it and add it again.');
   }
-  return confirmedEdit(data, old, fields, input, now);
+  // One already stored is left as it is.
+  const wrong = fields.chargeCategoryId !== old.chargeCategoryId && chargeProblem(data, fields.chargeCategoryId);
+  return wrong || confirmedEdit(data, old, fields, input, now);
 }
 
 // An entry or a transfer.
@@ -368,11 +386,12 @@ function converted(data, action, input, result) {
   return done(result.data, result.id, { dropped: result.dropped });
 }
 
-export const toTransfer = (data, input, now) => converted(data, 'toTransfer', input, convertToTransfer(data, input.id, {
-  otherAccountId: input.otherAccountId,
-  chargeCents: input.chargeCents ?? 0,
-  chargeCategoryId: input.chargeCategoryId || undefined,
-}, now));
+export const toTransfer = (data, input, now) => chargeProblem(data, input.chargeCategoryId)
+  ?? converted(data, 'toTransfer', input, convertToTransfer(data, input.id, {
+    otherAccountId: input.otherAccountId,
+    chargeCents: input.chargeCents ?? 0,
+    chargeCategoryId: input.chargeCategoryId || undefined,
+  }, now));
 
 export function toEntry(data, input, now) {
   const { old, problem } = target(data, input.id, 'transfer');
