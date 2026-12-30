@@ -1,0 +1,8 @@
+private/
+BACKLOG-add.md
+*.qif
+*.ofx
+*.qfx
+*.csv
+finance*.json
+drive-config.json

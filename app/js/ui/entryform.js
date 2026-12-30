@@ -1,0 +1,490 @@
+// The entry form: the quick-add row, and the edit of a row in place. What it holds is a `forms.js` form.
+
+import { amountFromInputs, stepDate } from '../draft.js';
+import {
+  addCommand, applyFill, assignSplitRemainder, blankForm, blankSplit, editCommand, editFromForm, formHasContent,
+  resolveName, splitRemaining,
+} from '../forms.js';
+import { accountSuggestions, autofill, payeeSuggestions } from '../suggest.js';
+import { accountList, categoryLabels } from '../view.js';
+import { money } from '../wording.js';
+import { categoryBox } from './category.js';
+import { combo } from './combo.js';
+import { amountInput, button, el, field, input, select } from './dom.js';
+
+let count = 0;
+
+// `row` for an edit; without it the form adds. `onSubmit(command)` is async and returns a problem text or ''. A new
+// entry's row is emptied as soon as it is submitted, so that the next can be typed while it is written.
+export function entryForm(app, { form: initial, row, latestRow, onSubmit, onInput, onCancel, onConvert, onDelete }) {
+  const editing = Boolean(row);
+  const transferRow = row?.type === 'transfer';
+  let form = structuredClone(initial);
+  // Whether the user has chosen a category or splits; autofill then leaves them alone.
+  // A draft says which it was, so that what autofill put there is still replaced after a reload.
+  let touched = form.chosen ?? Boolean(form.categoryId || form.categoryText || form.splits.length);
+  let other = null;
+  const id = `entry-${count += 1}`;
+
+  const node = el('form', { class: `entry ${editing ? 'editing' : 'quick'}`, novalidate: true, 'aria-label': editing ? 'Edit' : 'Add an entry' });
+  const problem = el('p', { class: 'problem', role: 'alert', id: `${id}-problem` });
+  const parts = el('div', { class: 'entry-fields' });
+  const splitsBox = el('div', { class: 'splits' });
+  const pill = el('div', { class: 'other' });
+  const remaining = el('p', { class: 'remaining', 'aria-live': 'polite' });
+  // Entries submitted and not yet written, and how often the user has changed the row.
+  let waiting = 0;
+  let edits = 0;
+  node.append(parts, problem);
+
+  const changed = () => {
+    edits += 1;
+    problem.textContent = '';
+    for (const marked of node.querySelectorAll('[aria-invalid]')) marked.removeAttribute('aria-invalid');
+    keep();
+  };
+  const keep = () => onInput?.(structuredClone({ ...form, chosen: touched }));
+  const bind = (control, key) => {
+    control.value = form[key];
+    control.addEventListener('input', () => {
+      form[key] = control.value;
+      changed();
+    });
+    return control;
+  };
+
+  // ---- date
+  const date = bind(input('date', { type: 'date', required: true }), 'date');
+  const step = days => () => {
+    form.date = stepDate(form.date, days);
+    date.value = form.date;
+    changed();
+  };
+  const dateField = el('div', { class: 'field date' }, el('label', { for: `${id}-date` }, 'Date'),
+    el('div', { class: 'stepper' },
+      button('−', step(-1), { 'aria-label': 'One day earlier' }), date,
+      button('+', step(1), { 'aria-label': 'One day later' })));
+  date.id = `${id}-date`;
+
+  // ---- amounts
+  const outflow = bind(amountInput('outflow'), 'outflow');
+  const inflow = bind(amountInput('inflow'), 'inflow');
+  const memo = bind(input('memo'), 'memo');
+
+  // ---- payee, or the other account of a transfer
+  const payeeSlot = el('div', { class: 'payee-slot' });
+  let payeeBox = null;
+
+  const accountName = accountId => app.data().accounts.find(a => a.id === accountId)?.name ?? '';
+  const amountCents = () => {
+    const found = amountFromInputs(form.outflow, form.inflow);
+    return found.ok ? found.cents : undefined;
+  };
+
+  function refill() {
+    if (editing || form.otherAccountId) return;
+    const found = autofill(app.data(), {
+      payee: form.payee, amountCents: amountCents(), typed: touched
+        ? { categoryId: form.categoryId || form.categoryText, splits: form.splits } : {},
+    });
+    other = found.other;
+    if (!touched) {
+      const next = applyFill(form, found.fill, categoryLabels(app.data()));
+      // Taken only with the redraw: the split boxes write to the objects they were drawn from.
+      if (JSON.stringify(next) !== JSON.stringify(form)) {
+        form = next;
+        drawCategory();
+      }
+    }
+    drawPill();
+  }
+
+  const payeeChanged = () => {
+    if (!form.categoryText && !form.splits.length) touched = false;
+    refill();
+  };
+
+  function toTransferMode(accountId) {
+    form.otherAccountId = accountId;
+    form.payee = '';
+    if (!touched) form = applyFill(form, {}, new Map());
+    other = null;
+    drawAll();
+    changed();
+  }
+
+  function drawPayee() {
+    const data = app.data();
+    payeeBox = null;
+    if (transferRow) {
+      const accounts = accountList(data, { showClosed: true })
+        .filter(a => a.id !== form.accountId && (a.status !== 'closed' || a.id === form.otherAccountId));
+      const control = select('otherAccountId', accounts.map(a => [a.id, a.name]), form.otherAccountId);
+      control.addEventListener('change', () => {
+        form.otherAccountId = control.value;
+        changed();
+      });
+      payeeSlot.replaceChildren(field('Transfer: other account', control));
+    } else if (form.otherAccountId) {
+      payeeSlot.replaceChildren(el('div', { class: 'field transfer' },
+        el('span', {}, 'Transfer'),
+        el('p', { class: 'chip-line' }, el('strong', {}, accountName(form.otherAccountId)),
+          button('Not a transfer', () => {
+            form.otherAccountId = '';
+            drawAll();
+            changed();
+            payeeBox?.text.focus();
+          }, { class: 'button small' })),
+        el('p', { class: 'note' }, 'Outflow goes to it; inflow comes from it.')));
+    } else {
+      // An exact account name means a transfer; shown at once, with a way back.
+      const takeAccount = () => {
+        if (editing || !form.payee) return false;
+        const match = resolveName(accountSuggestions(app.data(), form.payee, { excludeId: form.accountId }), form.payee);
+        if (match) toTransferMode(match);
+        return Boolean(match);
+      };
+      payeeBox = combo({
+        name: 'payee', label: editing ? 'Payee' : 'Payee or transfer', value: form.payee,
+        options: typed => [
+          ...payeeSuggestions(app.data(), typed).map(p => ({ label: p.payee })),
+          ...(editing ? [] : accountSuggestions(app.data(), typed, { excludeId: form.accountId })
+            .map(a => ({ label: `Transfer: ${a.name}`, transfer: a.id }))),
+        ],
+        onType: typed => {
+          form.payee = typed;
+          // Filled while the payee box still has the focus, so that no box is redrawn as it is moved to.
+          payeeChanged();
+          changed();
+        },
+        onPick: item => {
+          if (item.transfer) {
+            toTransferMode(item.transfer);
+            outflow.focus();
+            return;
+          }
+          form.payee = item.label;
+          payeeBox.set(item.label);
+          payeeChanged();
+          changed();
+        },
+        onLeave: () => {
+          // Only while the box is still on the page: redrawing it also takes its focus away.
+          if (!payeeBox?.text.isConnected || takeAccount()) return;
+          refill();
+          keep();
+        },
+      });
+      payeeBox.text.addEventListener('keydown', event => {
+        // On Tab too: the box it would land on goes away with the switch.
+        const leaving = event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey);
+        if (leaving && !event.defaultPrevented && takeAccount()) {
+          event.preventDefault();
+          outflow.focus();
+        }
+      });
+      payeeSlot.replaceChildren(payeeBox.node);
+    }
+  }
+
+  // ---- category and splits
+  const categorySlot = el('div', { class: 'category-slot' });
+  const chargeSlot = el('div', { class: 'charge-slot' });
+
+  const touch = () => {
+    touched = true;
+    changed();
+  };
+
+  function showRemaining() {
+    const left = splitRemaining(form);
+    remaining.textContent = `Remaining: ${left === null ? 'unknown until the amounts are filled in' : money(left)}`;
+    remaining.classList.toggle('off', left !== 0);
+  }
+
+  function drawSplits(focusIndex) {
+    if (!form.splits.length) {
+      splitsBox.replaceChildren();
+      return;
+    }
+    const rows = form.splits.map((split, index) => {
+      const box = categoryBox(app, {
+        name: 'split-category', label: `Split ${index + 1} category`, text: split.categoryText,
+        onChange: (categoryId, text) => {
+          Object.assign(split, { categoryId, categoryText: text });
+          touch();
+        },
+      });
+      const splitMemo = input('split-memo');
+      splitMemo.value = split.memo;
+      splitMemo.addEventListener('input', () => {
+        split.memo = splitMemo.value;
+        touch();
+      });
+      const amount = amountInput('split-amount');
+      amount.value = split.amountText;
+      amount.addEventListener('input', () => {
+        split.amountText = amount.value;
+        touch();
+        showRemaining();
+      });
+      return el('div', { class: 'split' }, box.node, field('Split memo', splitMemo), field('Split amount', amount),
+        button('Remove', () => removeSplit(index), { class: 'button small', 'aria-label': `Remove split ${index + 1}` }));
+    });
+    splitsBox.replaceChildren(...rows, el('div', { class: 'split-foot' }, remaining,
+      button('Assign remainder', () => {
+        form = assignSplitRemainder(form);
+        drawSplits();
+        touch();
+      }, { class: 'button small' }),
+      button('Add split', () => {
+        form.splits.push(blankSplit());
+        drawSplits(form.splits.length - 1);
+        touch();
+      }, { class: 'button small' })));
+    showRemaining();
+    if (focusIndex !== undefined) splitsBox.querySelectorAll('[name=split-category]')[focusIndex]?.focus();
+  }
+
+  function removeSplit(index) {
+    form.splits.splice(index, 1);
+    if (form.splits.length === 1 && !form.splits[0].memo) {
+      const [last] = form.splits;
+      Object.assign(form, { categoryId: last.categoryId, categoryText: last.categoryText, splits: [] });
+    }
+    drawCategory();
+    touch();
+  }
+
+  // The one category box, kept while it shows, so that filling it in does not take the focus from it.
+  let single = null;
+
+  function drawCategory() {
+    if (!form.otherAccountId && !form.splits.length && single?.box.text.isConnected) {
+      single.box.set(form.categoryText);
+      drawSplits();
+      return;
+    }
+    single = null;
+    if (form.otherAccountId) {
+      categorySlot.replaceChildren();
+      splitsBox.replaceChildren();
+      return;
+    }
+    if (form.splits.length) {
+      categorySlot.replaceChildren(el('div', { class: 'field' }, el('span', {}, 'Category'), el('p', { class: 'chip-line' }, 'Split')));
+    } else {
+      const box = categoryBox(app, {
+        name: 'category', text: form.categoryText,
+        onChange: (categoryId, text) => {
+          Object.assign(form, { categoryId, categoryText: text });
+          touched = true;
+          changed();
+        },
+      });
+      single = { box };
+      categorySlot.replaceChildren(box.node, button('Split', () => {
+        form.splits = [
+          { ...blankSplit(), categoryId: form.categoryId, categoryText: form.categoryText }, blankSplit(),
+        ];
+        Object.assign(form, { categoryId: '', categoryText: '' });
+        drawCategory();
+        touch();
+        splitsBox.querySelector('[name=split-amount]')?.focus();
+      }, { class: 'button small' }));
+    }
+    drawSplits();
+  }
+
+  function drawCharge() {
+    if (!form.otherAccountId) {
+      chargeSlot.replaceChildren();
+      return;
+    }
+    const charge = amountInput('charge');
+    bind(charge, 'chargeText');
+    const box = categoryBox(app, {
+      name: 'chargeCategory', label: 'Charge category', text: form.chargeCategoryText,
+      onChange: (categoryId, text) => {
+        Object.assign(form, { chargeCategoryId: categoryId, chargeCategoryText: text });
+        changed();
+      },
+    });
+    chargeSlot.replaceChildren(el('details', { open: Boolean(form.chargeText || form.chargeCategoryText) },
+      el('summary', {}, 'Transfer charge'),
+      el('div', { class: 'charge-fields' }, field('Charge', charge), box.node)));
+  }
+
+  // What the chip shows. It is replaced only when that changes: the payee box losing the focus to a press on the
+  // chip must not take the chip from under the press.
+  let shown = '';
+  function drawPill() {
+    const wanted = !other || form.otherAccountId ? '' : JSON.stringify(other);
+    if (wanted === shown) return;
+    shown = wanted;
+    if (!wanted) {
+      pill.replaceChildren();
+      return;
+    }
+    const offered = other;
+    const labels = categoryLabels(app.data());
+    const names = (offered.splits ? offered.splits.map(s => labels.get(s.categoryId)) : [labels.get(offered.categoryId)]).join(' + ');
+    pill.replaceChildren(button(`Or: ${names} (${offered.count}×)`, () => {
+      form = applyFill(form, offered, categoryLabels(app.data()));
+      touched = true;
+      drawCategory();
+      changed();
+    }, { class: 'chip' }));
+  }
+
+  function drawAll() {
+    drawPayee();
+    drawCategory();
+    drawCharge();
+    drawPill();
+  }
+
+  // ---- account (edit only) and actions
+  let accountField = null;
+  if (editing) {
+    const accounts = accountList(app.data(), { showClosed: true })
+      .filter(a => a.status !== 'closed' || a.id === form.accountId);
+    const control = select('accountId', accounts.map(a => [a.id, a.name]), form.accountId);
+    control.addEventListener('change', () => {
+      form.accountId = control.value;
+      drawPayee();
+      changed();
+    });
+    accountField = field('Account', control, 'account');
+  }
+
+  outflow.addEventListener('change', refill);
+  inflow.addEventListener('change', refill);
+  for (const control of [outflow, inflow]) {
+    control.addEventListener('input', () => {
+      if (form.splits.length) showRemaining();
+    });
+  }
+
+  const actions = el('div', { class: 'actions' },
+    el('button', { type: 'submit', class: 'button primary' }, editing ? 'Update' : 'Add entry'),
+    editing && button('Cancel', () => onCancel()),
+    editing && button(transferRow ? 'Make it an ordinary entry…' : 'Make it a transfer…', () => {
+      const pending = editCommand(initial, form, row);
+      if (pending.ok && pending.unchanged) onConvert();
+      else problem.textContent = 'Update or cancel your other changes first.';
+    }),
+    editing && button('Delete', () => onDelete(), { class: 'button danger' }));
+
+  parts.append(...[accountField, dateField, payeeSlot, categorySlot, field('Memo', memo, 'memo'),
+    field('Outflow', outflow, 'amount'), field('Inflow', inflow, 'amount'), pill, splitsBox, chargeSlot, actions].filter(Boolean));
+  drawAll();
+
+  const show = (found) => {
+    problem.textContent = found.message;
+    const names = { 'split-category': '[name=split-category]', 'split-amount': '[name=split-amount]' };
+    const all = node.querySelectorAll(names[found.field] ?? `[name="${found.field}"]`);
+    const control = all[found.index ?? 0] ?? all[0];
+    if (control) {
+      control.closest('details')?.setAttribute('open', '');
+      control.setAttribute('aria-invalid', 'true');
+      control.focus();
+    }
+  };
+
+  // A held key or a key still being composed must not add. Nor, in an edit, one pressed while a write was running;
+  // in the quick-add such a key counts, unless the row is empty: a second Enter is not a second entry.
+  node.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.target.tagName === 'BUTTON') return;
+    const late = event.timeStamp < app.gateway.finishedAt();
+    if (event.repeat || event.isComposing
+      || (editing ? late : (late || app.gateway.busy()) && !formHasContent(form))) {
+      event.preventDefault();
+    }
+  }, true);
+
+  // When the last click or key in the row happened, which may be long before it is delivered.
+  let pressed = 0;
+  for (const type of ['click', 'keydown']) {
+    node.addEventListener(type, event => { pressed = event.timeStamp; }, true);
+  }
+  // The second click of a double click is not a second entry.
+  node.addEventListener('click', event => {
+    if (!editing && event.detail > 1 && event.target.getAttribute('type') === 'submit') {
+      event.preventDefault();
+      date.focus();
+    }
+  });
+  function load(next) {
+    form = structuredClone(next);
+    touched = form.chosen ?? false;
+    other = null;
+    for (const [control, key] of [[date, 'date'], [memo, 'memo'], [outflow, 'outflow'], [inflow, 'inflow']]) {
+      control.value = form[key];
+    }
+    drawAll();
+    problem.textContent = '';
+  }
+
+  async function add(command) {
+    const sent = structuredClone({ ...form, chosen: touched });
+    // Before anything is awaited: keys already on their way must find the empty row. The draft still holds `sent`
+    // until the user types on.
+    date.focus();
+    load(blankForm({ accountId: sent.accountId, date: sent.date }));
+    const mark = edits;
+    waiting += 1;
+    let message;
+    try {
+      message = await onSubmit(command);
+    } catch (error) {
+      message = `The entry was not added: ${error?.message ?? error}`;
+    }
+    waiting -= 1;
+    if (message) {
+      // Kept by the app, not by this row, which may be gone from the screen or go with its account.
+      app.failed.add(sent.accountId, sent, message);
+      if (edits === mark) problem.textContent = `${message} The entry is listed at the top of the page.`;
+    }
+    // With another still to be written, the draft is left to hold what it holds.
+    if (!waiting) keep();
+  }
+
+  node.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (editing && app.gateway.busy()) return;
+    // The row just emptied, submitted again by a press from before it was ready.
+    if (!editing && !formHasContent(form) && (app.gateway.busy() || pressed < app.gateway.finishedAt())) {
+      date.focus();
+      return;
+    }
+    const command = editing ? editCommand(initial, form, row, latestRow()) : addCommand(form);
+    if (!command.ok) {
+      show(command);
+      return;
+    }
+    if (!editing) {
+      await add(command);
+      return;
+    }
+    // An edit is worked out again against what is stored when it is written.
+    const message = await onSubmit(command, editFromForm(initial, structuredClone(form), row));
+    if (message) problem.textContent = message;
+  });
+
+  return {
+    node,
+    say: text => { problem.textContent = text; },
+    // After the accounts or categories have changed elsewhere on the page.
+    redraw: drawAll,
+    focus: () => date.focus(),
+    // Puts a form in the row and returns what was there.
+    putBack(next) {
+      const before = structuredClone({ ...form, chosen: touched });
+      load(next);
+      changed();
+      date.focus();
+      return before;
+    },
+  };
+}
