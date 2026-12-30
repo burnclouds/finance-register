@@ -1,10 +1,10 @@
 # Redacting bank and card exports
 
-`redact.py` turns real CSV, OFX and QFX exports into samples with the same layout and made-up values. It needs only Python 3, makes no network calls and never changes an input.
+`redact.py` turns real CSV, OFX, QFX and QBO (QuickBooks Web Connect, same format as OFX) exports into samples with the same layout and made-up values. It needs only Python 3, makes no network calls and never changes an input.
 
 ## Where the originals go
 
-Put real exports in `private/`. The project's `.gitignore` covers `private/`, and also `*.csv`, `*.ofx`, `*.qfx` and `*.qif` anywhere. Two cautions:
+Put real exports in `private/`. The project's `.gitignore` covers `private/`, and also `*.csv`, `*.ofx`, `*.qfx`, `*.qbo` and `*.qif` anywhere. Two cautions:
 
 - Matching is case-sensitive on Linux: a file named `EXPORT.CSV` or `X.QFX` outside `private/` is not ignored.
 - The project sits inside a Nextcloud folder. Git ignoring `private/` does not stop Nextcloud syncing it. Check the Nextcloud ignore list, or keep originals outside the synced folder.

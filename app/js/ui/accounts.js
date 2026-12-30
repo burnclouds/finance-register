@@ -16,9 +16,9 @@ const LABELS = {
   target: 'Target balance',
 };
 
-// `record` to edit it; without it a new account.
-export async function accountDialog(app, record) {
-  const opened = record ? accountValues(record) : blankAccount(today());
+// `record` to edit it; without it a new account, which `prefill` ({values, notes}) may fill in part.
+export async function accountDialog(app, record, prefill) {
+  const opened = record ? accountValues(record) : { ...blankAccount(today()), ...prefill?.values };
   let values = { ...opened };
   const fields = el('div', { class: 'fields' });
 
@@ -49,7 +49,7 @@ export async function accountDialog(app, record) {
   let id = record?.id;
   const done = await dialog({
     title: record ? 'Edit account' : 'New account', action: record ? 'Update' : 'Add account',
-    body: [fields],
+    body: [(prefill?.notes ?? []).map(note => el('p', { class: 'note' }, note)), fields],
     submit: async say => {
       const command = record ? editAccountCommand(opened, values, record.id) : addAccountCommand(values);
       if (!command.ok) {
@@ -149,9 +149,18 @@ function settleDialog(app, account, request, balanceCents) {
   });
 }
 
+// Said in words and set in a filled box, so that neither colour nor small print is all that tells a closed account.
+export const closedTag = () => el('span', { class: 'closed-tag' }, 'Closed');
+
 export function accountsPane(app) {
   const list = el('ul', { class: 'account-list' });
+  const closedSlot = el('div');
   const warningSlot = el('div');
+  // For a register with nothing in it yet.
+  const setup = button('Set up a budget from bank files', () => {
+    location.hash = '#setup';
+    app.refresh();
+  }, { class: 'button setup-empty' });
   const closed = el('input', { type: 'checkbox', name: 'showClosed' });
   closed.addEventListener('change', () => {
     app.filters.set({ showClosed: closed.checked });
@@ -160,7 +169,11 @@ export function accountsPane(app) {
   const node = el('nav', { class: 'accounts', 'aria-label': 'Accounts' },
     el('div', { class: 'pane-head' }, el('h2', {}, 'Accounts'),
       button('Add account', () => accountDialog(app), { class: 'button primary' })),
-    list,
+    el('div', { class: 'actions' }, button('Budget', () => { location.hash = '#budget'; }),
+      button('History', () => { location.hash = '#history'; }),
+      button('Recurring', () => { location.hash = '#recurring'; })),
+    setup,
+    list, closedSlot,
     el('label', { class: 'check' }, closed, 'Show closed'),
     warningSlot);
 
@@ -168,13 +181,22 @@ export function accountsPane(app) {
   function refresh() {
     const data = app.data();
     closed.checked = app.filters.get().showClosed;
+    setup.hidden = data.entries.some(r => !r.deletedAt);
     const accounts = accountList(data, { showClosed: closed.checked });
-    list.replaceChildren(...accounts.length ? accounts.map(a => el('li', {},
+    const row = a => el('li', {},
       el('a', { href: `#a/${a.id}`, 'aria-current': app.accountId() === a.id ? 'page' : null },
         el('span', { class: 'account-name' }, a.name),
-        el('span', { class: 'note' }, `${TYPE_NAMES[a.type]}${a.status === 'closed' ? ' · closed' : ''}`),
-        el('span', { class: 'account-balance' }, balanceText(a.type, a.balanceCents)))))
+        el('span', { class: 'note' }, a.status === 'closed'
+          ? [closedTag(), a.closedDate && [' ', el('span', { class: 'closed-date' }, a.closedDate), ' ·'], ` ${TYPE_NAMES[a.type]}`]
+          : TYPE_NAMES[a.type]),
+        el('span', { class: 'account-balance' }, balanceText(a.type, a.balanceCents))));
+    const open = accounts.filter(a => a.status !== 'closed');
+    const shut = accounts.filter(a => a.status === 'closed');
+    list.replaceChildren(...open.length ? open.map(row)
       : [el('li', { class: 'note' }, data.accounts.length ? 'No open accounts.' : 'Add your first account.')]);
+    closedSlot.replaceChildren(...shut.length ? [el('hr', { class: 'closed-rule' }),
+      el('h3', { id: 'closed-accounts' }, 'Closed'),
+      el('ul', { class: 'account-list', 'aria-labelledby': 'closed-accounts' }, shut.map(row))] : []);
     if (checked.data !== data) checked = { data, found: warnings(data) };
     warningSlot.replaceChildren(warningBox(warningLines(data, checked.found)));
   }

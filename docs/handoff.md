@@ -2,28 +2,74 @@
 
 ## Open
 
-- [Review fixes: leave register and new entry](handoff/fix-review-c-2026-12-29.md): one must-fix, three should-fix, one minor fixed; committed 2026-12-29. Not yet tried with real pickers.
+- [Slice 7 task 3, budget setup screens](handoff/slice-7-task3-2026-12-30.md): built; named tests pass; headless Chromium at 320 px. Not committed, not reviewed.
 
-- [Start new, Open another, Remove data](handoff/leave-register-2026-12-29.md): built, main-session read, not independently reviewed, not committed. Open: old data stays in the browser after Start new or Open another; kit has no one-transaction swap (settle before 3B-2 Undo).
+- [Slice 7 task 2, no double counting between repeating items and imports](handoff/slice-7-task2-2026-12-30.md): built; its covering tests pass; no browser check. Not committed, not reviewed.
 
-- [Transfer quick search](handoff/transfer-search-2026-12-29.md): built, main-session spot check only, not committed.
+- [Slice 7 task 1, budget setup logic](handoff/slice-7-task1-2026-12-30.md): built; named tests pass. Not committed, not reviewed.
 
-- [New-entry pop-up and locked Transfer category](handoff/new-entry-popup-2026-12-29.md): built, main-session check done (diff partly read, tests pass), not committed. Open for owner: block an existing "Transfer" category on ordinary entries, or leave to Slice 4.
+- [Slice 4C, recurring queue](handoff/slice-4c-2026-12-30.md): built, named tests pass, headless Chromium at 320 px. Not committed, not reviewed. Full sweep not run.
 
-- [Reviews of 3B-1, 3A2, Slice 2 fixes](handoff/review-3b1-3a2-slice2-2026-12-29.md): must-fix and should-fix items fixed and reviewed by the main session, not committed ([save state](handoff/fix-save-state-2026-12-29.md), [close and scroll](handoff/fix-close-scroll-2026-12-29.md)); four minor items open. Next: real file pickers, then 3B-2. Supersedes "review next" and "not reviewed" notes below.
+- [Slice 4B, reconciliation](handoff/slice-4b-2026-12-30.md): simplified to the chequebook method with dated statement lines; named tests pass. Not committed, not reviewed. Full sweep not run.
 
-- [Redaction `--repair-quotes` fix](handoff/redact-quotes-2026-12-29.md): quote bugs and edge cases fixed, 79 tests, reviewed, no must-fix; committed in 7fb0abe.
-- [Redaction script](../tools/redact/README.md): built and leak-tested 2026-12-29 (48 tests); owner to run on own exports, outside the Nextcloud folder. Samples feed Slice 5 (bank import).
-- 3B-1: yellow-button must-fix done (73 + 20 tests). Left: opening a rolled-back target then cancelling leaves blue. Next: 3B-2.
-- [Slice 3 task 3B-1](handoff/slice-3b1-2026-12-29.md): Open, Quick Save, Save as, Save a copy logic and screens built, tested and checked in headless Chromium; review next, then real pickers.
-- [Slice 3 files, save and sync](superpowers/plans/2026-12-29-slice-3-files-save-sync.md): 3A and 3A2 done and reviewed 2026-12-29; 3B-1 kit work built (kit 0.3.0, copied into app; kit 136/136, app 143/143), Sonnet review: one must-fix (Remove could erase another tab's entry), fixed; kit 139/139. Include the fix in the 3B-1 review. Three choices decided; app logic and screens built. Owner choices recorded in `superpowers/plans/2026-12-29-slice-3b-open-merge-save.md`.
-- [Slice 3 task 3A2](handoff/slice-3a2-2026-12-29.md): register follow-ups built and tested; not reviewed.
-- [Slice 2 accounts and register](handoff/slice-2-2026-12-29.md): tasks 2A and 2B built and reviewed; six must-fix items fixed, fixes not re-reviewed. [Plan](superpowers/plans/2026-12-29-slice-2-accounts-and-register.md).
-- [Slice 1 task 1B](handoff/slice-1b-2026-12-29.md): money, schema and vendored kit built, 88/88 tests with fixes from two reviews and owner changes; all fixes reviewed, closed 2026-12-29. Holds requirements for Slices 3 and 5.
-- [Design and decisions](handoff/design-2026-12-28.md): v1 decisions finalized; Slice 1 closed 2026-12-29; Slice 2 next.
+- [Slice 4A, budget](handoff/slice-4a-2026-12-30.md): built, named tests pass, headless Chromium at 320, 390 and 1200 px. Not committed, not reviewed. Full sweep not run.
+
+- [Session 2026-12-29](handoff/session-2026-12-29.md): current state, the static copy, and next steps.
+
+- [Closed accounts set apart and tagged](handoff/closed-accounts-2026-12-29.md): built and checked (tests, headless Chromium at 390 and 1200 px). Not committed, not reviewed.
+
+- [Slice 3 finish, task 1: replace in one step](handoff/slice-3-task1-2026-12-29.md): built, named tests pass. Not committed, not reviewed, not tried in a browser. Start new, Open another and Remove now clear in one transaction.
+- [Slice 3 finish, task 2: unsaved list and Undo](handoff/slice-3-task2-2026-12-29.md): built, tests pass, headless Chromium at 390 and 1200 px. Not committed, not reviewed.
+- [Slice 3 finish, task 3: Restore and Replace all data](handoff/slice-3-task3-2026-12-29.md): built, named tests pass, headless Chromium at 390 and 1200 px. Not committed, not reviewed. Full sweep not run.
+- [Slice 3 finish, task 4: offline use and Update ready](handoff/slice-3-task4-2026-12-29.md): built, named tests pass, headless Chromium. Not committed, not reviewed. Full sweep not run.
+- [Slice 3 finish, task 5: Google Drive against a fake](handoff/slice-3-task5-2026-12-29.md): built, named tests pass. Never tried against real Google. Not committed, not reviewed. Full sweep not run.
+- [Slice 3 finish plan](superpowers/plans/2026-12-29-slice-3-finish.md): the plan for tasks 1 to 5 above.
+
+- **Review status (owner, 2026-12-29):** none of Slice 3 tasks 1 to 5 or the closed-accounts change has been reviewed. The owner paused reviews until the implementation is solid. The full test sweep has not been run on the final tree; it is run only before a commit, and only after asking. After any change in `app/`, run `node tools/sw-version.mjs`. Real file pickers and real Google are untried.
+
+- [Start new, Open another, Remove data](handoff/leave-register-2026-12-29.md): committed in e459dfe; independently reviewed, findings fixed (see review fixes below).
+- [New-entry window and locked Transfer category](handoff/new-entry-popup-2026-12-29.md): committed in e459dfe; independently reviewed, findings fixed (see review fixes below). Open for the owner: an existing "Transfer" category can still be used on ordinary entries (not on charges); Slice 4 must decide how to budget it.
+
+- [Transfer quick search](handoff/transfer-search-2026-12-29.md): committed in e459dfe; independently reviewed, findings fixed (see review fixes below).
+
+- [Review fixes: leaving, new entry, transfers](handoff/fix-review-c-2026-12-29.md): five fixes, committed in e459dfe; the fixes themselves are not re-reviewed, and real pickers are untried. Open: a picked payee is not remembered over a reload or **Put it back**; the lost-account notes hold the sentence, not the account, so after a reopen the window still says it is closed until an account or payee is chosen; if the other account closes while a charge box is being typed in, the box and focus go.
+
+- [Reviews of 3B-1, 3A2, Slice 2](handoff/review-3b1-3a2-slice2-2026-12-29.md): the must-fix and should-fix items are fixed (committed in e459dfe; fixes not re-reviewed by a subagent). Minor items still open: account names differing only in inner spaces are not matched as the same name in `view.js` (`nameKey`), so a payee is not made a transfer (`forms.js` does collapse them); Update does nothing, silently, while a save is queued (`ui/entryform.js`). A third, the stale "is closed" reason in `ui/failed.js`, looks fixed in the code but has no test; check it.
+
+- [Slice 3 task 3B-1](handoff/slice-3b1-2026-12-29.md): Open, Quick Save, Save as and Save a copy built and reviewed (the review is above); committed. Real file pickers are untried.
+
+- [Slice 3 files, save and sync](superpowers/plans/2026-12-29-slice-3-files-save-sync.md): 3A and 3A2 done. Google Drive is 3D, after the device-file work.
+
+- Own web address not chosen (owner). The design spec says to settle it before publishing and before registering a Google Drive client. The static copy in the session note shares its address with other apps.
 
 - Future kit pattern (owner, 2026-12-29, not scheduled): gonkulator-kit should anticipate malformed CSV and imported files. Start from the [redaction quote notes](handoff/redact-quotes-2026-12-29.md); apply in Slice 5 (bank import) first.
 
+- [Slice 5 task 1, bank file readers](handoff/slice-5-task1-2026-12-30.md): built and tested on invented data; not reviewed or committed. Next: Task 2, matching.
+
+- [Slice 5 task 2, matching and applying](handoff/slice-5-task2-2026-12-30.md): built and tested on invented data; not reviewed or committed. Next: Task 3, screens.
+
+- [Slice 5 task 3, import screens](handoff/slice-5-task3-2026-12-30.md): built; named tests pass; headless Chromium at 320 px. Not committed, not reviewed. Undo of an import needs a saved file. Next: Task 4, manual.
+
+- [Slice 5 task 4, one bank ID in CSV and OFX](handoff/slice-5-task4-2026-12-30.md): built; named tests pass. Not committed, not reviewed. Next: manual.
+
+- [Slice 5 task 5, row IDs for rows without a bank ID](handoff/slice-5-task5-2026-12-30.md): built; named tests pass. Not committed, not reviewed. Data-safety judgement calls inside.
+
+- [Redaction tool: `.qbo`](handoff/redact-qbo-2026-12-30.md): built; its tests pass; not tried on a real export. Not committed, not reviewed.
+
+- [Slice 6 task 1, history](handoff/slice-6-task1-2026-12-30.md): built; named tests pass; headless Chromium at 320 px. Not committed, not reviewed. Rerun `tools/sw-version.mjs` after task 2.
+
+- [Slice 6 task 2, calculator math](handoff/slice-6-task2-2026-12-30.md): built; its tests pass. Not committed, not reviewed.
+
+- [Slice 6 task 3, calculator windows](handoff/slice-6-task3-2026-12-30.md): built; named tests pass; headless Chromium at 320 px. `tools/sw-version.mjs` run. Not committed, not reviewed. Recurring payment rule from a calculator deferred. Next: Task 4, manual.
+
 ## Closed
+
+- [Redaction `--repair-quotes` fix](handoff/redact-quotes-2026-12-29.md): quote bugs and edge cases fixed, 79 tests, reviewed, no must-fix; committed in 7fb0abe. Samples made with the old `--repair-quotes` should be remade (owner).
+- [Redaction script](../tools/redact/README.md): built and leak-tested 2026-12-29 (48 tests); CSV redaction done. The owner runs it on their own exports, outside the Nextcloud folder.
+- [Slice 2 accounts and register](handoff/slice-2-2026-12-29.md): tasks 2A and 2B built and reviewed; six must-fix items fixed and confirmed in the review above. [Plan](superpowers/plans/2026-12-29-slice-2-accounts-and-register.md).
+- [Slice 3 task 3A2](handoff/slice-3a2-2026-12-29.md): register follow-ups built and tested; reviewed by Opus (one must-fix, the failed entry, fixed and confirmed by Sonnet review).
+- [Save-state and close-and-scroll fixes](handoff/fix-save-state-2026-12-29.md), [close and scroll](handoff/fix-close-scroll-2026-12-29.md): fixes from the 3B-1 review, committed in e459dfe. Not tried with real pickers.
+- [Slice 1 task 1B](handoff/slice-1b-2026-12-29.md): money, schema and vendored kit built, 88/88 tests with fixes from two reviews and owner changes; closed 2026-12-29. Holds requirements for Slices 3 and 5.
+- [Design and decisions](handoff/design-2026-12-28.md): v1 decisions finalized; Slice 1 closed 2026-12-29.
 
 - [Project set up](handoff/setup-2026-12-27.md): superseded by design handoff (2026-12-28).

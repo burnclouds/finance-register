@@ -3,6 +3,7 @@ BACKLOG-add.md
 *.qif
 *.ofx
 *.qfx
+*.qbo
 *.csv
 finance*.json
 drive-config.json

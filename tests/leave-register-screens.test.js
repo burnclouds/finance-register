@@ -158,11 +158,11 @@ async function ask(t, item, title) {
   return dialogNamed(title);
 }
 
-test('the File menu sets the three apart from the other actions', async () => {
+test('the File menu sets the leaving actions and Replace apart from the other actions', async () => {
   const { t } = await mine();
   const apart = t.root.querySelector('.menu-leave');
   assert.deepEqual(apart.querySelectorAll('button').map(b => b.textContent),
-    ['Start a new register', 'Open another register', 'Remove data from this device']);
+    ['Start a new register', 'Open another register', 'Replace all data', 'Remove data from this device']);
   assert.equal(buttonNamed(apart, 'Save as'), null);
 });
 
@@ -442,16 +442,22 @@ test('without pickers Open another has its own file box, and plain Open still me
   assert.equal((await t.data()).fileId, 'file-new');
 });
 
-test('what is typed while the swap is still being recorded does not reach the new register', async () => {
+test('what is typed while the swap has not yet been answered does not reach the new register', async () => {
   const inner = memoryBackend();
   let gate = null;
   let release;
-  // Holds the recording of the new file, after the data has been swapped.
+  // Holds the answer of the swap, after the data has been replaced and before the old screens hear of it.
   const backend = {
     ...inner,
     async transact(keys, work) {
-      if (gate && keys.some(k => k.startsWith('lastSaved:') && k.includes('file-new'))) await gate;
-      return inner.transact(keys, work);
+      let swap = false;
+      const result = await inner.transact(keys, read => {
+        const done = work(read);
+        swap = Boolean(done.clear);
+        return done;
+      });
+      if (gate && swap) await gate;
+      return result;
     },
   };
   const { t } = await mine({ backend });

@@ -6,12 +6,12 @@ import { searchCategories } from '../suggest.js';
 import { combo } from './combo.js';
 import { dialog, el, field, input, select } from './dom.js';
 
-async function newCategory(app, typed) {
+export async function newCategory(app, typed, kindFirst = 'expense') {
   const parents = searchCategories(app.data(), '');
   const name = input('name');
   name.value = typed.trim();
   const parent = select('parentId', [['', 'None'], ...parents.map(c => [c.id, c.label])], '');
-  const kind = select('kind', [['expense', 'Expense'], ['income', 'Income']], 'expense');
+  const kind = select('kind', [['expense', 'Expense'], ['income', 'Income']], kindFirst);
   const kindField = field('Kind', kind);
   parent.addEventListener('change', () => { kindField.hidden = parent.value !== ''; });
   let made = null;

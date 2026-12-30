@@ -9,7 +9,7 @@ import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import { openSaving } from '../app/js/saving.js';
 import { clearKept } from '../app/js/drafts.js';
-import { anotherLines } from '../app/js/savewording.js';
+import { anotherLines, leaveLines } from '../app/js/savewording.js';
 
 let clock = Date.UTC(2026, 0, 1);
 const now = () => new Date(clock += 1000);
@@ -157,13 +157,14 @@ const broken = '{"app":"finance-register","fileId":"file-new", broken';
 const dump = d => JSON.stringify(d.backend.dump(), (key, value) => (key === 'handle' ? undefined : value));
 const names = data => data.accounts.map(a => a.name);
 
-// Nothing of the old register is in use. The kit keeps two old texts that no screen reads: the one-step undo copy and
-// the last synced text of the old target.
-function nothingOldInUse(d) {
-  const held = d.backend.dump();
-  const old = Object.keys(held).filter(key => JSON.stringify(held[key], (k, v) => (k === 'handle' ? undefined : v))
-    ?.match(/Old Checking|Old Shop|old\.json|file-old/));
-  for (const key of old) assert.match(key, /^(undo$|lastSaved:)/, `left over under ${key}`);
+// Nothing of the old register is left in the browser, under any key, and there is nothing to undo.
+async function nothingOldLeft(d, t) {
+  const left = Object.entries(d.backend.dump())
+    .filter(([, value]) => /Old Checking|Old Shop|old\.json|file-old/.test(JSON.stringify(value)))
+    .map(([key]) => key);
+  assert.deepEqual(left, []);
+  assert.deepEqual(Object.keys(d.backend.dump()).filter(key => !/^(data$|device:|lastSaved:)/.test(key)), []);
+  assert.equal((await t.store.undoInfo()).code, 'nothing-to-undo');
 }
 
 // ---------------------------------------------------------------- the shared step
@@ -188,6 +189,24 @@ test('with nothing stored there is nothing to leave', async () => {
   assert.equal((await t.saving.leaving()).code, 'empty');
 });
 
+test('both questions say that the old register goes for good', async () => {
+  const { t } = await saved();
+  const gone = /permanently removed from it\. This cannot be undone/;
+  const plan = await t.plan();
+  for (const kind of ['new', 'another']) assert.match(leaveLines(plan, kind).join('\n'), gone);
+  const found = await t.another(await otherFile());
+  assert.match(anotherLines(found.another, found.another.now).join('\n'), gone);
+});
+
+test('for unreadable data, the questions say the raw copy is the only one that will be left', async () => {
+  const t = device({ initial: { data: broken } }).tab();
+  const plan = await t.plan();
+  const only = /copy of that raw text is the only copy that will be left/;
+  for (const kind of ['new', 'another', 'remove']) assert.match(leaveLines(plan, kind).join('\n'), only);
+  const found = await t.another(await otherFile());
+  assert.match(anotherLines(found.another, found.another.now).join('\n'), only);
+});
+
 // ---------------------------------------------------------------- Start new
 
 test('Start new puts an empty register with no target in place of the data', async () => {
@@ -210,7 +229,7 @@ test('Start new puts an empty register with no target in place of the data', asy
   assert.equal((await t.saving.quickSave()).code, 'no-target');
   assert.equal(file.text, written, 'no file is touched');
   assert.deepEqual([t.seen.forgot, t.seen.left], [1, 1]);
-  nothingOldInUse(d);
+  await nothingOldLeft(d, t);
 });
 
 test('Start new is refused when the data changed after the question', async () => {
@@ -271,7 +290,7 @@ test('Open another swaps the data, takes the file as the target and carries noth
   assert.equal(other.text, text);
   assert.equal(file.text, written);
   assert.equal((await t.store.getDevice('files')).known.length, 1);
-  nothingOldInUse(d);
+  await nothingOldLeft(d, t);
 });
 
 test('a pending mark of the old target does not carry over', async () => {
@@ -420,22 +439,21 @@ for (const [what, fails] of [
   ['the baseline', key => key.startsWith('lastSaved:') && key.includes('file-new')],
   ['the target', (key, value) => key === 'device:files' && value.current !== null],
 ]) {
-  test(`a failure writing ${what} after the swap leaves the new register with no target`, async () => {
+  test(`a failure writing ${what} leaves the old data, target and baseline as they were`, async () => {
     const { d, t, file } = await saved();
     const written = file.text;
     const found = await t.another(await otherFile());
+    const before = dump(d);
     d.control.failKey = fails;
     const result = await found.another.confirm();
     d.control.failKey = null;
     assert.equal(result.ok, false);
-    assert.equal(result.left, true);
-    assert.match(result.message, /no file to save to/);
-    assert.deepEqual(names(await t.data()), ['New Savings']);
+    assert.notEqual(result.left, true);
+    assert.equal(dump(d), before);
     const status = await t.status();
-    assert.deepEqual([status.colour, status.target], ['yellow', null]);
-    assert.equal((await t.saving.quickSave()).code, 'no-target');
+    assert.deepEqual([status.colour, status.target.name], ['blue', 'old.json']);
     assert.equal(file.text, written);
-    assert.equal(t.seen.left, 1);
+    assert.deepEqual([t.seen.forgot, t.seen.left], [0, 0]);
   });
 }
 
@@ -514,10 +532,7 @@ test('a swap of unreadable data that fails changes nothing for Start new', async
   const before = dump(d);
   d.control.failKey = key => key === 'data';
   assert.equal((await plan.startNew()).ok, false);
-  // The data is as it was. The target of data that cannot be read is let go before the swap.
-  assert.equal(d.backend.dump().data, broken);
-  assert.deepEqual((await t.store.getDevice('files')).known, []);
-  assert.notEqual(dump(d), before);
+  assert.equal(dump(d), before);
 });
 
 // The target now holds another register.
@@ -563,18 +578,15 @@ async function unreadableWithTarget() {
   return { d, t, copy };
 }
 
-test('a swap of unreadable data lets the old target go first, so that "no file to save to" is true', async () => {
+test('a swap of unreadable data keeps no target, baseline or undo of what was there', async () => {
   const { d, t, copy } = await unreadableWithTarget();
-  const found = await t.another(copy);
-  d.control.failKey = key => key === 'device:download';
-  const result = await found.another.confirm();
-  d.control.failKey = null;
-  assert.deepEqual([result.ok, result.left], [false, true], result.message);
-  assert.match(result.message, /no file to save to/);
-  assert.equal((await t.status()).target, null);
+  const result = await (await t.another(copy)).another.confirm();
+  assert.equal(result.ok, true, result.message);
+  assert.deepEqual(Object.keys(d.backend.dump()).sort(), ['data', 'device:files']);
+  assert.deepEqual((await t.store.getDevice('files')).known, []);
 });
 
-test('where the old target of unreadable data cannot be let go, nothing is replaced', async () => {
+test('a swap of unreadable data that fails keeps the data and the old target', async () => {
   const { d, t, copy } = await unreadableWithTarget();
   const found = await t.another(copy);
   const before = dump(d);

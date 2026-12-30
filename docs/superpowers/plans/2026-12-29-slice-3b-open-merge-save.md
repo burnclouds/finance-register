@@ -2,11 +2,13 @@
 
 **Status:** Revised 2026-12-29 after Opus plan review; owner choices decided (end). Drive is 3D.
 
+**Progress (2026-12-29):** built, including the rest of 3B (see the [finishing plan](2026-12-29-slice-3-finish.md)); unreviewed.
+
 **Read with:** design spec; `gonkulator-kit/docs/sync-and-merge.md`, `file-menu-pattern.md`, `manifest-contract.md`; handoffs for 1B (call table) and 3A2; Flightlog `js/files.js`, `where.js`, `undo.js`, `filemenu.js`.
 
 ## Screens
 - Header: File and **Quick Save**, with a line naming the target file, or saying a copy is downloaded.
-- Button blue when the data equals the baseline, yellow when it differs (not judged by the count of lines), green while writing. Chip "N unsaved changes". No "saved" card. Outline after 20 changes or 15 minutes.
+- Button blue when the data equals the baseline, yellow when it differs (not judged by the count of lines), green while writing. Chip "N unsaved changes" (3B-2; as built, the count is on the yellow button). No "saved" card. Outline after 20 changes or 15 minutes.
 - File menu: Open a file · Save as · Save a copy · Undo (named for what it undoes) · Restore from a backup · Start a new register · Open another register · Replace all data · Remove data from this device.
 - First run offers "Open a file" beside "New register", and says that a second register started there can only be joined by Replace.
 - Remove the old "a copy cannot be loaded back" wording.

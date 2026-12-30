@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Redact bank and card exports (CSV, OFX, QFX) into harmless samples.
+"""Redact bank and card exports (CSV, OFX, QFX, QBO) into harmless samples.
 
 Allowlist rule: every value is replaced unless it is known to be safe. Recognising
 a value's kind decides how it is replaced, never whether. Messages never quote
@@ -16,7 +16,7 @@ import string
 import sys
 import unicodedata
 
-EXTENSIONS = ('.csv', '.ofx', '.qfx')
+EXTENSIONS = ('.csv', '.ofx', '.qfx', '.qbo')
 MAX_BYTES = 20 * 1024 * 1024
 
 # Whole words only. Keep this short: a word here is never replaced.
@@ -850,7 +850,7 @@ def redact_csv(text, redactor, repair_quotes=False):
     return ''.join(delim.join(f.render() for f in fields) + eol for fields, eol in records), notes
 
 
-# ----- OFX / QFX -----
+# ----- OFX / QFX / QBO -----
 KNOWN_TAGS = frozenset('''
     OFX SIGNONMSGSRSV1 SIGNONMSGSRQV1 SONRS SONRQ STATUS CODE SEVERITY MESSAGE DTSERVER USERKEY TSKEYEXPIRE
     LANGUAGE DTPROFUP DTACCTUP FI ORG FID SESSCOOKIE ACCESSKEY USERID APPID APPVER DTCLIENT
@@ -1189,10 +1189,10 @@ def process(sources, rng, avoid, repair_quotes=False):
             text, bom, encoding = decode(data)
             if extension == '.csv':
                 made, notes = redact_csv(text, redactor, repair_quotes=repair_quotes)
-            elif extension in ('.ofx', '.qfx'):
+            elif extension in ('.ofx', '.qfx', '.qbo'):
                 made, notes = redact_ofx(text, redactor)
             else:
-                raise Refuse('not a .csv, .ofx or .qfx file')
+                raise Refuse('not a .csv, .ofx, .qfx or .qbo file')
             if words_in(made) & avoid:
                 leaked = True
                 raise Refuse('the output still held a word from the inputs; please report this')
@@ -1222,7 +1222,7 @@ lengths, weekends or holidays can give the shift away.'''
 
 
 def main(argv=None, rng=None):
-    parser = QuietParser(prog='redact.py', description='Redact CSV, OFX and QFX exports.')
+    parser = QuietParser(prog='redact.py', description='Redact CSV, OFX, QFX and QBO exports.')
     parser.add_argument('inputs', nargs='+', help='files or folders')
     parser.add_argument('-o', '--outdir', required=True, help='empty or new folder for the samples')
     parser.add_argument('--repair-quotes', action='store_true',
@@ -1235,7 +1235,7 @@ def main(argv=None, rng=None):
     try:
         files, skipped = collect(args.inputs)
         if not files:
-            raise Refuse('no .csv, .ofx or .qfx files found')
+            raise Refuse('no .csv, .ofx, .qfx or .qbo files found')
         if os.path.exists(args.outdir) and (not os.path.isdir(args.outdir) or os.listdir(args.outdir)):
             raise Refuse('the output folder already holds files (or is not a folder)')
         sources = []

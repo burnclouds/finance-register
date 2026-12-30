@@ -1,6 +1,6 @@
 # Project: Finance Register (working name)
 
-A personal finance web app: a register for each account and a category budget. Plain HTML, CSS and JavaScript; data in JSON files the owner keeps; served from a static web server; works offline. **Status: design locked (2026-12-28). Slice 1 drafted, awaiting owner approval.**
+A personal finance web app: a register for each account and a category budget. Plain HTML, CSS and JavaScript; data in JSON files the owner keeps; served from a static web server; works offline. **Status: design locked (2026-12-28). Slice 1 closed 2026-12-29; Slice 2 built and reviewed; Slice 3 built through 3D (Drive untried with real Google). Work since e459dfe is uncommitted and unreviewed; reviews paused until the implementation is solid.**
 
 - Requirements: `docs/brief.md`
 - Patterns taken from Flightlog (saving, sync, Drive, Nextcloud): `docs/patterns.md`

@@ -11,7 +11,7 @@ const newestFirst = (a, b) => compare(b.date, a.date)
   || compare(Date.parse(b.createdAt) || 0, Date.parse(a.createdAt) || 0) || compare(b.id, a.id);
 
 // The one name a payee goes by, following aliases.
-function namer(data, live) {
+export function namer(data, live = liveIds(data, manifest)) {
   const same = new Map(liveOf(data, 'aliases', live).map(a => [normalizePayee(a.name), a.sameAs]));
   return name => {
     let current = name;
@@ -107,6 +107,20 @@ function fitted(splits, amountCents) {
 }
 
 const categorySet = splits => JSON.stringify([...new Set(splits.map(s => s.categoryId))].sort());
+
+// For many payees at once: a function from a payee to the splits that `autofill` would fill from, or [].
+export function latestSplits(data) {
+  const live = liveIds(data, manifest);
+  const usable = new Set(liveOf(data, 'categories', live).filter(c => !c.archived).map(c => c.id));
+  const latest = new Map();
+  for (const { record, key } of history(data, live)) {
+    if (!latest.has(key) && record.splits?.length && record.splits.every(s => usable.has(s.categoryId))) {
+      latest.set(key, record.splits);
+    }
+  }
+  const name = namer(data, live);
+  return payee => (payee.trim() && latest.get(normalizePayee(name(payee)))) || [];
+}
 
 // What to fill in for a payee: {fill, other}. `fill` is {categoryId} or {splits} from the latest categorised entry, or
 // {} where there is none or the user has typed a category or splits (`typed` holds only what the user typed).

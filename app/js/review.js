@@ -4,8 +4,8 @@ import { parse } from '../kit/envelopes.js';
 import { selfLive } from '../kit/merge.js';
 import { canonical, groupsOf } from '../kit/records.js';
 import {
-  closedWithBalance, deletedBankIds, doubleCounted, droppedAmounts, duplicateBankIds, lostConversions, manifest,
-  missingReferences, notReAdded, reimports,
+  closedWithBalance, deletedBankIds, doubleCounted, droppedAmounts, duplicateBankIds, entriesBeforeOpening,
+  lostConversions, manifest, missingReferences, notReAdded, reimports,
 } from './schema.js';
 
 // Only what `after` has that `before` does not.
@@ -63,9 +63,10 @@ function fileLacks(lastSynced, incoming) {
   return found;
 }
 
-// The checks on one merge review: `base` is the current data, `incoming` the file, `result` the merge, `warnings` the
-// merge report's, and `lastSynced` the last synced text of that file, or null.
-export function reviewChecks({ base, incoming, result, report }, lastSynced) {
+// The checks on one merge or restore review: `base` is the current data, `incoming` the file (for a restore, the data
+// with the ticked records filed in), `result` the merge, `warnings` the merge report's, and `lastSynced` the last
+// synced text of that file, or null.
+export function reviewChecks({ kind, base, incoming, result, report }, lastSynced) {
   const list = reimports(result);
   // Judged as it will be once the re-imports are in.
   const final = withReimports(result, list);
@@ -74,7 +75,9 @@ export function reviewChecks({ base, incoming, result, report }, lastSynced) {
     fileLacks: fileLacks(lastSynced, incoming),
     ...newProblems(base, final),
     lostConversions: lostConversions(base, incoming, result),
-    droppedAmounts: droppedAmounts(base, incoming, result, lastSynced),
+    // Not for a restore: the user picked those records.
+    droppedAmounts: kind === 'restore' ? [] : droppedAmounts(base, incoming, result, lastSynced),
+    ...(kind === 'restore' && { beforeOpening: fresh(entriesBeforeOpening(base), entriesBeforeOpening(final)) }),
     reimports: list,
     deletedBankIds: fresh(deletedBankIds(base), deletedBankIds(final)),
     notReAdded: fresh(notReAdded(base), notReAdded(final)),

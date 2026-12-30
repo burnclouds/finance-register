@@ -1,0 +1,393 @@
+// The unsaved changes, one line to a record, and undoing one. No DOM.
+//
+// A line compares a record with the saved copy by its values: change times are not values. Undo is a change like any
+// other, but timed just after the one it reverses, not now, so that a later edit elsewhere still wins. A deletion mark
+// is never removed.
+
+import { deleteRecord, editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark } from '../kit/merge.js';
+import { canonical, groupsOf, knownKeys, ms, sameJson, specOf } from '../kit/records.js';
+import { newProblems } from './review.js';
+import { manifest, missingReferences, reimports } from './schema.js';
+import { nameKey } from './view.js';
+
+const EARLIEST = new Date(0);
+const NOT_VALUES = ['id', 'createdAt', 'updatedAt', 'deletedAt', 'notTaken'];
+const refused = (code, message) => ({ ok: false, code, message });
+
+const isSingle = collection => Object.hasOwn(manifest.singletons, collection);
+
+// What a record holds, without its change times.
+function values(record, spec) {
+  const times = new Set(groupsOf(spec).map(g => g.time));
+  return Object.fromEntries(Object.entries(record ?? {})
+    .filter(([key, v]) => v !== undefined && !NOT_VALUES.includes(key) && !times.has(key)));
+}
+
+// Whether the saved record holds something later than anything here, as after a merge was undone.
+function savedIsNewer(spec, now, was, nowLive, wasLive) {
+  let newer = false;
+  for (const group of groupsOf(spec)) {
+    const [a, b] = [now, was].map(r => canonical(Object.fromEntries(
+      Object.entries(values(r, spec)).filter(([key]) => group.has(key)),
+    )));
+    if (a === b) continue;
+    if (ms(now[group.time]) > ms(was[group.time])) return false;
+    newer ||= ms(was[group.time]) > ms(now[group.time]);
+  }
+  if (nowLive !== wasLive) {
+    const [dead, alive] = nowLive ? [was, now] : [now, was];
+    const lastAlive = Math.max(...groupsOf(spec).filter(g => g.revives).map(g => ms(alive[g.time])));
+    const deletionLater = ms(dead.deletedAt) > lastAlive;
+    // The saved side is the deleted one and deleted after everything here, or the live one and changed since.
+    return nowLive ? deletionLater : !deletionLater;
+  }
+  return newer;
+}
+
+// {key, collection, id, kind, now, was, together, seen, goneThere?}. `kind` is 'added', 'changed', 'deleted', or one that has no
+// Undo: 'file' (the saved file holds something this device does not) and 'other' (data this version does not know).
+// `saved` is the saved copy, or null where there is none. `together` are the keys undone with this one. `goneThere`
+// marks a 'file' line whose record the saved file has deleted.
+export function changeLines(data, saved) {
+  const lines = [];
+  const add = (collection, id, kind, now, was, more) => lines.push({
+    key: JSON.stringify([collection, id]), collection, id, kind, now, was, ...more,
+  });
+  const live = liveIds(data, manifest);
+  const savedLive = saved && liveIds(saved, manifest);
+  for (const [name, spec] of Object.entries(manifest.collections)) {
+    const before = new Map((saved?.[name] ?? []).map(r => [r.id, r]));
+    for (const now of data[name] ?? []) {
+      const was = before.get(now.id);
+      before.delete(now.id);
+      const nowLive = live.get(name).has(now.id);
+      const wasLive = Boolean(was) && savedLive.get(name).has(now.id);
+      if (!nowLive && !wasLive) continue;
+      if (!was) add(name, now.id, 'added', now);
+      // Most records are untouched, and this is asked at every repaint.
+      else if (nowLive === wasLive && sameJson(now, was)) continue;
+      else if (nowLive === wasLive && canonical(values(now, spec)) === canonical(values(was, spec))) continue;
+      else if (savedIsNewer(spec, now, was, nowLive, wasLive)) add(name, now.id, 'file', now, was, !wasLive && { goneThere: true });
+      else add(name, now.id, !nowLive ? 'deleted' : !wasLive ? 'added' : 'changed', now, was);
+    }
+    for (const was of before.values()) if (savedLive.get(name).has(was.id)) add(name, was.id, 'file', undefined, was);
+  }
+  for (const [name, spec] of Object.entries(manifest.singletons)) {
+    const [now, was] = [data[name], saved?.[name]];
+    if (!now) {
+      if (was) add(name, null, 'file', now, was);
+    } else if (!was) {
+      // Settings never edited say nothing.
+      if (ms(now.updatedAt) > 0) add(name, null, 'changed', now);
+    } else if (canonical(values(now, spec)) !== canonical(values(was, spec))) {
+      add(name, null, savedIsNewer(spec, now, was, true, true) ? 'file' : 'changed', now, was);
+    }
+  }
+  const known = knownKeys(manifest);
+  for (const key of new Set([...Object.keys(data), ...Object.keys(saved ?? {})])) {
+    if (known.has(key)) continue;
+    const [now, was] = [data[key], saved?.[key]];
+    if (now === undefined || was === undefined || canonical(now) !== canonical(was)) add(key, null, 'other', now, was);
+  }
+  group(lines, data, saved);
+  return lines;
+}
+
+// The covers a budget line's record has gained since the saved copy.
+const newCovers = ({ collection, id, kind, now, was }) => {
+  if (collection === 'budgetCovers') return kind === 'added' ? [id] : [];
+  if (collection !== 'budgetMonths' || !Array.isArray(now?.covers)) return [];
+  return now.covers.filter(one => !(Array.isArray(was?.covers) && was.covers.includes(one)));
+};
+
+// The imports a line's entry has gained since the saved copy. A deleted one keeps its own Undo.
+const newImports = ({ collection, kind, now, was }) => {
+  if (collection !== 'entries' || (kind !== 'added' && kind !== 'changed')) return [];
+  const had = new Set((was?.imports ?? []).map(one => one.id));
+  return (now.imports ?? []).filter(one => !had.has(one.id));
+};
+
+// An entry that an import matched, not one it made: its Undo takes back only what the import set, so that an entry
+// typed by hand, or changed since the last save, is kept.
+const onlyMarked = line => {
+  const marks = newImports(line);
+  return marks.length > 0 && !marks.some(one => one.made);
+};
+
+function unimported(now, was, marks) {
+  const spec = manifest.collections.entries;
+  // A deleted record is left alone: a change to its status would bring it back.
+  if (!selfLive(now, spec)) return now;
+  const taken = new Set(marks.map(one => one.id));
+  const changes = {};
+  // Latest first, so that the earliest prior value is the one left.
+  for (const mark of [...marks].reverse()) {
+    const name = field => (mark.side ? `${mark.side}${field[0].toUpperCase()}${field.slice(1)}` : field);
+    // Reconciled by the user since: the mark stays.
+    if (mark.cleared && effectiveMark(now, spec, mark.side || 'status') === 'cleared') {
+      changes[name('status')] = mark.statusWas;
+      changes[name('statusBasis')] = undefined;
+    }
+    // As an earlier turn of this loop leaves it: one import may have replaced what another set.
+    const held = field => (field in changes ? changes[field] : now[field]);
+    if (mark.kind && held(name(mark.kind)) === mark.bankId) {
+      // With it goes the same ID under the other kind, as a merge with another device's import of the other format
+      // leaves it: else the row would still read as imported. One the saved copy holds stays.
+      const account = held(`${name(mark.kind)}AccountId`);
+      for (const kind of ['fitid', 'txId']) {
+        const same = kind === mark.kind || (held(name(kind)) === mark.bankId && held(`${name(kind)}AccountId`) === account
+          && was?.[name(kind)] !== mark.bankId);
+        if (same) for (const end of ['', 'Cents', 'AccountId']) changes[`${name(kind)}${end}`] = undefined;
+      }
+      // The ID the app made, which the bank's replaced, goes back.
+      if (mark.replaced) {
+        Object.assign(changes, {
+          [name(mark.kind)]: mark.rowId,
+          [`${name(mark.kind)}Cents`]: mark.cents,
+          [`${name(mark.kind)}AccountId`]: mark.accountId,
+        });
+      }
+    }
+    if (mark.posted && now[name('postedDate')] === mark.posted) changes[name('postedDate')] = undefined;
+    if (mark.category && now.bankCategory === mark.category) changes.bankCategory = undefined;
+    // The amount goes back while it is still what the import set and not reconciled. A category chosen since is kept;
+    // an entry split into several since cannot be shared out again, so it is left.
+    const splits = now.splits ?? [];
+    if (mark.amount && now.amountCents === mark.amount.to && splits.length <= 1
+      && effectiveMark(now, spec, 'status') !== 'reconciled') {
+      changes.amountCents = mark.amount.from;
+      if (splits.length) changes.splits = [{ ...splits[0], amountCents: mark.amount.from }];
+    }
+  }
+  const left = now.imports.filter(one => !taken.has(one.id));
+  return editRecord(now, { ...changes, imports: left.length ? left : undefined }, spec, EARLIEST);
+}
+
+// A conversion, a cover, or an import is one change over several records, so its lines are undone together.
+function group(lines, data, saved) {
+  const linked = new Map();
+  const link = (a, b) => linked.set(a, (linked.get(a) ?? new Set()).add(b));
+  for (const record of [...data.entries, ...(saved?.entries ?? [])]) {
+    for (const other of [record.convertedTo, record.convertedFrom]) {
+      if (other === undefined) continue;
+      link(record.id, other);
+      link(other, record.id);
+    }
+  }
+  const entries = new Map(lines.filter(l => l.collection === 'entries').map(l => [l.id, l]));
+  const imported = new Map();
+  for (const line of entries.values()) {
+    for (const { id } of newImports(line)) {
+      // Each is linked to the first of its import.
+      if (!imported.has(id)) imported.set(id, line.id);
+      link(line.id, imported.get(id));
+      link(imported.get(id), line.id);
+    }
+  }
+  for (const line of lines) {
+    // Done with another line of its family: working each out again took seconds after a year's import.
+    if (line.seen !== undefined) continue;
+    let members = [line];
+    if (line.collection === 'entries') {
+      const family = new Set([line.id]);
+      for (const id of family) for (const next of linked.get(id) ?? []) family.add(next);
+      members = [...family].sort().map(id => entries.get(id)).filter(Boolean);
+    } else if (newCovers(line).length) {
+      // Two covers that share a side are one.
+      const marks = new Set(newCovers(line));
+      const family = new Set([line]);
+      for (let size = 0; size !== family.size;) {
+        size = family.size;
+        for (const other of lines) {
+          const theirs = newCovers(other);
+          if (!theirs.some(one => marks.has(one))) continue;
+          family.add(other);
+          for (const one of theirs) marks.add(one);
+        }
+      }
+      members = lines.filter(one => family.has(one));
+    }
+    line.together = members.map(l => l.key);
+    const seen = members.map(l => [l.key, l.kind, l.now ?? null, l.was ?? null]);
+    // Its Undo writes to its entries too, so they must be as they were listed.
+    if (isNewStatement(line)) {
+      const marked = new Set(line.now.entryIds ?? []);
+      seen.push(data.entries.filter(r => marked.has(r.id)));
+    }
+    line.seen = canonical(seen);
+    if (line.collection === 'entries') {
+      for (const one of members) Object.assign(one, { together: line.together, seen: line.seen });
+    }
+  }
+}
+
+export const isNewStatement = ({ collection, kind }) => collection === 'statementCheckpoints' && kind === 'added';
+
+// The entries with what a Done marked reconciled put back to ticked, which is what they were. Only the mark goes. One
+// that a later Done (or one at the same moment elsewhere) marked too stays.
+function unmarked(data, entries, checkpoint) {
+  const spec = manifest.collections.entries;
+  const live = liveIds(data, manifest).get('statementCheckpoints');
+  const later = new Set((data.statementCheckpoints ?? [])
+    .filter(one => one.id !== checkpoint.id && live.has(one.id) && one.accountId === checkpoint.accountId
+      && ms(one.reconciledAt) >= ms(checkpoint.reconciledAt))
+    .flatMap(one => one.entryIds ?? []));
+  const marked = new Set(checkpoint.entryIds);
+  return entries.map(record => {
+    // A deleted one is left alone: a change to its mark would bring it back.
+    if (!marked.has(record.id) || later.has(record.id) || !selfLive(record, spec)) return record;
+    const group = record.type === 'entry' ? record.accountId === checkpoint.accountId && 'status'
+      : record.fromAccountId === checkpoint.accountId ? 'from' : record.toAccountId === checkpoint.accountId && 'to';
+    return group && effectiveMark(record, spec, group) === 'reconciled'
+      ? setMark(record, spec, group, 'cleared', EARLIEST) : record;
+  });
+}
+
+const NOT_HERE = {
+  file: 'The saved file is ahead of this device here, so there is nothing to undo. The next Quick Save will offer '
+    + 'what it holds.',
+  other: 'This is data this version of the app does not know, so it cannot be undone here.',
+};
+
+// Why a line has no Undo whatever else is so, or null.
+export const noUndo = line => NOT_HERE[line.kind] ?? null;
+
+const changesTo = (now, was, spec) => {
+  const [a, b] = [values(now, spec), values(was, spec)];
+  return Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter(key => canonical(a[key] ?? null) !== canonical(b[key] ?? null))
+    .map(key => [key, b[key]]));
+};
+
+// The record as the undo of one line leaves it.
+function undone(line) {
+  const { collection, now, was, kind } = line;
+  const spec = specOf(manifest, collection);
+  if (onlyMarked(line)) return unimported(now, was, newImports(line));
+  if (kind === 'added') return deleteRecord(now, spec, EARLIEST);
+  const changes = changesTo(now, was, spec);
+  return kind === 'deleted' ? putRecord(now, changes, spec, EARLIEST) : editRecord(now, changes, spec, EARLIEST);
+}
+
+// A transfer made of two entries that were themselves added since the save: they have no lines of their own, and would
+// be lost with it. They come back.
+function restorePaired(next, members) {
+  const spec = manifest.collections.entries;
+  const listed = new Set(members.filter(one => one.collection === 'entries').map(one => one.id));
+  for (const { collection, kind, id, now } of members) {
+    if (collection !== 'entries' || kind !== 'added' || now.pairedFrom === undefined) continue;
+    const from = [now.convertedFrom, now.pairedFrom].filter(one => !listed.has(one));
+    next.entries = next.entries.map(r => (from.includes(r.id) && r.convertedTo === id && !selfLive(r, spec)
+      ? putRecord(r, { convertedTo: undefined }, spec, EARLIEST) : r));
+  }
+}
+
+const nameOf = (data, collection, id) => data[collection]?.find(r => r.id === id)?.name ?? 'a missing record';
+const accountsOf = record => (record ? [record.accountId, record.fromAccountId, record.toAccountId] : []);
+
+// The reason `next`, made by undoing `members`, must not be written, or null.
+function problem(data, saved, next, members) {
+  const live = liveIds(data, manifest);
+  const nextLive = liveIds(next, manifest);
+
+  for (const member of members) {
+    const { collection, id, kind, now, was } = member;
+    if (kind !== 'added' || onlyMarked(member) || !nextLive.get(collection).has(id)) continue;
+    return refused('in-use', `“${(now ?? was).name}” is in use, so it cannot be taken away. Undo or change what uses it `
+      + 'first.');
+  }
+
+  // Money in an account closed since the last save: the close goes first.
+  const closedSince = new Set(data.accounts.filter(a => a.status === 'closed'
+    && saved.accounts.find(b => b.id === a.id)?.status !== 'closed').map(a => a.id));
+  for (const { collection, now, was } of members) {
+    if (collection !== 'entries') continue;
+    const id = [...accountsOf(now), ...accountsOf(was)].find(one => closedSince.has(one));
+    if (id) {
+      return refused('closing', `“${nameOf(data, 'accounts', id)}” was closed since your last save. Undo the closing, or `
+        + 'reopen the account, first.');
+    }
+  }
+
+  // A reference to something deleted would bring it back without saying so.
+  for (const { collection, id } of members) {
+    if (isSingle(collection) || !nextLive.get(collection).has(id)) continue;
+    const record = next[collection].find(r => r.id === id);
+    const old = data[collection].find(r => r.id === id);
+    for (const { from, to, ids } of manifest.references) {
+      if (from !== collection) continue;
+      const had = new Set(live.get(collection).has(id) ? ids(old) : []);
+      for (const target of ids(record)) {
+        if (target === undefined || target === null || target === '' || had.has(target)) continue;
+        const there = next[to].find(r => r.id === target);
+        if (there && selfLive(there, manifest.collections[to])) continue;
+        return refused('missing-reference', `It needs ${there ? `“${there.name}”` : 'an account or category'}, which is `
+          + 'deleted or not there.');
+      }
+    }
+  }
+
+  for (const { collection, id, kind } of members) {
+    if (kind === 'added' || (collection !== 'accounts' && collection !== 'categories')) continue;
+    const record = next[collection].find(r => r.id === id);
+    if (next[collection].some(r => r.id !== id && nextLive.get(collection).has(r.id)
+      && (r.parentId || '') === (record.parentId || '') && nameKey(r.name) === nameKey(record.name))) {
+      return refused('duplicate-name', `There is already another called “${record.name}”.`);
+    }
+  }
+
+  const found = newProblems(data, next);
+  if (found.doubleCounted.length) {
+    return refused('double-counted', 'This would count the same money twice. Undo the other record first.');
+  }
+  if (found.duplicateBankIds.length) {
+    return refused('duplicate-bank-id', 'This would put one bank transaction on two records.');
+  }
+  if (found.closedWithBalance.length) {
+    const [{ accountId }] = found.closedWithBalance;
+    return refused('closed-balance', `This would leave the closed account “${nameOf(next, 'accounts', accountId)}” with `
+      + 'money in it. Reopen it first.');
+  }
+  const had = new Set(missingReferences(data).map(canonical));
+  if (missingReferences(next).some(one => !had.has(canonical(one)))) {
+    return refused('missing-reference', 'This would point at an account or category that is not there.');
+  }
+  const added = new Set(reimports(data).map(one => one.record.id));
+  if (reimports(next).some(one => !added.has(one.record.id))) {
+    return refused('re-add', 'This would leave a bank transaction to be added again by itself.');
+  }
+  return null;
+}
+
+// `data` with the change of `shown` undone, a line as the user saw it, or the refusal. `saved` must be the copy the
+// line was listed against. {ok: true, data} writes through `store.change`.
+export function undoLine(data, saved, shown) {
+  if (!saved) return refused('no-target', 'There is no saved copy to go back to.');
+  const lines = changeLines(data, saved);
+  const line = lines.find(l => l.key === shown.key);
+  if (!line || line.seen !== shown.seen) {
+    return refused('moved', 'This changed since it was listed, so nothing was undone. Look at the list again.');
+  }
+  const members = line.together.map(key => lines.find(l => l.key === key));
+  for (const one of members) {
+    if (one.kind === 'file') return refused('in-file', NOT_HERE.file);
+    if (one.kind === 'other') return refused('unknown-data', NOT_HERE.other);
+    if (!one.was && isSingle(one.collection)) {
+      return refused('no-saved-value', 'The saved copy holds no settings to go back to.');
+    }
+    const fixed = one.was && (specOf(manifest, one.collection).immutable ?? [])
+      .some(field => canonical(one.now[field] ?? null) !== canonical(one.was[field] ?? null));
+    if (fixed) {
+      return refused('kind-differs', 'The saved record is of another kind, which an Undo cannot put back.');
+    }
+  }
+  const next = { ...data };
+  for (const one of members) {
+    const record = undone(one);
+    next[one.collection] = isSingle(one.collection) ? record
+      : next[one.collection].map(r => (r.id === one.id ? record : r));
+    if (isNewStatement(one)) next.entries = unmarked(data, next.entries, one.now);
+  }
+  restorePaired(next, members);
+  return problem(data, saved, next, members) ?? { ok: true, data: next };
+}

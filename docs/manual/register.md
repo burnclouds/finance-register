@@ -10,7 +10,7 @@ The first screen offers two things:
 - **Open a file**: use this if you already have a saved file or a register on another device. Open the newest file. A register started afresh is separate, and the two can never be merged; one can only take the other's place (see **Leaving a register**).
 
 ## Saving
-**Quick Save** and **File** are at the top of the page. The line under them says where Quick Save writes.
+**Quick Save** and **File** are at the top of the page. The line under them says where Quick Save writes. The **File** menu has **Open a file**, **Save as** (only in a browser that can write files), **Save a copy**, **Undo**, **Restore from a backup**, the Google Drive items (only when the site is set up for Google Drive; see **Google Drive**), and the four items under **Leaving a register**, which include **Replace all data**.
 
 | Button | Means |
 |---|---|
@@ -20,7 +20,7 @@ The first screen offers two things:
 
 The button also turns yellow when the app finds that the file Quick Save writes does not hold what is on this device: it is empty, damaged, unreadable, a saved copy, another register, or has lost something it had (an older version was put back, or a deletion is gone). This applies when you Quick Save and when you open that file, even if you then press **Cancel**. It stays yellow until a save to it succeeds, or you open a good version of it.
 
-A red outline is added after 20 unsaved changes, or 15 minutes with anything unsaved.
+A red outline is added after 20 unsaved changes, or 15 minutes with anything unsaved. The yellow count, such as **3 unsaved changes**, opens the list described under **Unsaved changes and Undo**.
 
 ### With a browser that can write files (Chrome, Edge)
 - **File, Save as** makes a new file, which Quick Save uses from then on. It warns first: **choose a new name**. To use a file that already exists, use **Open a file** instead, because the browser empties a file you pick in Save as before the app can look at it. The old file is left as it is, and other devices go on using it until you open the new one there.
@@ -38,19 +38,20 @@ A red outline is added after 20 unsaved changes, or 15 minutes with anything uns
 - If both copies changed the same thing at the same moment, choose which to keep for each, press **Use these choices**, then **Open** or **Save**.
 - Opening your first file sets where Quick Save writes. Opening another one later asks whether Quick Save should use it instead.
 - If the file changes while the list is open, nothing is merged and you are shown the new list.
-- A file that has lost a deletion is told apart: what you deleted stays deleted, and saving deletes it in the file again.
+- A deletion the file has lost is listed under **Deletions the file has lost**. What you deleted stays deleted, and saving deletes it in the file again.
 - A file from a different register is refused, naming both, with **Open another register** offered.
 
 ### Save a copy
 **File, Save a copy** downloads a dated copy and changes nothing about saving. A copy can be opened like any file, but Quick Save never writes to it.
 
 ## Leaving a register
-The last three items of the **File** menu put this register aside. Opening a file normally **merges**; these do not.
+The last four items of the **File** menu put this register aside. Opening a file normally **merges**; these do not.
 
 | Item | Result |
 |---|---|
-| **Start a new register** | An empty register takes its place. Quick Save has no file until you use Save as. |
-| **Open another register** | A file takes its place, with nothing merged. Quick Save then writes to that file. |
+| **Start a new register** | An empty register takes its place. The register here is permanently removed; this cannot be undone. Quick Save has no file until you use Save as. |
+| **Open another register** | A file takes its place, with nothing merged. The register here is permanently removed; this cannot be undone. Quick Save then writes to that file. |
+| **Replace all data** | Data on this device is replaced with a file's contents. Undo can put it back; see **Restore and Replace all data**. |
 | **Remove data from this device** | Everything this app keeps in this browser is removed, and the first screen follows. |
 
 None of them touches a file. Each first says what would be lost: how many changes are unsaved, and whether a file holds the rest, as far as the app has seen. From there you can:
@@ -65,11 +66,45 @@ Half-typed entries and entries listed as not added are discarded, in every tab. 
 
 If **Open a file** refuses a file because it is another register, the message offers **Open another register** with that file.
 
-**Only Remove clears everything.** After Start new or Open another, the browser still holds the replaced register out of sight (a copy kept for undo, which the app cannot show yet). Use **Remove data from this device** to clear it, for instance on a shared computer. Remove cannot reach files you saved or downloaded.
+**Start a new register** and **Open another register** permanently remove the register that was here, and the browser no longer keeps it. Neither can be undone, so save first unless a file already holds everything. **Remove data from this device** clears what the app keeps in this browser, for instance on a shared computer. Remove cannot reach files you saved or downloaded.
 
-If the stored data cannot be read, the same three are on the screen that says so, and the copy is the stored text as it is.
+If the stored data cannot be read, the same choices are on the screen that says so, with **Replace all data** as well, and the copy is the stored text as it is.
 
-There is no undo or restore yet.
+Undo and Restore are described under **Unsaved changes and Undo** and **Restore and Replace all data**. Neither brings back a register removed by Start new or Open another.
+
+## Unsaved changes and Undo
+Press the yellow count on Quick Save to open **Unsaved changes**. It lists each change that is not yet in the saved file, as **Added**, **Changed**, **Deleted**, or **In the saved file** (a change that came from the file). Where a line can be undone, it has an **Undo** button. The app asks **Undo this change?** and shows what will change; **Keep it** leaves things as they are. **Done** closes the list.
+
+- An account or category that a live entry still uses is not removed by an Undo: the app refuses and says why.
+- If an account was closed since the last save, Undo of the entries and transfers touching it is refused. An account added and closed since the last save must be reopened first, as the message says.
+- After an addition is undone, the button stays yellow with **Nothing to list** until Quick Save writes the file.
+- A deleted line is named by its saved values. If it was edited before it was deleted, the question says that edit is not kept.
+- Undo is refused if the saved file's text or the target changed since the list was drawn. Open the list again.
+- If Quick Save has no saved file, the list says there is no Undo.
+
+The **Undo** item in the **File** menu reverses the last open or Quick Save merge, one step. Its label names what it undoes, such as **Undo opening** a file or **Undo the Quick Save merge**, and it asks first. After an Undo of an open, the file's text stays in this browser until you use Remove, Start new or Open another.
+
+## Restore and Replace all data
+**Restore from a backup** (File menu) puts records from a backup file on this device back as the backup has them. Choose the file, then **Review**, and tick what you want back; **Tick all** and **Untick all** help. Restore never removes anything. Records deleted in the backup are listed with no tick box, and records not in the backup are left alone (and counted). No file is changed. Restore picks files from this device only. Bank entries added again straight afterwards end the one-step Undo, and the question says so first.
+
+**Replace all data** (File menu, and on the screen for stored data that cannot be read) replaces everything on this device with what a file holds. Nothing is merged.
+
+- Press **Download the current data** first. It is a marked copy of what will be replaced; if the stored data cannot be read, it is the raw text. Then tick **I have the downloaded file** and press **Replace it all**.
+- Replacing with a file that holds the same data is refused, so nothing is lost for nothing.
+- Quick Save has no file afterwards: the next save is **Save as**, or open a file.
+- **Undo** in the File menu can put the data back, until it is changed again.
+- Other copies on other devices or in files still hold what is removed here, and can bring it back when they are merged.
+
+## Offline use and updates
+The app works offline after its first visit. When a new version of the app has been put on the server and loaded, **Update ready** appears above the screen. Nothing reloads by itself: press **Update ready** when you are ready, and the page reloads with your typed entry kept. The button refuses, and says why, while something is being opened or saved, a window is open, an edit has changes, or the browser cannot keep your typed entries. Another open tab shows **Reload** instead. A tab left open looks for a new version only when a page of the app is next loaded.
+
+## Google Drive
+Google Drive can hold the register in place of a file on this device. **It is untried with real Google.** It has only been run against a stand-in, so expect surprises at the first sign-in.
+
+- Under **Quick Save goes to** in the File menu, choose **Google Drive** or **This device**. The choice survives Start new, Open another and Replace all data.
+- **Open from Google Drive** (also on the first screen, for a second device), **Save as to Drive** (always a new file with a dated name) and **Save a copy to Drive** are in the File menu. If the site is not set up for Google Drive, these items are not shown.
+- Google does not document a condition that refuses an outdated write, so the app checks before and after each save. If it finds that another save was written over, that version is kept in Google's revision list and is offered to **Merge** before Quick Save writes again.
+- **Gap:** if Google ignores that check, a save made elsewhere at the same moment can be written over for a moment. The content is recovered only through the revision list. Save on one device at a time, and check the register after saving from two devices.
 
 ## Accounts
 - Types: checking, savings, credit card, cash and loan.
@@ -77,7 +112,7 @@ There is no undo or restore yet.
 - The other boxes (limit, interest rate, due day and so on) are optional.
 - **Edit account** changes any of these.
 - Two accounts cannot have the same name, closed ones included; capitals and spaces at either end do not count. The same holds for two categories inside the same parent. If two devices each added one, a warning lists the pair.
-- **Close account** hides an account and keeps its history. Tick **Show closed** to see closed accounts, and **Reopen** to use one again.
+- **Close account** hides an account and keeps its history. Tick **Show closed** to see closed accounts: they are listed below the open ones, under a line and a **Closed** heading, each tagged **Closed** with the date it was closed. The tag is also beside the name at the top of its register. Where a closed account appears among the account choices while you edit one of its entries, it reads **(closed)**. Use **Reopen** to use it again.
 - Go to the list or another account and back, and each account is scrolled where you left it, with the rows you had shown. Filters apply to every account and are kept over a reload; rows added with **Show more** are not.
 
 ### Closing an account with a balance

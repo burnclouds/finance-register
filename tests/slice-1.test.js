@@ -206,6 +206,9 @@ const everything = () => register({
   entries: [entry('e1'), transfer('x1', { chargeCents: 100, chargeCategoryId: 'c2' })],
   annualBudgets: [S.makeAnnualBudget({ year: 2026, categoryId: 'c1', annualCents: 120000 }, t(2))],
   budgetMonths: [S.makeBudgetMonth({ month: '2026-03', categoryId: 'c1', budgetedCents: 9000 }, t(2))],
+  budgetCovers: [S.makeBudgetCover(
+    { month: '2026-03', fromCategoryId: 'c2', toCategoryId: 'c1', amountCents: 500 }, t(2), 'v1',
+  )],
   statementCheckpoints: [S.makeCheckpoint(
     { accountId: 'a1', statementDate: '2026-01-31', endingBalanceCents: -100, reconciledAt: t(2) }, t(2), 'k1',
   )],
@@ -224,8 +227,8 @@ test('the schema has every collection, and a full register round trips', () => {
   assert.equal(S.SCHEMA_VERSION, 1);
   assert.equal(manifest.app, 'finance-register');
   assert.deepEqual(Object.keys(manifest.collections), [
-    'accounts', 'categories', 'annualBudgets', 'budgetMonths', 'entries', 'statementCheckpoints', 'recurringRules',
-    'importProfiles', 'aliases',
+    'accounts', 'categories', 'annualBudgets', 'budgetMonths', 'budgetCovers', 'entries', 'statementCheckpoints',
+    'recurringRules', 'importProfiles', 'aliases',
   ]);
   assert.deepEqual(Object.keys(manifest.singletons), ['settings']);
   const data = everything();
@@ -255,7 +258,7 @@ test('every cents field refuses anything but a safe integer', () => {
     ['accounts', 'a1', 'openingBalanceCents'], ['accounts', 'a1', 'creditLimitCents'], ['accounts', 'a1', 'targetCents'],
     ['entries', 'e1', 'amountCents'], ['entries', 'x1', 'amountCents'], ['entries', 'x1', 'chargeCents'],
     ['annualBudgets', 'ab:2026:c1', 'annualCents'], ['budgetMonths', 'bm:2026-03:c1', 'budgetedCents'],
-    ['statementCheckpoints', 'k1', 'endingBalanceCents'],
+    ['statementCheckpoints', 'k1', 'endingBalanceCents'], ['budgetCovers', 'v1', 'amountCents'],
   ];
   for (const [name, id, field] of fields) {
     for (const value of [1.5, 2 ** 53, '100', null]) {
@@ -1158,9 +1161,9 @@ test('no re-import where a live record already has that bank ID on that account'
   for (const over of [bank('fromFitid', 'F1', ...FROM), { fromAccountId: 'a2', toAccountId: 'a1', ...bank('toTxId', 'T1', 10000, 'a1') }]) {
     assert.deepEqual(S.reimports(add(merged, 'entries', transfer('x9', over))), []);
   }
-  // Another account, or the other kind of ID, is another transaction.
+  // Another account is another transaction; the other kind of ID is the same one.
   assert.equal(S.reimports(edit(merged, 'entries', 'e2', { accountId: 'a2', ...bank('fitid', 'F1', -2500, 'a2') }, t(30))).length, 1);
-  assert.equal(S.reimports(attach(merged, 'e2', { txId: 'F1' }, t(30))).length, 1);
+  assert.deepEqual(S.reimports(attach(merged, 'e2', { txId: 'F1' }, t(30))), []);
   // Two deleted records with one bank ID make one new entry.
   const both2 = both(remove(remove(base, 'entries', 'e1', t(10)), 'entries', 'e2', t(10)),
     edit(attach(base, 'e1', { fitid: 'F1' }, t(20)), 'entries', 'e2', bank('fitid', 'F1'), t(20))).result;
@@ -1313,10 +1316,10 @@ test('duplicateBankIds finds one bank transaction on two live records', () => {
   const data = register({ entries: [entry('e1', F), entry('e2', F), transfer('x1', bank('fromFitid', 'F1', ...FROM)),
     entry('other', bank('fitid', 'F1', -2500, 'a2')), entry('kind', bank('txId', 'F1')), entry('gone', F)] });
   const live = remove(data, 'entries', 'gone', t(10));
-  assert.deepEqual(S.duplicateBankIds(live), [{ accountId: 'a1', kind: 'fitid', bankId: 'F1', ids: ['e1', 'e2', 'x1'] }]);
-  assert.deepEqual(S.duplicateBankIds(remove(remove(live, 'entries', 'e2', t(11)), 'entries', 'x1', t(11))), []);
+  assert.deepEqual(S.duplicateBankIds(live), [{ accountId: 'a1', bankId: 'F1', ids: ['e1', 'e2', 'kind', 'x1'] }]);
+  assert.deepEqual(S.duplicateBankIds(['e2', 'x1', 'kind'].reduce((d, id) => remove(d, 'entries', id, t(11)), live)), []);
   // By the bank's account: moving one of them does not hide it.
-  assert.equal(S.duplicateBankIds(edit(live, 'entries', 'e2', { accountId: 'a3' }, t(12)))[0].ids.length, 3);
+  assert.equal(S.duplicateBankIds(edit(live, 'entries', 'e2', { accountId: 'a3' }, t(12)))[0].ids.length, 4);
   assert.deepEqual(S.duplicateBankIds({}), []);
 });
 

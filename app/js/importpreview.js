@@ -1,0 +1,127 @@
+// What the import screen works out from a file, its column choices and the plan of importing.js. Pure.
+
+import { detectDateFormat, suggestProfile } from './bankfile.js';
+import { findProfile } from './importing.js';
+import { money } from './wording.js';
+
+export const COLUMN_KEYS = ['dateCol', 'payeeCol', 'memoCol', 'amountCol', 'outflowCol', 'inflowCol', 'idCol', 'statusCol',
+  'categoryCol'];
+
+// What is kept of a file that was read: the bank's account number is cut to its last four digits.
+export function keptFile(name, read) {
+  if (read.format === 'ofx') {
+    return { name, format: 'ofx', statements: read.statements.map(s => ({ ...s, accountId: s.accountId.slice(-4) })) };
+  }
+  const { delimiter, header, headerLine, rows, held } = read;
+  return { name, format: 'csv', table: { delimiter, header, headerLine, rows, held } };
+}
+
+// Header names that can be chosen: not blank, and there once.
+export const usableColumns = header => header.filter(name => name && header.indexOf(name) === header.lastIndexOf(name));
+
+export function dateChoices(table, dateCol) {
+  const at = table.header.indexOf(dateCol);
+  return detectDateFormat(at < 0 ? [] : table.rows.map(row => row.cells[at] ?? ''));
+}
+
+// The columns to start from: those remembered for this institution and header, else the suggested ones. The date
+// format is null unless this file's dates allow exactly it.
+export function startingProfile(data, institution, table) {
+  const saved = findProfile(data, institution, table.header);
+  const from = saved ?? suggestProfile(table.header);
+  const usable = usableColumns(table.header);
+  const profile = { invertSign: Boolean(from.invertSign) };
+  for (const key of COLUMN_KEYS) if (usable.includes(from[key])) profile[key] = from[key];
+  // A layout remembered before the bank's category was kept has none, so it is suggested again. It is only a hint: "None"
+  // chosen for a file that has such a column holds for that import alone.
+  const category = saved && !saved.categoryCol && suggestProfile(table.header).categoryCol;
+  if (usable.includes(category)) profile.categoryCol = category;
+  const dates = dateChoices(table, profile.dateCol);
+  profile.dateFormat = dates.candidates.includes(saved?.dateFormat) ? saved.dateFormat : dates.format;
+  return { profile, remembered: Boolean(saved) };
+}
+
+// A column choice changed. One amount column and an out and in pair exclude each other.
+export function withColumn(table, profile, key, value) {
+  const next = { ...profile, [key]: value || undefined };
+  if (key === 'amountCol' && value) {
+    delete next.outflowCol;
+    delete next.inflowCol;
+  }
+  if ((key === 'outflowCol' || key === 'inflowCol') && value) {
+    delete next.amountCol;
+    next.invertSign = false;
+  }
+  if (key === 'dateCol') next.dateFormat = dateChoices(table, value).format;
+  return next;
+}
+
+// The first few rows, with a row of each direction where the file has one.
+export function sampleRows(rows, count = 3) {
+  const found = rows.slice(0, count);
+  for (const out of [true, false]) {
+    if (!found.some(row => (row.cents < 0) === out)) {
+      const other = rows.find(row => (row.cents < 0) === out);
+      if (other) found.push(other);
+    }
+  }
+  return found;
+}
+
+export const moneyWords = cents => (cents < 0 ? `Money out ${money(0 - cents)}` : `Money in ${money(cents)}`);
+
+// What of an item the user's choice rests on: if this differs, the choice no longer applies.
+export const itemMark = item => JSON.stringify([item.class, item.target?.id ?? null, item.target?.side ?? null,
+  Boolean(item.carry), Boolean(item.repeatedId), Boolean(item.deletedBefore), item.splits,
+  ...(item.class === 'repeating' ? [item.target.cents, item.target.status, item.choices] : [])]);
+
+export const CLASS_WORDS = {
+  imported: 'Already imported',
+  new: 'New',
+  possible: 'Possible duplicate',
+  maybe: 'May be this entry',
+  repeating: 'May be this repeating entry',
+  'changed-amount': 'Same bank ID, different amount',
+  moved: 'Already on an entry in another account',
+};
+
+export function itemFlags(item) {
+  return [
+    item.row.pending && 'Pending at the bank',
+    item.repeatedId && 'This row’s ID is used more than once',
+    item.deletedBefore && 'An entry like this was deleted before; it is not brought back',
+    item.class === 'repeating' && item.target.cents !== item.row.cents && `The amounts differ: the bank has ${
+      moneyWords(item.row.cents)}, the entry ${moneyWords(item.target.cents)}`,
+    item.keeps === 'reconciled' && 'The entry is reconciled, so its amount cannot be changed',
+    item.keeps === 'split' && 'The entry has several splits, so its amount is not changed here; edit it in the register',
+    item.dateDiffers && 'The date is more than 3 days from the entry’s',
+    item.nearTaken && 'A similar entry was taken by another row',
+    item.beforeOpening && 'Dated before the account’s opening date',
+    item.carry && 'The row’s ID will be added to the entry that replaced the imported one',
+  ].filter(Boolean);
+}
+
+// The action a row has now, or null while it is undecided. A choice the item no longer offers counts for nothing.
+export const actionOf = (item, choice) => (item.choices.includes(choice?.action) ? choice.action : item.default);
+
+export function tally(items, choices) {
+  const found = { add: 0, match: 0, skip: 0, undecided: 0, badCategory: 0, classes: new Map() };
+  for (const item of items) {
+    const action = actionOf(item, choices[item.index]);
+    if (action === null) found.undecided += 1;
+    else found[action === 'match-bank' ? 'match' : action] += 1;
+    if (action === 'add' && choices[item.index]?.categoryText !== undefined) found.badCategory += 1;
+    found.classes.set(item.class, (found.classes.get(item.class) ?? 0) + 1);
+  }
+  return found;
+}
+
+// The choices as applyImport takes them.
+export function chosen(items, choices) {
+  return Object.fromEntries(items.filter(item => choices[item.index]).map(item => {
+    const { action, categoryId } = choices[item.index];
+    return [item.index, {
+      ...(item.choices.includes(action) && { action }), ...(categoryId !== undefined && { categoryId }),
+    }];
+  }));
+}

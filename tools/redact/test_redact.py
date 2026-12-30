@@ -390,6 +390,16 @@ class Ofx(unittest.TestCase):
         import xml.etree.ElementTree as ET
         ET.fromstring(out[out.index('<OFX>'):])
 
+    def test_qbo_is_read_as_ofx_and_keeps_its_extension(self):
+        for name, source, encoding in (('a.qbo', OFX_SGML, 'cp1252'), ('A.QBO', OFX_XML, 'utf-8')):
+            with self.subTest(name=name):
+                data = source.encode(encoding)
+                code, results, report = run({name: data})
+                self.assertEqual(code, 0, report)
+                self.assertEqual(list(results), ['sample-01.qbo'])
+                self.assertEqual(results['sample-01.qbo'], one('a.ofx', data))
+                self.assertNotEqual(results['sample-01.qbo'], data)
+
 
 def body_rows(text):
     return rows_of(text)[1:]

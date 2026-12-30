@@ -7,7 +7,11 @@ import { canonical, fingerprint } from '../kit/records.js';
 import {
   ACCOUNT_TYPES, canCloseAccount, closeAccount as closed, convertToEntry, convertToTransfer, makeAccount, makeCategory,
   makeEntry, makeTransfer, manifest, openingFromOwed, reopenAccount as reopened, accountBalanceCents,
+  annualBudgetId, budgetMonthId, isDate, makeAnnualBudget, makeBudgetCover, makeBudgetMonth, makeCheckpoint,
 } from './schema.js';
+import { formatCents } from './money.js';
+import { reconcileView, tickedShown } from './reconcile.js';
+import { budgetOverrides, budgetView, coverSources, isMonth } from './budget.js';
 import { isReservedCategoryName, nameKey } from './view.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
@@ -231,6 +235,173 @@ export function addCategory(data, input, now) {
   return takenName(data, 'categories', fields) ?? made(data, 'categories', () => makeCategory(fields, now));
 }
 
+// Only what differs is changed. A name is checked only where it changes, so that one a file or a merge left can
+// still be archived.
+export function editCategory(data, input, now) {
+  const old = liveRecord(data, 'categories', input.id);
+  if (!old) return refused('not-found', 'That category is not there.');
+  const fields = pick(input, ['name', 'rollover', 'archived']);
+  if (typeof fields.name === 'string') fields.name = fields.name.trim();
+  const changes = Object.fromEntries(Object.entries(fields)
+    .filter(([key, value]) => (key === 'name' ? value !== old.name : value !== (old[key] ?? false))));
+  if (changes.name !== undefined && nameKey(changes.name) !== nameKey(old.name)) {
+    if (isReservedCategoryName(changes.name)) {
+      return refused('reserved-name', '“Transfer” is kept for money moved between your accounts, so no category can '
+        + 'have that name.');
+    }
+    const taken = takenName(data, 'categories', { name: changes.name, parentId: old.parentId, id: old.id });
+    if (taken) return taken;
+  }
+  return edited(data, 'categories', old, changes, now);
+}
+
+// ---------------------------------------------------------------- budgets
+
+const BAD_AMOUNT = 'A budget amount is whole cents, zero or more.';
+const amount = cents => cents === null || (Number.isSafeInteger(cents) && cents >= 0);
+
+// Writes one budget record under its fixed ID: a new one, or the one there, deleted or not.
+function upsert(data, collection, id, fields, factory, now) {
+  const old = data[collection].find(r => r.id === id);
+  if (!old) return made(data, collection, factory);
+  const record = putRecord(old, fields, spec(collection), now);
+  return invalid(collection, record) ?? done(replaced(data, collection, record), id);
+}
+
+// The record marked deleted, if it is there and live.
+function removed(data, collection, id, now) {
+  const old = data[collection].find(r => r.id === id);
+  if (!old || !liveIds(data, manifest).get(collection).has(id)) return done(data, id);
+  return done(replaced(data, collection, deleteRecord(old, spec(collection), now)), id);
+}
+
+// Checked before anything else: writing a budget for a deleted category would bring it back.
+const noCategory = (data, id) => (liveRecord(data, 'categories', id) ? null
+  : refused('missing-category', 'That category is not there.', { targetId: id }));
+
+// `cents` null takes the month amount away, so that the yearly share, if there is one, applies again.
+export function setMonthBudget(data, { month, categoryId, cents }, now) {
+  if (!isMonth(month)) return refused('invalid', 'That is not a month.');
+  if (!amount(cents)) return refused('invalid', BAD_AMOUNT);
+  const gone = noCategory(data, categoryId);
+  if (gone) return gone;
+  const id = budgetMonthId(month, categoryId);
+  if (cents === null) return removed(data, 'budgetMonths', id, now);
+  // A deleted record that comes back by hand is no part of the covers that once changed it.
+  const revived = data.budgetMonths.some(r => r.id === id) && !liveRecord(data, 'budgetMonths', id);
+  // Typed after a cover: copying this month later cannot tell what it was before, and asks.
+  const live = liveIds(data, manifest).get('budgetCovers');
+  const covered = (data.budgetCovers ?? []).some(c => live.has(c.id) && c.month === month
+    && (c.fromCategoryId === categoryId || c.toCategoryId === categoryId));
+  return upsert(data, 'budgetMonths', id, {
+    budgetedCents: cents, ...(revived && { covers: undefined }),
+    ...(covered && { typedAt: new Date(now).toISOString() }),
+  }, () => makeBudgetMonth({ month, categoryId, budgetedCents: cents }, now), now);
+}
+
+// The yearly amount, or `cents` null to take it away. Where the year has month amounts, `clear` says whether they are
+// cleared; with true, `overrides` are those the user was shown.
+export function setYearBudget(data, input, now) {
+  const { year, categoryId, cents, clear, overrides } = input;
+  if (!Number.isInteger(year) || year < 1900 || year > 9999) return refused('invalid', 'That is not a year.');
+  if (!amount(cents)) return refused('invalid', BAD_AMOUNT);
+  const gone = noCategory(data, categoryId);
+  if (gone) return gone;
+  const held = budgetOverrides(data, categoryId, year);
+  if (held.length && typeof clear !== 'boolean') {
+    return refused('has-overrides', 'Some months of this year have amounts of their own. Say whether to keep them.',
+      { overrides: held });
+  }
+  if (clear && canonical(held) !== canonical(overrides ?? [])) {
+    return refused('changed-elsewhere', 'The month amounts changed while you were choosing. Look at them again.',
+      { overrides: held });
+  }
+  const id = annualBudgetId(year, categoryId);
+  const old = liveRecord(data, 'annualBudgets', id);
+  const remainderMonth = input.remainderMonth ?? old?.remainderMonth ?? 1;
+  let result;
+  if (cents === null) result = removed(data, 'annualBudgets', id, now);
+  else if (old && old.annualCents === cents && (old.remainderMonth ?? 1) === remainderMonth) result = done(data, id);
+  else {
+    result = upsert(data, 'annualBudgets', id, { annualCents: cents, remainderMonth },
+      () => makeAnnualBudget({ year, categoryId, annualCents: cents, remainderMonth }, now), now);
+  }
+  if (!result.ok || !clear) return result;
+  return held.reduce((so, one) => done(removed(so.data, 'budgetMonths', one.id, now).data, id), result);
+}
+
+// Moves this month's budget from one category to an overspent one, as two month amounts in one change. Both carry the
+// same new mark in `covers`, so that an Undo takes them together. `shortfallCents` is what the user was shown.
+export function coverOverspend(data, { month, targetId, sourceId, cents, shortfallCents }, now) {
+  if (!isMonth(month)) return refused('invalid', 'That is not a month.');
+  if (!Number.isSafeInteger(cents) || cents <= 0) return refused('invalid', 'Enter an amount above zero.');
+  const gone = noCategory(data, targetId) ?? noCategory(data, sourceId);
+  if (gone) return gone;
+  const view = budgetView(data, month, { showArchived: true });
+  const lineOf = id => view.expense.rows.find(r => r.id === id)?.line;
+  const target = lineOf(targetId);
+  if (!target || target.remainingCents === null || 0 - target.remainingCents !== shortfallCents || shortfallCents <= 0) {
+    return refused('changed-elsewhere', 'The shortfall changed while you were choosing. Close this and look again.');
+  }
+  const source = coverSources(view, targetId).find(one => one.id === sourceId);
+  if (!source) return refused('invalid', 'Cover takes from another expense category.');
+  if (source.why) return refused('unavailable', `${source.name}: ${source.why}.`);
+  if (cents > source.maxCents) {
+    return refused('too-much', `${source.name} can give ${formatCents(source.maxCents)} at most.`);
+  }
+  const raised = (target.budgetedCents ?? 0) + cents;
+  if (target.budgetedCents === undefined || !Number.isSafeInteger(raised)) {
+    return refused('invalid', 'That amount is too large.');
+  }
+  const cover = crypto.randomUUID();
+  const write = (so, categoryId, budgetedCents) => {
+    if (!so.ok) return so;
+    const id = budgetMonthId(month, categoryId);
+    const old = liveRecord(so.data, 'budgetMonths', id);
+    // A deleted record that comes back starts with this mark alone.
+    const covers = [...old?.covers ?? [], cover];
+    return upsert(so.data, 'budgetMonths', id, { budgetedCents, covers },
+      () => makeBudgetMonth({ month, categoryId, budgetedCents, covers }, now), now);
+  };
+  const moved = write(write(done(data), sourceId, lineOf(sourceId).budgetedCents - cents), targetId, raised);
+  if (!moved.ok) return moved;
+  return made(moved.data, 'budgetCovers', () => makeBudgetCover(
+    {
+      month, fromCategoryId: sourceId, toCategoryId: targetId, amountCents: cents,
+      ...(target.budgetedCents === null && { toUnset: true }),
+    }, now, cover,
+  ));
+}
+
+// A year's amounts for several categories in one change: all, or none. Each item is {categoryId, cents,
+// remainderMonth, months: [{mm, cents}], clear, annualCents, overrides}; the last two are what the user was shown there.
+// `cents` is the yearly amount, or null for a line set up month by month. Without `clear`, nothing already there is
+// written over but the yearly amount; with it, the year is left holding only what the item gives.
+export function setYearBudgets(data, { year, items }, now) {
+  let so = done(data);
+  for (const item of items) {
+    const { categoryId, cents, remainderMonth, months = [], clear, annualCents, overrides } = item;
+    const held = liveRecord(so.data, 'annualBudgets', annualBudgetId(year, categoryId))?.annualCents ?? null;
+    if (held !== annualCents || canonical(budgetOverrides(so.data, categoryId, year)) !== canonical(overrides)) {
+      return refused('changed-elsewhere', 'These amounts changed while you were choosing. Look at them again.');
+    }
+    if (cents === null && !months.length) return refused('invalid', BAD_AMOUNT);
+    if (cents !== null || clear) {
+      so = setYearBudget(so.data, { year, categoryId, cents, remainderMonth, clear: false }, now);
+      if (!so.ok) return so;
+    }
+    const writes = new Map(months.map(one => [`${year}-${one.mm}`, one.cents]));
+    const there = new Set(overrides.map(one => one.month));
+    if (clear) for (const month of there) if (!writes.has(month)) writes.set(month, null);
+    for (const [month, budgeted] of writes) {
+      if (!clear && there.has(month)) continue;
+      so = setMonthBudget(so.data, { month, categoryId, cents: budgeted }, now);
+      if (!so.ok) return so;
+    }
+  }
+  return so;
+}
+
 // ---------------------------------------------------------------- entries and transfers
 
 // Split lists alike but for an empty memo, which is the same as none.
@@ -405,4 +576,79 @@ export function toEntry(data, input, now) {
   return converted(data, 'toEntry', input, convertToEntry(data, input.id, {
     accountId: input.accountId, payee: input.payee ?? '', splits: splits ?? [],
   }, now));
+}
+
+// ---------------------------------------------------------------- reconciliation
+
+export const ADJUSTMENT_PAYEE = 'Reconciliation adjustment';
+
+// The view Done or an adjustment acts on, or the refusal.
+function statement(data, { accountId, statementDate, endingBalanceCents }) {
+  if (!isDate(statementDate)) return { problem: refused('invalid', 'Give the statement date.') };
+  if (!Number.isSafeInteger(endingBalanceCents)) return { problem: refused('invalid', 'Give the bank’s balance.') };
+  const view = reconcileView(data, accountId, endingBalanceCents);
+  if (!view) return { problem: refused('not-found', 'That account is not there.') };
+  if (view.differenceCents === null) {
+    return { problem: refused('balance-out-of-range', 'The balance cannot be worked out exactly.') };
+  }
+  return { view };
+}
+
+const MOVED = 'The ticked entries changed while you were looking. Check the difference again.';
+const groupOf = row => row.side || 'status';
+
+// Marks the ticked entries reconciled, on this account's side only, and records the statement line, in one change.
+// `ticked` is `tickedShown` of what the user saw.
+export function finishReconcile(data, input, now) {
+  const { view, problem } = statement(data, input);
+  if (problem) return problem;
+  if (canonical(tickedShown(view)) !== canonical(input.ticked ?? null)) return refused('changed-elsewhere', MOVED);
+  if (view.differenceCents !== 0) return refused('difference', 'The difference is not zero, so it is not done.');
+  const marking = new Map(view.ticked.map(row => [row.id, groupOf(row)]));
+  const next = {
+    ...data,
+    entries: data.entries.map(r => (marking.has(r.id)
+      ? setMark(r, spec('entries'), marking.get(r.id), 'reconciled', now) : r)),
+  };
+  return made(next, 'statementCheckpoints', () => makeCheckpoint({
+    accountId: input.accountId,
+    statementDate: input.statementDate,
+    endingBalanceCents: input.endingBalanceCents,
+    reconciledAt: new Date(now).toISOString(),
+    entryIds: [...marking.keys()].sort(),
+  }, now));
+}
+
+const NO_LINE = 'That statement line is not there.';
+
+export function setStatementDate(data, { id, statementDate }, now) {
+  const old = liveRecord(data, 'statementCheckpoints', id);
+  if (!old) return refused('not-found', NO_LINE);
+  if (!isDate(statementDate)) return refused('invalid', 'Give the statement date.');
+  return edited(data, 'statementCheckpoints', old, old.statementDate === statementDate ? {} : { statementDate }, now);
+}
+
+// The line only: what it reconciled stays reconciled.
+export function deleteStatement(data, { id }, now) {
+  if (!liveRecord(data, 'statementCheckpoints', id)) return refused('not-found', NO_LINE);
+  return removed(data, 'statementCheckpoints', id, now);
+}
+
+// An entry for the difference, dated the statement date and already ticked, with the reason as its memo. It finishes
+// nothing. `differenceCents` is what the user was shown.
+export function addAdjustment(data, input, now) {
+  const { view, problem } = statement(data, input);
+  if (problem) return problem;
+  if (view.account.status === 'closed') return refused('closed', 'This account is closed. Reopen it first.');
+  if (view.differenceCents !== input.differenceCents || view.differenceCents === 0) {
+    return refused('changed-elsewhere', MOVED);
+  }
+  const reason = String(input.reason ?? '').trim();
+  if (!reason) return refused('invalid', 'Say why the adjustment is needed.');
+  const added = addEntry(data, {
+    accountId: input.accountId, date: input.statementDate, payee: ADJUSTMENT_PAYEE, memo: reason,
+    amountCents: view.differenceCents,
+  }, now);
+  if (!added.ok) return added;
+  return setStatus(added.data, { id: added.id, accountId: input.accountId, value: 'cleared' }, now);
 }

@@ -9,12 +9,15 @@ import {
   accountSuggestions, autofill, isPastPayee, payeeSuggestions, transferSuggestions, transferText,
 } from '../suggest.js';
 import { TRANSFER_CATEGORY, accountList, categoryLabels } from '../view.js';
+import { beforeOpening } from '../schema.js';
 import { money } from '../wording.js';
 import { categoryBox } from './category.js';
 import { combo } from './combo.js';
 import { amountInput, button, el, field, input, select } from './dom.js';
 
 let count = 0;
+
+const choiceName = a => (a.status === 'closed' ? `${a.name} (closed)` : a.name);
 
 const transferCategory = () => el('div', { class: 'field transfer-category' },
   el('span', {}, 'Category'), el('p', { class: 'chip-line' }, TRANSFER_CATEGORY));
@@ -43,6 +46,17 @@ export function entryForm(app, {
   let waiting = 0;
   let edits = 0;
   node.append(parts, problem);
+  // A warning only: the entry can still be added, and counts in the balance.
+  const openingNote = el('p', { class: 'note opening-note', role: 'status' });
+  function showOpening() {
+    const record = form.otherAccountId
+      ? { type: 'transfer', fromAccountId: form.accountId, toAccountId: form.otherAccountId, date: form.date }
+      : { type: 'entry', accountId: form.accountId, date: form.date };
+    openingNote.textContent = (form.date ? beforeOpening(app.data(), record) : []).map(one => {
+      const name = app.data().accounts.find(a => a.id === one.accountId).name;
+      return `This date is before ${name} was opened (${one.openingDate}). It still counts in the balance.`;
+    }).join(' ');
+  }
 
   const changed = () => {
     edits += 1;
@@ -50,6 +64,7 @@ export function entryForm(app, {
     accountProblem.textContent = '';
     payeeNote.textContent = '';
     for (const marked of node.querySelectorAll('[aria-invalid]')) marked.removeAttribute('aria-invalid');
+    showOpening();
     keep();
   };
   const keep = () => onInput?.(structuredClone({ ...form, chosen: touched }));
@@ -157,7 +172,7 @@ export function entryForm(app, {
     if (transferRow) {
       const accounts = accountList(data, { showClosed: true })
         .filter(a => a.id !== form.accountId && (a.status !== 'closed' || a.id === form.otherAccountId));
-      const control = select('otherAccountId', accounts.map(a => [a.id, a.name]), form.otherAccountId);
+      const control = select('otherAccountId', accounts.map(a => [a.id, choiceName(a)]), form.otherAccountId);
       control.addEventListener('change', () => {
         form.otherAccountId = control.value;
         changed();
@@ -384,6 +399,7 @@ export function entryForm(app, {
     drawCategory();
     drawCharge();
     drawPill();
+    showOpening();
   }
 
   // ---- account and actions
@@ -391,7 +407,7 @@ export function entryForm(app, {
   const accountChoices = () => {
     const open = accountList(app.data(), { showClosed: true })
       .filter(a => a.status !== 'closed' || (editing && a.id === form.accountId))
-      .map(a => [a.id, a.name]);
+      .map(a => [a.id, choiceName(a)]);
     return editing ? open : [['', 'Choose…'], ...open];
   };
   const accountControl = select('accountId', accountChoices(), form.accountId);
@@ -465,7 +481,7 @@ export function entryForm(app, {
     }),
     editing && button('Delete', () => onDelete(), { class: 'button danger' }));
 
-  parts.append(...[accountField, dateField, payeeSlot, categorySlot, field('Memo', memo, 'memo'),
+  parts.append(...[accountField, dateField, openingNote, payeeSlot, categorySlot, field('Memo', memo, 'memo'),
     field('Outflow', outflow, 'amount'), field('Inflow', inflow, 'amount'), pill, splitsBox, chargeSlot, actions].filter(Boolean));
   drawAll();
 

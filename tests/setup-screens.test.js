@@ -1,0 +1,314 @@
+// The guided budget setup screens, with the small DOM stub. Invented data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { memoryBackend, openStore } from '../app/kit/store.js';
+import * as S from '../app/js/schema.js';
+import * as R from '../app/js/register.js';
+import { dominantMonth, lineAmount, offered } from '../app/js/setupguide.js';
+import { startApp } from '../app/js/ui/start.js';
+import { buttonNamed, click, document, install, settle, type } from './dom-stub.js';
+
+let clock = Date.UTC(2026, 0, 1);
+const now = () => new Date(clock += 1000);
+
+const storage = memory => ({
+  getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, String(v)), removeItem: k => memory.delete(k),
+  key: i => [...memory.keys()][i] ?? null, get length() { return memory.size; },
+});
+
+function fakeFile(name) {
+  const disk = { name, text: '' };
+  disk.handle = {
+    name,
+    requestPermission: async () => 'granted',
+    isSameEntry: async other => other === disk.handle,
+    getFile: async () => { const held = disk.text; return { text: async () => held }; },
+    async createWritable() {
+      let buffer = '';
+      return { write: async part => { buffer += part; }, close: async () => { disk.text = buffer; }, abort: async () => {} };
+    },
+  };
+  return disk;
+}
+
+async function page({ kept = new Map(), backend = memoryBackend(), seed = 'year', hash = '#setup', prepare } = {}) {
+  const store = openStore({ manifest: S.manifest, backend, now });
+  const ok = async (command, input) => {
+    const result = await R.run(store, command, input, now());
+    assert.ok(result.ok, `${command.name}: ${result.code} ${result.message}`);
+    return result;
+  };
+  const ids = {};
+  if (seed) {
+    assert.ok((await store.create(S.createRegister({ fileId: 'file-1' }))).ok);
+    for (const [key, name, type] of [['checking', 'Example Checking', 'checking'], ['savings', 'Example Savings', 'savings']]) {
+      ids[key] = (await ok(R.addAccount, { name, type, openingBalanceCents: 1000000, openingDate: '2025-01-01' })).id;
+    }
+  }
+  if (seed === 'year') {
+    ids.food = (await ok(R.addCategory, { name: 'Groceries', kind: 'expense' })).id;
+    const add = (date, amountCents, payee, more = {}) => ok(R.addEntry,
+      { accountId: ids.checking, date, amountCents, payee, ...more });
+    for (let m = 1; m <= 10; m += 1) {
+      const mm = String(m).padStart(2, '0');
+      await add(`2026-${mm}-03`, -1599, 'Invented Stream');
+      await add(`2026-${mm}-10`, -4000, 'Invented Grocer', { splits: [{ categoryId: ids.food, amountCents: -4000 }] });
+    }
+    await add('2026-02-15', -50000, 'Transfer out');
+    await ok(R.addEntry, { accountId: ids.savings, date: '2026-02-16', amountCents: 50000, payee: 'Transfer in' });
+  }
+  await prepare?.({ ok, ids });
+  install();
+  globalThis.location = { hash, pathname: '/t/', search: '' };
+  globalThis.localStorage = storage(new Map());
+  globalThis.sessionStorage = storage(kept);
+  const root = document.createElement('div');
+  document.body.append(root);
+  const env = { location: globalThis.location, history: { replaceState() {} }, scrollTo() {} };
+  const disk = fakeFile('invented.json');
+  env.showOpenFilePicker = async () => [disk.handle];
+  env.showSaveFilePicker = async () => disk.handle;
+  const app = startApp({ root, store, env, folder: '/t/', save: () => {} });
+  await app.started;
+  await settle();
+  const data = async () => (await store.load()).data;
+  const go = async next => {
+    env.location.hash = next;
+    env.onhashchange();
+    await settle();
+  };
+  return { root, store, data, env, go, ids, kept, ok, backend, disk, app };
+}
+
+const named = name => document.querySelector(`[name=${name}]`);
+const press = async node => {
+  click(node);
+  await settle(() => !document.querySelector('.busy'));
+  await settle();
+};
+const action = (s, name) => s.root.querySelector(`[data-action=${name}]`);
+const step = (s, key) => press(named(`step-${key}`));
+const tick = async (box, on) => {
+  box.checked = on;
+  box.fire('change');
+  await settle();
+};
+const answer = async label => press(buttonNamed(document.querySelector('dialog[open]'), label));
+const confirm = async () => {
+  const box = document.querySelector('dialog[open]');
+  box.querySelector('form').fire('submit');
+  await settle(() => !document.querySelector('dialog[open]') && !document.querySelector('.busy'));
+  await settle();
+};
+const text = s => s.root.querySelector('.setup').textContent;
+const cardFor = (s, words) => s.root.querySelector('.setup-body').querySelectorAll('.budget-row')
+  .find(li => li.textContent.includes(words));
+const live = (data, name) => (data[name] ?? []).filter(r => !r.deletedAt);
+
+test('the year with data is offered, and each account says what it covers', async () => {
+  const s = await page();
+  assert.equal(named('sourceYear').value, '2026');
+  assert.match(text(s), /builds the 2027 budget from 2026/);
+  assert.match(text(s), /21 entries in 2026, 2026-01-03 to 2026-10-10/);
+});
+
+test('entry points: the budget screen with and without a budget, and an empty register', async () => {
+  const s = await page({ hash: '#budget' });
+  const lead = s.root.querySelector('.setup-lead');
+  assert.equal(lead.hidden, false);
+  await press(lead.querySelector('button'));
+  assert.equal(s.env.location.hash, '#setup');
+  await s.go('#budget');
+  assert.ok(buttonNamed(lead, 'Continue budget setup'));
+  const empty = await page({ seed: 'accounts', hash: '' });
+  const button = empty.root.querySelector('.setup-empty');
+  assert.equal(button.hidden, false);
+  await press(button);
+  assert.match(text(empty), /no entries yet/);
+  assert.equal(cardFor(empty, 'Example Savings').textContent, 'Example SavingsSavingsImport a file');
+  assert.equal(named('step-budget').disabled, true);
+});
+
+test('the import is linked, the way back is offered, and the step survives a reload', async () => {
+  const s = await page();
+  await press(s.root.querySelectorAll('button').find(b => b.getAttribute('aria-label') === 'Import a file into Example Savings'));
+  assert.equal(s.env.location.hash, '#import');
+  assert.equal(named('accountId').value, s.ids.savings);
+  const bar = s.root.querySelector('.setup-bar');
+  assert.equal(bar.hidden, false);
+  await s.go('#setup');
+  assert.equal(bar.hidden, true);
+  await step(s, 'repeating');
+  const again = await page({ kept: s.kept, backend: s.backend, seed: false });
+  assert.match(text(again), /4\. Repeating payments/);
+  await again.go('#a/' + s.ids.checking);
+  await press(buttonNamed(again.root.querySelector('.setup-bar'), 'Close the guide'));
+  assert.equal(again.root.querySelector('.setup-bar').hidden, true);
+});
+
+test('pairs are made only when pressed, after saying what is left behind', async () => {
+  const s = await page();
+  await step(s, 'transfers');
+  assert.equal(named('pair-0').checked, true);
+  assert.match(text(s), /There will be no Undo/);
+  await press(action(s, 'pair'));
+  assert.match(document.querySelector('dialog[open]').textContent, /Payee "Transfer in"/);
+  await confirm();
+  assert.match(text(s), /1 transfer made/);
+  assert.equal(live(await s.data(), 'entries').filter(r => r.type === 'transfer').length, 1);
+});
+
+test('with a Quick Save file, Undo is said to be there', async () => {
+  const s = await page();
+  await s.app.saving.saveAs();
+  await step(s, 'transfers');
+  assert.match(text(s), /To take it back, open Unsaved changes/);
+});
+
+test('categories are staged over hundreds of payees and written once', async () => {
+  const s = await page({
+    prepare: async ({ ok, ids }) => {
+      for (let i = 0; i < 320; i += 1) {
+        const name = `Invented Shop ${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}qx`;
+        await ok(R.addEntry, { accountId: ids.checking, date: '2026-03-01', amountCents: -100 - i, payee: name });
+      }
+    },
+  });
+  await step(s, 'payees');
+  assert.match(text(s), /payee groups? without a category/);
+  const shown = () => s.root.querySelector('.setup-body').querySelectorAll('.budget-row').length;
+  assert.equal(shown(), 30);
+  await press(named('more-payees'));
+  assert.equal(shown(), 60);
+  type(named('search'), 'stream');
+  await settle();
+  assert.equal(shown(), 1);
+  await press(named('category-0'));
+  const box = named('category-0');
+  type(box, 'Groceries');
+  await settle();
+  const before = live(await s.data(), 'entries').filter(r => r.splits?.length).length;
+  assert.equal(before, 10);
+  // Kept over a reload, unwritten.
+  const again = await page({ kept: s.kept, backend: s.backend, seed: false });
+  assert.match(text(again), /Categorise 10 entries \(1 payee\)/);
+  await press(action(again, 'categorise'));
+  assert.match(text(again), /10 entries categorised/);
+  assert.equal(live(await again.data(), 'entries').filter(r => r.splits?.length).length, 20);
+});
+
+test('starter categories are offered to a register with none', async () => {
+  const s = await page({
+    seed: 'accounts',
+    prepare: ({ ok, ids }) => ok(R.addEntry,
+      { accountId: ids.checking, date: '2026-01-02', amountCents: -100, payee: 'Invented Shop' }),
+  });
+  await step(s, 'payees');
+  await tick(named('starter-0'), false);
+  await press(buttonNamed(s.root, 'Add these categories'));
+  const names = live(await s.data(), 'categories').map(c => c.name);
+  assert.ok(names.includes('Fuel') && !names.includes('Groceries'));
+});
+
+test('repeating payments are chosen, with their amounts, and set up', async () => {
+  const s = await page();
+  await step(s, 'repeating');
+  const li = cardFor(s, 'Invented Stream');
+  assert.match(li.textContent, /Monthly\. \$15\.99 each time\. \$191\.88 a year/);
+  const box = li.querySelector('input[type=checkbox]');
+  assert.equal(box.checked, true);
+  await tick(cardFor(s, 'Invented Grocer').querySelector('input[type=checkbox]'), false);
+  type(li.querySelector('input[type=text]'), '17.00');
+  assert.match(text(s), /Chosen: 1 item\. A year: \$204\.00 out/);
+  await press(action(s, 'rules'));
+  const rules = live(await s.data(), 'recurringRules');
+  assert.equal(rules.length, 1);
+  assert.equal(rules[0].template.amountCents, -1700);
+  assert.match(text(s), /1 repeating item set up/);
+});
+
+test('proposals: coverage said, scaled or as is, typed amounts, leave out, and existing kept unless replaced', async () => {
+  const s = await page({
+    prepare: ({ ok, ids }) => ok(R.setYearBudget, { categoryId: ids.food, year: 2027, cents: 999900 }),
+  });
+  await step(s, 'budget');
+  assert.match(text(s), /10 months of 2026/);
+  assert.match(text(s), /2027 already has \$9,999\.00 a year/);
+  assert.equal(named('line-0').value, '40.00');
+  const write = () => press(action(s, 'write'));
+  await write();
+  assert.equal(document.querySelector('dialog[open]'), null);
+  assert.match(text(s), /nothing to write/);
+  await tick(named('replace-0'), true);
+  type(named('line-0'), '');
+  await write();
+  assert.match(text(s), /Groceries: Enter an amount/);
+  type(named('line-0'), '45.50');
+  await write();
+  assert.match(document.querySelector('dialog[open]').textContent, /Replaced:/);
+  await confirm();
+  assert.equal(live(await s.data(), 'annualBudgets')[0].annualCents, 54600);
+  assert.match(text(s), /The 2027 budget is written/);
+  assert.match(text(s), /Groceries: \$45\.50 a month \(\$546\.00 a year\)/);
+  assert.match(text(s), /cannot be undone from the list/);
+  await press(buttonNamed(s.root, 'See the 2027 budget'));
+  assert.match(s.root.querySelector('.month-nav').textContent, /January 2027/);
+});
+
+test('a monthly amount that was rounded says from what', async () => {
+  const s = await page({
+    prepare: ({ ok, ids }) => ok(R.addEntry, {
+      accountId: ids.checking, date: '2026-01-20', amountCents: -1, payee: 'Invented Penny',
+      splits: [{ categoryId: ids.food, amountCents: -1 }],
+    }),
+  });
+  await step(s, 'budget');
+  await tick(named('mode') && s.root.querySelector('input[value=asis]'), true);
+  assert.match(text(s), /a month is \$[\d,.]+ a year\. Rounded to the cent from \$400\.01 a year/);
+});
+
+test('a category added from a payee’s box is staged for that payee', async () => {
+  const s = await page();
+  await step(s, 'payees');
+  const li = () => cardFor(s, 'Invented Stream');
+  await press(li().querySelector('.category-open'));
+  // The stub does not open the list on a click; typing does.
+  type(li().querySelector('input[role=combobox]'), '');
+  await settle();
+  click(li().querySelectorAll('li').find(one => one.textContent === 'New…'));
+  await settle(() => document.querySelector('dialog[open]'));
+  document.querySelector('dialog[open]').querySelector('[name=name]').value = 'Invented Fun';
+  await confirm();
+  assert.match(li().textContent, /Category: Invented Fun|Clear/);
+  assert.match(text(s), /Categorise 10 entries \(1 payee\)/);
+  await press(action(s, 'categorise'));
+  const made = live(await s.data(), 'categories').find(c => c.name === 'Invented Fun');
+  assert.equal(live(await s.data(), 'entries').filter(r => r.splits?.[0]?.categoryId === made.id).length, 10);
+});
+
+test('leaving the register clears the guide', async () => {
+  const s = await page();
+  await step(s, 'repeating');
+  const setupKeys = () => [...s.kept.keys()].filter(k => k.endsWith(':setup'));
+  assert.equal(setupKeys().length, 1);
+  const plan = await s.app.saving.leaving();
+  const result = await plan.remove();
+  assert.ok(result.ok, result.message);
+  assert.equal(setupKeys().length, 0);
+});
+
+test('amounts: monthly scaled, yearly as it was, and switching does not round twice', () => {
+  const line = {
+    how: 'month', actualCents: 10000, scaledCents: 12000, months: [{ month: '2026-01', cents: 9000 }, { month: '2026-02', cents: 1000 }],
+  };
+  assert.equal(offered(line, 'proposed', 'month'), 1000);
+  assert.equal(offered(line, 'asis', 'month'), 833);
+  assert.equal(offered({ ...line, how: 'year' }, 'proposed', 'year'), 10000);
+  assert.equal(offered({ ...line, how: 'year' }, 'scaled', 'year'), 12000);
+  const typed = { how: 'year', text: '100.00' };
+  assert.equal(lineAmount(line, 'proposed', { how: 'month', typed }).text, '8.33');
+  assert.equal(lineAmount(line, 'proposed', { how: 'year', typed }).text, '100.00');
+  assert.ok(lineAmount(line, 'proposed', { typed: { how: 'month', text: '-1' } }).reason);
+  assert.equal(dominantMonth(line, 10), '2026-01');
+});

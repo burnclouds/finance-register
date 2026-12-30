@@ -217,6 +217,35 @@ test('a new register is yellow; Save as makes it blue, sets the target and names
   assert.equal(parse(file.text, S.manifest).data.entries.length, 0, 'the old file is left as it is');
 });
 
+// A text as written before covers were recorded.
+const beforeCovers = text => {
+  const data = JSON.parse(text);
+  delete data.budgetCovers;
+  return JSON.stringify(data);
+};
+
+test('Quick Save onto a file from before covers asks nothing and writes the list', async () => {
+  const first = await saved();
+  // As the earlier version wrote it, opened here for the first time.
+  const file = fakeFile('register.json', beforeCovers(first.file.text));
+  const t = device().tab();
+  done(await review(await t.open(file)).confirm());
+  await add(t, first.account, 'One');
+  done(await t.saving.quickSave());
+  assert.deepEqual(JSON.parse(file.text).budgetCovers, []);
+  assert.deepEqual(payees(fileData(file)), ['One']);
+});
+
+test('opening a file from before covers does not say a list was missing', async () => {
+  const { t, account, file } = await saved();
+  const other = fakeFile('other.json', beforeCovers(edited(file.text, data => {
+    data.entries.push(entry(account, 'Elsewhere', 'e-else'));
+  })));
+  const shown = review(await t.open(other));
+  assert.equal(shown.added.length, 1);
+  assert.doesNotMatch(JSON.stringify(reviewSections(shown)), /had no list of/);
+});
+
 test('the outline shows after 20 changes or 15 minutes', async () => {
   const { t, account } = await saved();
   await add(t, account, 'One');
@@ -926,7 +955,7 @@ test('check: a bank ID on a record deleted after an import is named', async () =
     theirs: (data, { id }) => drop(data, id),
   });
   assert.deepEqual(c.review.checks.deletedBankIds,
-    [{ accountId: c.ids.account, kind: 'fitid', bankId: 'F1', ids: [c.ids.id] }]);
+    [{ accountId: c.ids.account, bankId: 'F1', ids: [c.ids.id] }]);
   assert.deepEqual(c.review.checks.reimports, []);
 });
 
