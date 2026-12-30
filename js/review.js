@@ -1,0 +1,76 @@
+// What a merge would do, checked against the whole data. No DOM.
+
+import { parse } from '../kit/envelopes.js';
+import { canonical, groupsOf } from '../kit/records.js';
+import {
+  closedWithBalance, deletedBankIds, doubleCounted, droppedAmounts, duplicateBankIds, lostConversions, manifest,
+  missingReferences, notReAdded, reimports,
+} from './schema.js';
+
+// Only what `after` has that `before` does not.
+const fresh = (before, after) => {
+  const had = new Set(before.map(canonical));
+  return after.filter(one => !had.has(canonical(one)));
+};
+
+export function withReimports(data, list) {
+  return list.length ? { ...data, entries: [...data.entries, ...list.map(one => one.record)] } : data;
+}
+
+// The data with its re-imports added, or null if there are none. For `store.change`.
+export function addReimports(data) {
+  const list = reimports(data);
+  return list.length ? withReimports(data, list) : null;
+}
+
+// Problems in `after` that `before` did not have.
+export function newProblems(before, after) {
+  return {
+    doubleCounted: fresh(doubleCounted(before), doubleCounted(after)),
+    duplicateBankIds: fresh(duplicateBankIds(before), duplicateBankIds(after)),
+    closedWithBalance: fresh(closedWithBalance(before), closedWithBalance(after)),
+  };
+}
+
+// What the last synced text had and the file has lost, as when an older version is put back:
+// [{collection, id, missing}], `missing` false where the file holds an earlier version. `id` is null for settings.
+function fileLacks(lastSynced, incoming) {
+  const saved = lastSynced === null ? null : parse(lastSynced, manifest);
+  if (!saved?.ok) return [];
+  const earlier = (spec, theirs, was) => groupsOf(spec)
+    .some(g => was[g.time] !== undefined && !(Date.parse(theirs[g.time]) >= Date.parse(was[g.time])));
+  const found = [];
+  const look = (collection, spec, id, theirs, was) => {
+    if (!theirs) found.push({ collection, id, missing: true });
+    else if (earlier(spec, theirs, was)) found.push({ collection, id, missing: false });
+  };
+  for (const [name, spec] of Object.entries(manifest.collections)) {
+    const theirs = new Map(incoming[name].map(r => [r.id, r]));
+    for (const was of saved.data[name] ?? []) look(name, spec, was.id, theirs.get(was.id), was);
+  }
+  for (const [name, spec] of Object.entries(manifest.singletons ?? {})) {
+    if (saved.data[name]) look(name, spec, null, incoming[name], saved.data[name]);
+  }
+  return found;
+}
+
+// The checks on one merge review: `base` is the current data, `incoming` the file, `result` the merge, `warnings` the
+// merge report's, and `lastSynced` the last synced text of that file, or null.
+export function reviewChecks({ base, incoming, result, report }, lastSynced) {
+  const list = reimports(result);
+  // Judged as it will be once the re-imports are in.
+  const final = withReimports(result, list);
+  const missing = new Set(missingReferences(base).map(canonical));
+  return {
+    fileLacks: fileLacks(lastSynced, incoming),
+    ...newProblems(base, final),
+    lostConversions: lostConversions(base, incoming, result),
+    droppedAmounts: droppedAmounts(base, incoming, result, lastSynced),
+    reimports: list,
+    deletedBankIds: fresh(deletedBankIds(base), deletedBankIds(final)),
+    notReAdded: fresh(notReAdded(base), notReAdded(final)),
+    missingReferences: report.warnings.filter(w => w.type === 'missingReference' && !missing.has(canonical(
+      { collection: w.collection, id: w.id, target: w.target, targetId: w.targetId },
+    ))),
+  };
+}
