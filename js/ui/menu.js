@@ -1,6 +1,5 @@
 // The File menu, and handing a file to the browser.
 
-import { versionLine } from '../version.js';
 import { button, el } from './dom.js';
 
 // The text as a file.
@@ -26,7 +25,7 @@ function listen() {
 
 // `open`, `saveAs`, `saveCopy` and the `drive` actions are called in the click itself. `leave(kind)` and `undo(offered)`
 // ask before they do anything.
-export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, restore, replace, leave, drive }) {
+export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, restore, replace, leave, drive, version }) {
   const item = (label, work) => button(label, () => {
     show(false);
     work();
@@ -90,8 +89,11 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
       'Your entries are in this browser, which can discard them: clearing its data does, and so may a shortage of '
       + 'space. A saved file keeps them outside it.'),
     el('div', { class: 'menu-leave', role: 'group', 'aria-label': 'Leave this register' }, leaving),
-    el('p', { class: 'note version' }, versionLine()));
-  const toggle = button('File', () => show(panel.hidden), { 'aria-expanded': 'false', 'aria-controls': 'file-menu' });
+    version.node);
+  const toggle = button('File', () => {
+    if (panel.hidden) version.reset();
+    show(panel.hidden);
+  }, { 'aria-expanded': 'false', 'aria-controls': 'file-menu' });
   const node = el('div', { class: 'menu' }, toggle, panel);
   function show(on) {
     panel.hidden = !on;

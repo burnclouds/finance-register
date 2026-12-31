@@ -8,7 +8,6 @@ import { openCalculatorState } from '../calculators.js';
 import { openSaving } from '../saving.js';
 import { APP_ID, createRegister, notRecordedThen } from '../schema.js';
 import { openUpdates } from '../update.js';
-import { versionLine } from '../version.js';
 import { markLines } from '../wording.js';
 import { accountsPane } from './accounts.js';
 import { budgetScreen } from './budget.js';
@@ -28,15 +27,17 @@ import { recurringScreen } from './recurring.js';
 import { registerScreen } from './register.js';
 import { createSaveUI } from './savebar.js';
 import { setupScreen } from './setup.js';
-import { updateNotice } from './update.js';
+import { updateNotice, versionBox } from './update.js';
 
 const MINUTE = 60 * 1000;
 
 // `env` is the window. `folder` keeps this copy of the app apart from any other on the same web address.
 export function startApp({ root, store, env, folder, save = download }) {
   const head = (...more) => el('header', { class: 'top' }, el('h1', {}, 'Finance Register'), ...more);
-  const message = (title, ...body) => root.replaceChildren(head(), update,
-    el('main', { class: 'message' }, el('h2', {}, title), ...body, el('p', { class: 'note version' }, versionLine())));
+  const message = (title, ...body) => {
+    version.reset();
+    root.replaceChildren(head(), update, el('main', { class: 'message' }, el('h2', {}, title), ...body, version.node));
+  };
 
   // What is on show: 'first', 'screens', 'unreadable' or nothing.
   let view = '';
@@ -91,8 +92,15 @@ export function startApp({ root, store, env, folder, save = download }) {
     },
     left: () => channel?.postMessage('left'),
   });
+  // `inTheWay` is asked only once a button is pressed, by when everything it looks at is there.
+  const updates = openUpdates({
+    serviceWorker: env.navigator?.serviceWorker, reload: () => env.location.reload(), blocked: () => inTheWay(),
+    online: () => env.navigator?.onLine !== false,
+  });
+  const update = updateNotice(updates);
+  const version = versionBox(updates);
   const ui = createSaveUI({
-    saving, env, download: save, reload: () => reload(), data: () => app?.data() ?? null,
+    saving, env, download: save, version, reload: () => reload(), data: () => app?.data() ?? null,
     left: () => startAfresh(),
     importFile: () => app?.startImport(''),
   });
@@ -104,9 +112,6 @@ export function startApp({ root, store, env, folder, save = download }) {
     if (document.querySelector('dialog[open]')) return 'Close the open window first.';
     return app?.unkept?.() ?? '';
   }
-  const update = updateNotice(openUpdates({
-    serviceWorker: env.navigator?.serviceWorker, reload: () => env.location.reload(), blocked: inTheWay,
-  }));
   // For the outline that comes after a while, and for a page left open over New Year.
   let year = '';
   env.setInterval?.(() => {
