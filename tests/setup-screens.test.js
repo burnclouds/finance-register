@@ -128,6 +128,7 @@ test('entry points: the budget screen with and without a budget, and an empty re
   assert.match(text(empty), /no entries yet/);
   assert.equal(cardFor(empty, 'Example Savings').textContent, 'Example SavingsSavingsImport a file');
   assert.equal(named('step-budget').disabled, true);
+  assert.match(text(empty), /1\. Choose the year.*2\. Import its files/s);
 });
 
 test('the import is linked, the way back is offered, and the step survives a reload', async () => {
@@ -141,7 +142,7 @@ test('the import is linked, the way back is offered, and the step survives a rel
   assert.equal(bar.hidden, true);
   await step(s, 'repeating');
   const again = await page({ kept: s.kept, backend: s.backend, seed: false });
-  assert.match(text(again), /4\. Repeating payments/);
+  assert.match(text(again), /5\. Repeating payments/);
   await again.go('#a/' + s.ids.checking);
   await press(buttonNamed(again.root.querySelector('.setup-bar'), 'Close the guide'));
   assert.equal(again.root.querySelector('.setup-bar').hidden, true);
@@ -207,6 +208,7 @@ test('starter categories are offered to a register with none', async () => {
   await step(s, 'payees');
   await tick(named('starter-0'), false);
   await press(buttonNamed(s.root, 'Add these categories'));
+  assert.match(s.root.querySelector('.setup-body').children[1].textContent, /categories added/);
   const names = live(await s.data(), 'categories').map(c => c.name);
   assert.ok(names.includes('Fuel') && !names.includes('Groceries'));
 });

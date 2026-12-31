@@ -272,9 +272,10 @@ test('invert turns the signs round; a remembered layout is used next time', asyn
   assert.equal((await s.data()).importProfiles[0].invertSign, true);
   click(buttonNamed(s.root, 'Import another file'));
   type(named('institution'), 'invented bank');
-  await change(named('accountId'), s.account);
-  await giveFile(CSV);
+  await giveFile(CSV.replaceAll('2026', '2027'));
+  assert.equal(named('accountId').value, s.account);
   assert.equal(named('invertSign').checked, true);
+  assert.match(s.root.textContent, /Date: column 1 .*Amount: column 3 · Invert: on/);
   assert.match(s.root.textContent, /as remembered/);
 });
 

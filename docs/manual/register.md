@@ -112,6 +112,10 @@ Google Drive can hold the register in place of a file on this device. **It is un
 
 ## Accounts
 - **Add account** asks for an **Institution** (optional, with those you have used offered), then **Type**, then **Name**. The name follows the two as *Institution - Type* (the type alone with no institution), with a 2 added if taken, until you type your own. In default names **Payment app or store balance** reads *Payment app* and **Investment or brokerage** reads *Investment*. A name is never left blank: clear the box and it shows the default greyed, fills with it when you leave the box, and saves as it. To make the account from the bank's file instead, press **Import from a bank file instead** at the top of the window ([Importing](import.md#from-add-account)).
+
+When importing a bank file, this browser remembers the last account used for each institution, regardless of capitalisation, and offers it again if it is open.
+The line above the import plan shows the date and amount columns, date format and inversion setting as you change them.
+
 - Types: [Bitcoin](#bitcoin-accounts) and the [retirement and investment](#retirement-and-investment-accounts) types, described below; checking, savings, credit card, cash, loan, and **payment app or store balance**: PayPal, Cash App, Venmo, an Amazon gift card balance and the like. That last one is money you hold, like cash or savings: it may go to zero, and you move money to and from a bank with a transfer. A payment you made with a linked card belongs to the card's account, not here.
 - **Balance typed is** says what the figure means. See [Opening or current balance](#opening-or-current-balance). For a credit card or loan you type the **amount owed**; for the others the balance, which may be negative. Type 0 if there is none.
 - The other boxes (limit, interest rate, due day and so on) are optional.

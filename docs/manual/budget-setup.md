@@ -4,6 +4,9 @@ The guide builds next year's budget from a year of your bank files, for example 
 
 There are five steps. Move between them with the numbered buttons; skip any, and come back later. Nothing is written until you press a button that says what it will write. Your place and your choices are kept in this tab, also over a reload, until you close the tab, start the guide over, or change to another register.
 
+The Import step has separate headings for choosing the year and importing its files.
+Setup shows the result of a write below the buttons you used and scrolls it into view.
+
 **Undo.** Save the register to a file first if you want to be able to undo a step. A Quick Save empties the list of unsaved changes, and with it the Undo. Transfers can also be unmarked without a saved file (step 2), so without one that step says so instead.
 
 ## 1. Import

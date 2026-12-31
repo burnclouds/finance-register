@@ -219,14 +219,13 @@ const addAccountFrom = async (s, text) => {
   await settle();
 };
 
-test('another CSV of the same institution is not put into the first account by its name', async () => {
+test('another CSV from the same institution offers the last imported account', async () => {
   const s = await page();
   await addAccountFrom(s, csv('Invented One'));
   await giveFile(csv('Invented Two'), 'j.csv');
   assert.equal(named('institution').value, 'Invented Bank');
-  assert.equal(named('accountId').value, '');
-  assert.equal(go(s).disabled, true);
-  assert.match(s.root.textContent, /may be for Invented Bank - Savings/);
+  assert.equal(named('accountId').value, (await s.data()).accounts[0].id);
+  assert.match(s.root.textContent, /Last imported from this institution/);
 });
 
 test('Cancel writes nothing, and leaves New account on show where there is no account', async () => {
