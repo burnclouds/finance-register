@@ -1,7 +1,7 @@
 // Restore from a backup and Replace all data, on screen. `saving` does the work.
 
 import { hasPickers } from '../files.js';
-import { RESTORE_GROUPS, replaceIntro, replaceSections, restoreIntro, restoreRowText } from '../savewording.js';
+import { pairNote, RESTORE_GROUPS, replaceIntro, replaceSections, restoreIntro, restoreRowText } from '../savewording.js';
 import { button, dialog, el } from './dom.js';
 import { section } from './review.js';
 
@@ -67,7 +67,10 @@ export function createRestoreUI({ saving, env, run, handle, say }) {
         const rows = restore.rows.filter(one => one.kind === kind);
         if (!rows.length) return [];
         const limit = shown.get(kind);
-        return [el('section', { class: 'review-part' }, el('h3', {}, `${title} (${rows.length})`),
+        const collapsed = ['paired', 'gone', 'deleted'].includes(kind);
+        return [el(collapsed ? 'details' : 'section', { class: 'review-part' },
+          el(collapsed ? 'summary' : 'h3', {}, `${title} (${rows.length})`),
+          kind === 'paired' && el('p', {}, pairNote),
           el('ul', { class: 'restore-list' }, rows.slice(0, limit).map(row)),
           rows.length > limit && button(`Show more (${rows.length - limit} not shown)`, () => {
             shown.set(kind, limit + PAGE);

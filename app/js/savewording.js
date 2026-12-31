@@ -231,6 +231,10 @@ export function conflictText(conflict, review, names) {
 
 function warningText(warning, review, names) {
   const what = () => found(warning.collection, warning.id, names, review.data, review.base, review.incoming);
+  const row = names.entry(warning.id);
+  if (warning.collection === 'entries' && isPair(row) && ['deadConflict', 'referencedDeleted'].includes(warning.type)) {
+    return pairText(row, names) + ': ' + pairNote;
+  }
   switch (warning.type) {
     case 'deadConflict': return `${what()}: changed on both, but it is deleted, so there is nothing to choose.`;
     case 'referencedDeleted': return `${what()}: deleted, but something still uses it, so it is kept.`;
@@ -312,6 +316,45 @@ function amountLines(list, review, names) {
 }
 
 // [{title, lines}], only those with something in them. The file is the "incoming" copy.
+function fileSummary(data) {
+  const live = liveIds(data, manifest);
+  const records = key => data[key].filter(row => live.get(key).has(row.id));
+  const entries = records('entries');
+  const dates = entries.map(row => row.date).sort();
+  const names = lookup(data);
+  return {
+    title: 'Accounts',
+    lines: records('accounts').map(row => recordText('accounts', row, names)),
+    summary: [
+      count(entries.length, 'entry', 'entries'),
+      count(records('categories').length, 'category', 'categories'),
+      count(entries.filter(row => row.type === 'transfer').length, 'transfer'),
+      dates.length ? dates[0] + ' to ' + dates.at(-1) : 'No entry dates',
+    ],
+  };
+}
+
+const isPair = record => record?.convertedTo !== undefined;
+export const pairNote = 'The two bank rows are now one transfer. Nothing is lost.';
+
+function pairText(row, names) {
+  const target = names.entry(row.convertedTo);
+  return target?.type === 'transfer' ? recordText('entries', target, names)
+    : 'Transfer unavailable. Original row: ' + recordText('entries', row, names);
+}
+
+function pairSection(rows, names) {
+  const pairs = new Map();
+  for (const row of rows) {
+    if (isPair(row)) pairs.set(row.convertedTo, pairText(row, names));
+  }
+  return ['Paired into transfers', [...pairs.values()], pairNote];
+}
+
+function sectionWords([title, lines, note]) {
+  return note ? { title, lines, note } : { title, lines };
+}
+
 export function reviewSections(review) {
   const restoring = review.source === 'restore';
   // A restore's "incoming" is not the backup, which names what only it has.
@@ -320,20 +363,24 @@ export function reviewSections(review) {
   const { checks } = review;
   const listed = (items, record) => items.map(item => itemText(item, record(item), names));
   const lacks = checks.fileLacks ?? [];
+  const lostPairs = lacks.filter(one => one.deleted && isPair(byId(review.base, one.collection, one.id)));
   const what = one => found(one.collection, one.id, names, ...copies);
-  const sections = [
+  const adopting = review.kind === 'adopt';
+  const comparison = adopting ? [] : [
+    pairSection([...review.added.filter(one => one.live === false), ...review.removed].map(one => one.after)
+      .concat(lostPairs.map(one => byId(review.base, one.collection, one.id))), names),
     ['Deletions the file has lost',
-      lacks.filter(one => one.deleted).map(one => `${what(one)}${one.missing ? ': not in the file at all' : ''}`)],
+      lacks.filter(one => one.deleted && !lostPairs.includes(one)).map(one => `${what(one)}${one.missing ? ': not in the file at all' : ''}`)],
     [review.source === 'quick-save' ? 'Missing from the file, put back by saving'
       : 'Missing from the file; saving to it puts them back',
     lacks.filter(one => !one.deleted).map(one => `${what(one)}${one.missing ? '' : ': the file has an older version'}`)],
     // A record added here may have been deleted on the other side; it is listed apart, and never as a deletion.
     [restoring ? 'Added from the backup' : 'In the file and not on this device', listed(review.added.filter(one => one.live !== false), one => one.after)],
-    ['In the file, already deleted', listed(review.added.filter(one => one.live === false), one => one.after)],
+    ['In the file, already deleted', listed(review.added.filter(one => one.live === false && !isPair(one.after)), one => one.after)],
     [restoring ? 'Changed to the backup’s values' : 'Changed by the file', review.changed.map(one => (one.id === null && one.collection !== 'settings'
       ? `Other data: ${one.collection}`
       : `${recordText(one.collection, one.after, names)}: ${changes(one.before, one.after, names) || 'marks or bookkeeping only'}`))],
-    ['Removed here, because the file has it deleted', listed(review.removed, one => one.before)],
+    ['Removed here, because the file has it deleted', listed(review.removed.filter(one => !isPair(one.after)), one => one.before)],
     ['Brought back', listed(review.restored, one => one.after)],
     ['Older values in the file, not taken', review.skipped.map(one => {
       const record = byId(review.data, one.collection, one.id);
@@ -341,6 +388,9 @@ export function reviewSections(review) {
         ? `Other data: ${one.collection}` : recordText(one.collection, record, names);
       return `${title}: ${changes(one.incoming, one.kept, names)}`;
     })],
+  ];
+  const sections = comparison;
+  sections.push(
     ['Money to check', problemLines(checks, names, ...copies)],
     ['May be counted twice: a transfer side added by hand (see Match transfers)', (checks.possibleDoubles ?? [])
       .map(one => `${entryText(one.transferId, names, ...copies)}; and ${entryText(one.entryId ?? one.otherId, names, ...copies)}.`)],
@@ -354,7 +404,7 @@ export function reviewSections(review) {
     ['Converted records that neither copy keeps', checks.lostConversions.map(one => one.ids
       .map(id => entryText(id, names, review.base, review.incoming)).join('; '))],
     ['Will be added again, because the bank sent it after it was deleted', reimportLines(checks.reimports, names)],
-    ['Bank transactions left on deleted records, so not added again', [...checks.deletedBankIds, ...checks.notReAdded]
+    ['Bank transactions left in history, so not added again', [...checks.deletedBankIds, ...checks.notReAdded]
       .map(one => one.ids.map(id => entryText(id, names, ...copies)).join('; '))],
     // The kit warns once for each time field; said once.
     ['Warnings', [...new Set([
@@ -362,8 +412,10 @@ export function reviewSections(review) {
         + 'category that is not there.'),
       ...review.warnings.filter(w => w.type !== 'missingReference' && !notRecordedThen(w)).map(w => warningText(w, review, names)),
     ])]],
-  ];
-  return sections.filter(([, lines]) => lines.length).map(([title, lines]) => ({ title, lines }));
+  );
+  const result = sections.filter(([, lines]) => lines.length).map(sectionWords);
+  if (adopting) result.unshift(fileSummary(review.data));
+  return result;
 }
 
 export function reviewIntro(review) {
@@ -378,8 +430,8 @@ export function reviewIntro(review) {
       + 'here, then save again. Until then neither Quick Save nor Save as to Drive writes to Google Drive.');
   } else lines.push('Opening merges the file into the data on this device.');
   if (review.isCopy && review.source !== 'restore') lines.push('This is a saved copy. Quick Save will not write to it.');
-  const lost = review.checks.fileLacks?.filter(one => one.deleted).length ?? 0;
-  const lacks = (review.checks.fileLacks?.length ?? 0) - lost;
+  const lost = review.checks.fileLacks?.filter(one => one.deleted && !isPair(byId(review.base, one.collection, one.id))).length ?? 0;
+  const lacks = review.checks.fileLacks?.filter(one => !one.deleted).length ?? 0;
   if (lost) {
     lines.push(`The file has lost ${count(lost, 'deletion')} it had before (listed below). What was deleted stays deleted ${
       review.source === 'quick-save' ? 'here; saving deletes it in the file again.'
@@ -464,11 +516,16 @@ const lineRecord = ({ data, saved }, line) => itemText(
   line, (line.kind === 'deleted' ? line.was : line.now) ?? line.now ?? line.was, lookup(saved, data),
 );
 
-export const lineTitle = (listed, line) => `${line.goneThere ? 'Deleted in the saved file' : KINDS[line.kind]}: ${
+const pairing = line => line.goneThere ? line.was : line.kind === 'deleted' ? line.now : null;
+
+export const lineTitle = (listed, line) => isPair(pairing(line))
+  ? `${line.goneThere ? 'Paired in the saved file' : 'Paired into transfers'}: ${pairText(pairing(line), lookup(listed.saved, listed.data))}`
+  : `${line.goneThere ? 'Deleted in the saved file' : KINDS[line.kind]}: ${
   lineRecord(listed, line)}`;
 
 export function lineDetail({ data, saved, pickers }, line) {
   const { kind, now, was } = line;
+  if (isPair(pairing(line))) return pairNote;
   if (line.goneThere) {
     return pickers ? 'It is still here. The next Quick Save will offer the deletion.'
       : 'It is still here. Opening the file again will offer the deletion.';
@@ -546,7 +603,7 @@ export function undoQuestion(listed, line) {
       // The link a conversion leaves is not an edit of the user's.
       const lost = changes(one.now, { ...one.was, convertedTo: one.now.convertedTo }, names);
       return `Bring back: ${what}.${lost
-        ? ` It was edited after your last save, before it was deleted, and that edit is not kept: ${lost}.` : ''}`;
+        ? ` It was edited after your last save, before it was ${isPair(one.now) ? 'paired' : 'deleted'}, and that edit is not kept: ${lost}.` : ''}`;
     }
     return `Put back the saved values of ${what}: ${changes(one.now, one.was ?? {}, names) || 'marks or bookkeeping only'}.`;
   });
@@ -720,7 +777,7 @@ export function leftLines(result) {
 // ---------------------------------------------------------------- Restore from a backup
 
 export const RESTORE_GROUPS = [
-  ['deleted', 'Deleted on this device'], ['missing', 'Not on this device'], ['changed', 'Different on this device'],
+  ['paired', 'Paired into transfers'], ['deleted', 'Deleted on this device'], ['missing', 'Not on this device'], ['changed', 'Different on this device'],
   ['gone', 'Deleted in the backup: it stays here, and cannot be restored'],
 ];
 
@@ -730,7 +787,7 @@ export function restoreIntro({ rows, quiet, onlyHere, otherData }) {
     onlyHere && `${count(onlyHere, 'record')} on this device ${onlyHere === 1 ? 'is' : 'are'} not in the backup, and ${
       onlyHere === 1 ? 'stays' : 'stay'}.`,
     quiet && `${count(quiet, 'more record differs', 'more records differ')} with nothing to bring back: only in change `
-      + 'times or bookkeeping, or deleted in the backup or on both.',
+      + 'times or bookkeeping, or inactive in the backup or on both.',
     otherData.length && `Other data in the backup differs and is not restored: ${otherData.join(', ')}.`,
     !rows.length && 'Nothing in this backup differs from what is here.',
   ].filter(Boolean);
@@ -738,6 +795,7 @@ export function restoreIntro({ rows, quiet, onlyHere, otherData }) {
 
 export function restoreRowText({ data, backup }, row) {
   const names = lookup(backup, data);
+  if (row.kind === 'paired') return pairText(row.selectable ? row.current : row.backup, names);
   if (row.kind === 'gone') return recordText(row.collection, row.current, names);
   if (row.kind !== 'changed') return recordText(row.collection, row.backup, names);
   return `${recordText(row.collection, row.current, names)}: ${
@@ -758,7 +816,7 @@ export function replaceIntro(replace) {
   lines.push('Quick Save will have no file afterwards: the next save is Save as. No file is changed now.');
   if (replace.quiet) {
     lines.push(`${count(replace.quiet, 'record differs', 'records differ')} only in change times, bookkeeping or what `
-      + 'an already deleted record held.');
+      + 'a historical record held.');
   }
   lines.push('Undo in the File menu can put back the data, and where Quick Save writes, until the data is changed again.');
   return lines;
@@ -772,13 +830,15 @@ export function replaceSections(replace) {
     changes(item.current, item.incoming, names) || 'marks or bookkeeping only'}`;
   const ids = list => list.map(one => one.ids.map(id => entryText(id, names, final)).join('; '));
   return [
+    pairSection([...replace.deleted, ...replace.addedDeleted].map(one => one.incoming)
+      .concat(replace.forgotten.map(one => one.current)), names),
     ['Only on this device: will be lost', listed(replace.lost, 'current')],
-    ['Deleted here: the deletion is forgotten', listed(replace.forgotten, 'current')],
-    ['Will be deleted', listed(replace.deleted, 'current')],
+    ['Deleted here: the deletion is forgotten', listed(replace.forgotten.filter(one => !isPair(one.current)), 'current')],
+    ['Will be deleted', listed(replace.deleted.filter(one => !isPair(one.incoming)), 'current')],
     ['Deleted here, and comes back', listed(replace.returning, 'incoming')],
     ['Changed to the file’s values', replace.changed.map(changed)],
     ['Added from the file', listed(replace.added, 'incoming')],
-    ['Added from the file, already deleted', listed(replace.addedDeleted, 'incoming')],
+    ['Added from the file, already deleted', listed(replace.addedDeleted.filter(one => !isPair(one.incoming)), 'incoming')],
     ['Other data that changes', replace.unknown.map(one => one.key)],
     ['Money to check', [
       ...problemLines(checks, names, final).map(line => line.replace(' would be ', ' may be ')),
@@ -786,8 +846,8 @@ export function replaceSections(replace) {
         + 'category that is not there.'),
     ]],
     ['Will be added again, because the bank sent it after it was deleted', reimportLines(checks.reimports, names)],
-    ['Bank transactions left on deleted records, so not added again', ids([...checks.deletedBankIds, ...checks.notReAdded])],
+    ['Bank transactions left in history, so not added again', ids([...checks.deletedBankIds, ...checks.notReAdded])],
     ['Warnings', replace.warnings.filter(w => w.type === 'missingCollection' && !notRecordedThen(w))
       .map(w => `The file had no list of ${w.collection}; it reads as empty.`)],
-  ].filter(([, lines]) => lines.length).map(([title, lines]) => ({ title, lines }));
+  ].filter(([, lines]) => lines.length).map(sectionWords);
 }

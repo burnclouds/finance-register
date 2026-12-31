@@ -93,15 +93,15 @@ test('the first screen offers Help with no register, in a tab of its own', async
   assert.deepEqual([link.textContent, link.getAttribute('href'), link.getAttribute('target')], ['Help', 'help.html', '_blank']);
 });
 
-test('the File menu has Help, and the ? follows the screen on show', async () => {
+test('the File menu has Help, which follows the screen on show', async () => {
   const s = await app({ register: true, hash: '#budget' });
   const named = name => s.links().find(a => a.textContent === name);
-  assert.equal(named('Help').getAttribute('href'), 'help.html');
-  assert.equal(named('?').getAttribute('href'), 'help.html#t/budget');
-  assert.equal(named('?').getAttribute('aria-label'), 'Help on this screen');
+  assert.equal(named('?'), undefined);
+  assert.equal(named('Help').getAttribute('href'), 'help.html#t/budget');
+  assert.equal(named('Help').getAttribute('target'), '_blank');
   s.env.location.hash = '#recurring';
   s.env.onhashchange();
-  assert.equal(named('?').getAttribute('href'), 'help.html#t/recurring');
+  assert.equal(named('Help').getAttribute('href'), 'help.html#t/recurring');
 });
 
 // docs/manual/budget-moves.md: a $0.00 entry with two splits moves spending from one line to another.

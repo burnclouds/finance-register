@@ -1,4 +1,5 @@
 # Undo
+On a device without a register, check the account names, entry dates and counts of entries, categories and transfers, then press **Open**. In a merge or replacement review, expand **Paired into transfers** to see both accounts, the date and amount. The two bank rows now form one transfer. The file keeps their history. Expand the separate deletion list to check actual deletions.
 
 There are two kinds of Undo. Neither changes a file: save afterwards with **Quick Save**.
 

@@ -1,3 +1,7 @@
+import { reverseDialog } from './reverse.js';
+import { editCategoryDialog, deleteCategoryDialog } from './categoryedit.js';
+import { removeExisting, suspectCards } from '../setup.js';
+import { bankPanel } from './bankcategories.js';
 // The guided budget setup: year and import, transfers, categories, repeating payments, and the proposed budget. The
 // work is in setup.js. The guide's place and what is chosen but not yet written are kept for the tab.
 
@@ -119,6 +123,7 @@ export function setupScreen(app) {
     if (result.ok) notice.textContent = said;
     else problem.textContent = `Nothing was written. ${app.gateway.refusal(result)}`;
     notice.scrollIntoView?.({ block: 'nearest' });
+    return result;
   }
 
   const nextButton = step => button(step === 'budget' ? 'Next: the proposed budget' : `Next: ${STEPS.find(s => s[0] === step)[1].toLowerCase()}`,
@@ -189,6 +194,7 @@ export function setupScreen(app) {
         body: [el('p', {}, 'Choices not yet written are dropped. What was already written stays.')],
       })) return;
       state = blank();
+      bank = bankPanel(app, bankChanged);
       keep();
       draw();
     }, { class: 'button small' })));
@@ -203,7 +209,7 @@ export function setupScreen(app) {
     held: () => state,
     keep,
     write: (...args) => write(...args),
-    redraw: () => draw(),
+    redraw: bankChanged,
     say: text => { notice.textContent = text; },
     fail: text => { problem.textContent = text; },
     undoNote: undoNotes(app, { transfers: true }),
@@ -235,10 +241,23 @@ export function setupScreen(app) {
   // Entries ticked on the categories step, and the groups whose entries are listed. Not kept over a reload.
   const picks = new Set();
   const expanded = new Set();
-  const groupsNow = () => computed(`payees${year()}`, data => payeeGroups(data, { year: year() })).groups;
+  function bankChanged() {
+    memo.found.clear();
+    draw();
+  }
+  const payeeReview = () => computed(`payees${year()}`, data => {
+    const card = looksLikeCardPayment(data);
+    const byId = new Map(data.entries.map(r => [r.id, r]));
+    // Keep the existing card review and its dismissal action for outgoing card payments.
+    const omit = new Set(bank.transfers(year()).filter(id => !state.bankReleased?.[id] && !card([byId.get(id)])));
+    return payeeGroups(data, { year: year(), omit });
+  });
+  const groupsNow = () => payeeReview().groups;
   // Payee groups guessed to be card payments, whether or not the guess was turned down.
   const cardKeys = () => computed(`cards${year()}`, data => {
-    const is = looksLikeCardPayment(data);
+    const guess = looksLikeCardPayment(data);
+    const dismissed = new Set(app.aside?.get().dismissed);
+    const is = rows => guess(rows.filter(r => !dismissed.has(r.id)));
     const byId = new Map(data.entries.map(r => [r.id, r]));
     return new Set(groupsNow().filter(group => group.direction === 'out' && is(group.ids.map(id => byId.get(id))))
       .map(group => group.key));
@@ -368,8 +387,10 @@ export function setupScreen(app) {
         unmatched.length > 0 && toImport(), moveButton(group), out)].filter(Boolean);
   }
 
+  let bank = bankPanel(app, bankChanged, state.bank);
+
   function payeeStep() {
-    const { groups, reconciledLeftOut } = computed(`payees${year()}`, data => payeeGroups(data, { year: year() }));
+    const { groups, reconciledLeftOut } = payeeReview();
     // A category staged and since removed or archived is not kept.
     let gone = 0;
     for (const group of groups) {
@@ -613,7 +634,14 @@ export function setupScreen(app) {
     drawList();
     drawBars();
     drawBatches();
-    return [el('h3', {}, '3. Categorise by payee'),
+    return [bank.panel({ year: year(), write, released: state.bankReleased, returnToPayee: id => {
+      (state.bankReleased ??= {})[id] = true;
+      keep();
+      bankChanged();
+    }, change: snapshot => {
+      state.bank = snapshot;
+      keep();
+    } }), el('h3', {}, '3. Categorise by payee'),
       starterPart(),
       note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. A choice '
         + 'on a card is written when you press Categorise; Set category… for ticked entries writes at once.'),
@@ -635,7 +663,11 @@ export function setupScreen(app) {
 
   // ---- 4: repeating payments
 
-  const ruleOn = one => state.rules[one.key]?.on ?? one.preselect;
+  const ruleOn = one => {
+    const choice = state.rules[one.key];
+    if (one.stopped || one.reversed) return choice?.confirmedDate === one.nextDate && choice.on;
+    return choice?.on ?? one.preselect;
+  };
   const ruleText = one => state.rules[one.key]?.amount ?? plain(one.amount.cents);
 
   function amountWords(one) {
@@ -646,7 +678,7 @@ export function setupScreen(app) {
   }
 
   function repeatingStep() {
-    const all = computed('repeating', recurringPayments);
+    const all = computed('repeating' + today(), data => recurringPayments(data, today()));
     const offeredRules = all.filter(one => !one.coveredBy && !one.unavailable);
     const chosen = () => offeredRules.filter(ruleOn);
     const total = el('p', {});
@@ -696,11 +728,13 @@ export function setupScreen(app) {
       return card(
         check(`rule-${i}`, ruleOn(one), `${one.payee} (${one.direction === 'in' ? 'money in' : 'money out'})`, on => {
           held().on = on;
+          held().confirmedDate = one.nextDate;
           keep();
           count();
         }),
         el('p', {}, `${one.frequency[0].toUpperCase()}${one.frequency.slice(1)}. ${amountWords(one)}. ${money(one.yearlyCents)} a year.`),
         note(`${accountName(one.accountId)}. Seen ${one.count} times, ${one.firstDate} to ${one.lastDate}. Next: ${one.nextDate}.`),
+        one.reversed && note('Purchases look like money in. Check the card direction before setting this up.'),
         one.stopped && el('span', { class: 'badge warn' }, 'Seems to have stopped'),
         !one.certain && el('span', { class: 'badge warn' }, 'Seen only twice: not certain'),
         one.maybeTransfer && el('span', { class: 'badge warn' }, 'May be half of a transfer'),
@@ -716,7 +750,7 @@ export function setupScreen(app) {
       covered > 0 && note(`${covered} found already ${covered === 1 ? 'has' : 'have'} a repeating item.`),
       gone > 0 && note(`${gone} found ${gone === 1 ? 'is' : 'are'} on a closed or removed account, and not offered.`),
       ...(offeredRules.length ? [...paged('rules', offeredRules, row), total,
-        note('Where the history ends before today, the new items are due from the end of the history.'),
+        note('The first date is today or later, after the last payment seen.'),
         undoNote('Each repeating item is undone on its own.'), el('div', { class: 'actions' }, go)]
         : [el('p', {}, 'No repeating payments to set up.')]),
       el('div', { class: 'actions' }, nextButton('budget'))];
@@ -744,9 +778,25 @@ export function setupScreen(app) {
     const found = computed(`proposals${source}`, data => proposals(data, target, source));
     const parts = [el('h3', {}, `5. The proposed ${target} budget`)];
     if (!found.coveredMonths) return [...parts, el('p', {}, `There are no entries in ${source} to propose from.`)];
+    const warnings = computed('cards' + source, data => suspectCards(data, source));
+    const reviewed = new Set();
+    const submit = button(`Write the ${target} budget`, () => {
+      if (reviewed.size === warnings.length && app.data() === drawnData) writeBudget(found, mode, target);
+    }, { class: 'button primary', 'data-action': 'write' });
+    submit.disabled = warnings.length > 0;
+    warnings.forEach((account, index) => {
+      parts.push(el('div', { class: 'problem' },
+        el('p', {}, `${account.name}: spending categories net to money back in ${source}. Check whether purchases and payments are reversed.`),
+        button('Money in and out are reversed', () => reverseDialog(app, account.id)),
+        check('review-card-' + index, false, 'I checked this card. Use these amounts.', on => {
+          if (on) reviewed.add(account.id);
+          else reviewed.delete(account.id);
+          submit.disabled = reviewed.size !== warnings.length;
+        })));
+    });
     const covered = found.coveredMonths;
     parts.push(el('p', {}, `From ${monthName(found.firstMonth)} to ${monthName(found.lastMonth)}: ${plural(covered, 'month')} of ${source}. `
-      + 'Nothing is written until you press Write.'));
+      + 'Write saves the proposal. Category and account changes save separately when confirmed.'));
     const tag = readingTag(app.data());
     if (tag.words) parts.push(note(`Proposed in the ${tag.words}, the one the budget is set to.`));
     if (covered < 12) {
@@ -766,8 +816,25 @@ export function setupScreen(app) {
       }), note('Amounts you typed stay as typed.')));
     }
     const mode = covered < 12 ? state.mode : 'proposed';
+    const table = el('div', { class: 'proposal-table' });
+    const cells = [];
+    const positions = new Map(found.lines.map((line, i) => [line, i]));
     const total = el('p', { class: 'setup-total' });
     function drawTotal() {
+      for (const { lines, actual, proposed, terms } of cells) {
+        const amounts = lines.filter(written).map(line => lineAmount(line, mode, state.lines[line.categoryId]));
+        const invalid = amounts.some(one => one.reason);
+        const annual = invalid ? null : sum(amounts.map(one => one.yearlyCents));
+        const past = sum(lines.map(line => line.actualCents));
+        actual.textContent = past === null ? 'Too large' : money(past);
+        proposed.textContent = invalid ? 'Check amount'
+          : annual === null ? 'Too large' : amounts.length ? money(annual) : '—';
+        if (terms) {
+          const one = amounts[0];
+          terms.textContent = !one ? leftOut(lines[0]) ? 'Left out' : 'Keep existing'
+            : one.reason ? 'Check amount' : one.how === 'month' ? money(one.cents) + ' a month' : 'Yearly';
+        }
+      }
       const by = kind => {
         const list = found.lines.filter(line => line.kind === kind && written(line))
           .map(line => lineAmount(line, mode, state.lines[line.categoryId]));
@@ -837,19 +904,77 @@ export function setupScreen(app) {
           el('p', { class: 'problem' }, `${target} already has ${existingWords(line, target)}. It is kept unless you replace it.`),
           check(`replace-${i}`, replacing(line), `Replace it (removes the ${target} month amounts too)`,
             on => set('replaceOf', on ? canonical(line.existing) : undefined))),
+        el('div', { class: 'actions' },
+          button('Rename', async () => {
+            await editCategoryDialog(app, line.categoryId);
+            app.refresh();
+          }),
+          button('Delete', async () => {
+            await deleteCategoryDialog(app, line.categoryId);
+            app.refresh();
+          }),
+          hasExisting(line) && button("Remove next year's existing amount", async () => {
+            if (!await dialog({
+              title: `Remove the ${target} amounts for ${line.label}?`, action: 'Remove',
+              body: [el('p', {}, existingWords(line, target)), undoNote('Each amount is undone on its own.')],
+            })) return;
+            await write(removeExisting, { categoryId: line.categoryId, year: target, shown: line.existing },
+              'Removing amounts…', () => 'Existing amounts removed.');
+          })),
         check(`leave-${i}`, leftOut(line), 'Leave this out', on => set('leave', on)));
+    }
+    function summary(name, lines, line) {
+      const actual = el('span', { role: 'group', 'aria-label': 'Last year ' + source });
+      const proposed = el('span', { role: 'group', 'aria-label': 'Budget ' + target });
+      const terms = line && el('small');
+      cells.push({ lines, actual, proposed, terms });
+      return el('div', { class: 'proposal-row' }, el('span', {}, name, terms,
+        line && hasExisting(line) && el('small', {}, `Existing ${target}: ${existingWords(line, target)}`)), actual, proposed);
+    }
+    const categories = new Map(app.data().categories.map(c => [c.id, c]));
+    for (const kind of ['expense', 'income']) {
+      const lines = found.lines.filter(line => line.kind === kind);
+      const title = kind === 'expense' ? 'Spending' : 'Income';
+      table.append(el('strong', { class: 'proposal-row proposal-heading' },
+        el('span', {}, title), el('span', {}, String(source)), el('span', {}, String(target))));
+      const groups = new Map();
+      for (const line of lines) {
+        let root = categories.get(line.categoryId);
+        const seen = new Set();
+        while (root && categories.has(root.parentId) && !seen.has(root.id)) {
+          seen.add(root.id);
+          root = categories.get(root.parentId);
+        }
+        const key = root?.id ?? line.categoryId;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(line);
+      }
+      for (const [id, members] of groups) {
+        const children = members.some(line => line.categoryId !== id);
+        if (children) table.append(summary(categories.get(id).name + ' total', members));
+        for (const line of members) {
+          const name = children ? categories.get(line.categoryId)?.name ?? line.label : line.label;
+          const editor = el('details', { class: children ? 'proposal-child' : '' },
+            el('summary', {}, summary(name, [line], line)), cards([row(line, positions.get(line))]),
+            button('Done', () => {
+              editor.open = false;
+              editor.querySelector('summary')?.focus();
+            }));
+          table.append(editor);
+        }
+      }
+      table.append(el('strong', {}, summary(title + ' total', lines)));
     }
     drawTotal();
     const uncategorised = found.uncategorised;
     parts.push(
-      ...(found.lines.length ? paged('lines', found.lines, row) : [el('p', {}, 'No categorised money to propose from. Categorise first.')]),
+      ...(found.lines.length ? [table] : [el('p', {}, 'No categorised money to propose from. Categorise first.')]),
       (uncategorised.outCents !== 0 || uncategorised.inCents !== 0) && el('p', { class: 'problem' },
         `Not in this budget, having no category: ${money(uncategorised.outCents)} out and ${money(uncategorised.inCents)} in.`),
-      found.leftOut.length > 0 && el('div', {}, el('p', {}, 'Not proposed:'), el('ul', { class: 'overrides' },
+      found.leftOut.length > 0 && el('details', {}, el('summary', {}, `Not proposed: ${found.leftOut.length}`), el('ul', { class: 'overrides' },
         found.leftOut.map(one => el('li', {}, `${one.label}: ${one.why}${one.actualCents === null ? '' : ` (${money(one.actualCents)})`}.`)))),
       ...(found.lines.length ? [total, undoNote('Each amount is undone on its own.'),
-        el('div', { class: 'actions' }, button(`Write the ${target} budget`, () => writeBudget(found, mode, target),
-          { class: 'button primary', 'data-action': 'write' }))] : []));
+        el('div', { class: 'actions' }, submit)] : []));
     return parts;
   }
 

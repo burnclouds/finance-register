@@ -1,0 +1,1 @@
+Step 5 uses full-width disclosure rows with wrapping descriptions above two equal year columns. Indent child descriptions only. Check year labels and figure associations in the setup DOM test and stress long content at 320px.

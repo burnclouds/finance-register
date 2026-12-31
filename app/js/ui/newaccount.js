@@ -281,11 +281,17 @@ export function newAccountFields({ state, changed }) {
     };
   }
 
+  const bitcoinSlot = el('div', { class: 'bitcoin-slot' });
+  const inside = el('div');
+  node.append(inside);
+
   function draw(ctx) {
     const main = accountPart(ctx);
+    const slot = node.hidden ? bitcoinSlot : inside;
+    if (!slot.contains(bitcoinNode)) slot.append(bitcoinNode);
     const coin = bitcoinPart(ctx);
     return { ...coin, ...main, why: main.why || coin.why, control: main.why ? main.control : coin.control };
   }
 
-  return { node, bitcoinNode, draw };
+  return { node, bitcoinSlot, draw };
 }

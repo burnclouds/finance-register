@@ -188,6 +188,7 @@ test('the payment-app export: Bitcoin offered, ticked, its cost asked for, and b
   await change(named('newType'), 'checking');
   type(named('newAmount'), '0');
   const coin = () => s.root.querySelector('.new-bitcoin');
+  assert.ok(s.root.querySelector('.new-account').contains(coin()));
   assert.equal(coin().hidden, false);
   assert.equal(named('bitcoinTransfers').checked, true);
   assert.match(coin().textContent, /Bitcoin account, “Cash App - Bitcoin”/);

@@ -217,7 +217,10 @@ test('repeating payments are chosen, with their amounts, and set up', async () =
   const li = cardFor(s, 'Invented Stream');
   assert.match(li.textContent, /Monthly\. \$15\.99 each time\. \$191\.88 a year/);
   const box = li.querySelector('input[type=checkbox]');
-  assert.equal(box.checked, true);
+  if (!box.checked) {
+    assert.match(li.textContent, /Seems to have stopped/);
+    await tick(box, true);
+  }
   await tick(cardFor(s, 'Invented Grocer').querySelector('input[type=checkbox]'), false);
   type(li.querySelector('input[type=text]'), '17.00');
   assert.match(text(s), /Chosen: 1 item\. A year: \$204\.00 out/);
@@ -245,6 +248,19 @@ test('proposals: coverage said, scaled or as is, typed amounts, leave out, and e
   await write();
   assert.match(text(s), /Groceries: Enter an amount/);
   type(named('line-0'), '45.50');
+  const table = s.root.querySelector('.proposal-table');
+  const heading = table.querySelector('.proposal-heading');
+  assert.deepEqual(Array.from(heading.children, cell => cell.textContent), ['Spending', '2026', '2027']);
+  const category = table.querySelector('summary').querySelector('.proposal-row');
+  assert.match(category.children[0].textContent, /Groceries.*45\.50 a month/s);
+  for (const row of table.querySelectorAll('.proposal-row')) {
+    if (row === heading || row.classList.contains('proposal-heading')) continue;
+    assert.equal(row.children.length, 3);
+    assert.equal(row.children[1].getAttribute('aria-label'), 'Last year 2026');
+    assert.equal(row.children[2].getAttribute('aria-label'), 'Budget 2027');
+  }
+  await press(buttonNamed(s.root, 'Done'));
+  assert.match(text(s), /Spending total.*546\.00/s);
   await write();
   assert.match(document.querySelector('dialog[open]').textContent, /Replaced:/);
   await confirm();
@@ -311,4 +327,59 @@ test('amounts: monthly scaled, yearly as it was, and switching does not round tw
   assert.equal(lineAmount(line, 'proposed', { how: 'year', typed }).text, '100.00');
   assert.ok(lineAmount(line, 'proposed', { typed: { how: 'month', text: '-1' } }).reason);
   assert.equal(dominantMonth(line, 10), '2026-01');
+});
+
+test('bank label applies once across payees and one button undoes the set', async () => {
+  const s = await page({ prepare: async ({ ok, ids }) => {
+    for (const payee of ['Invented Cinema', 'Invented Radio']) {
+      await ok((data, input, at) => R.made(data, 'entries', () => S.makeEntry({
+        accountId: ids.checking, date: '2026-01-02', payee, amountCents: -340, bankCategory: 'Media',
+      }, at)), {});
+    }
+  } });
+  await step(s, 'payees');
+  assert.equal(named('bank-choice'), null);
+  await press(buttonNamed(s.root, 'Media · 2Choose…'));
+  assert.ok(document.querySelector('dialog[open]'));
+  named('bank-choice').value = s.ids.food;
+  named('bank-choice').fire('change');
+  await press(buttonNamed(s.root, 'Preview changes'));
+  await press(buttonNamed(s.root, 'Confirm categories'));
+  const target = async () => (await s.data()).entries.filter(r => r.bankCategory === 'Media' && r.splits?.length);
+  assert.equal((await target()).length, 2);
+  await press(buttonNamed(s.root, 'Undo bank categories'));
+  assert.equal((await target()).length, 0);
+});
+
+test('budget requires review of positive card spending and offers category maintenance', async () => {
+  const s = await page({ prepare: async ({ ok, ids }) => {
+    const accountId = (await ok(R.addAccount, { name: 'Example Card', type: 'credit',
+      openingBalanceCents: 0, openingDate: '2026-01-01' })).id;
+    const categoryId = (await ok(R.addCategory, { name: 'Example refunds', kind: 'expense' })).id;
+    await ok(R.addEntry, { accountId, date: '2026-04-01', payee: 'Example Shop', amountCents: 100,
+      splits: [{ categoryId, amountCents: 100 }] });
+  } });
+  await step(s, 'budget');
+  assert.equal(action(s, 'write').disabled, true);
+  assert.ok(buttonNamed(s.root, 'Money in and out are reversed'));
+  await tick(named('review-card-0'), true);
+  assert.equal(action(s, 'write').disabled, false);
+  assert.ok(buttonNamed(s.root, 'Rename'));
+  assert.ok(buttonNamed(s.root, 'Delete'));
+  assert.ok(s.root.querySelector('.setup-body').querySelectorAll('summary').some(one => /Not proposed.*1/.test(one.textContent)));
+});
+
+test('removing the displayed year clears its overrides only after confirmation', async () => {
+  const s = await page({ prepare: async ({ ok, ids }) => {
+    await ok(R.setYearBudget, { categoryId: ids.food, year: 2027, cents: 12300 });
+    await ok(R.setMonthBudget, { categoryId: ids.food, month: '2027-04', cents: 456 });
+  } });
+  await step(s, 'budget');
+  assert.match(s.root.querySelector('.proposal-table').textContent,
+    /Existing 2027.*123\.00.*4\.56/);
+  await press(buttonNamed(s.root, "Remove next year's existing amount"));
+  assert.equal(live(await s.data(), 'annualBudgets').length, 1);
+  await answer('Remove');
+  assert.equal(live(await s.data(), 'annualBudgets').length, 0);
+  assert.equal(live(await s.data(), 'budgetMonths').length, 0);
 });

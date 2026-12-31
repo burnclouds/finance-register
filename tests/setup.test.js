@@ -431,8 +431,8 @@ test('recurring: rules only for the confirmed ones, nothing imported comes due, 
   const rule = result.data.recurringRules[0];
   assert.deepEqual(rule.template.splits, one.template.splits);
   const due = queue(result.data, '2026-07-31').due.map(item => item.date);
-  assert.equal(due.length, 1);
-  assert.ok(due[0] > one.lastDate);
+  assert.deepEqual(due, []);
+  assert.equal(rule.anchorDate, '2027-01-15');
   const again = G.recurringPayments(result.data);
   assert.equal(again.find(x => x.key === one.key).coveredBy, rule.id);
   assert.equal(again.find(x => x.key === other.key).coveredBy, null);
@@ -510,4 +510,24 @@ test('pairs: Undo with one account saved and the other import not', () => {
   assert.deepEqual(balance(result.data), balance(before));
   assert.deepEqual(classes(result.data, 'a1', OUT), ['imported', 'imported', 'imported']);
   assert.deepEqual(classes(result.data, 'a2', IN), ['imported', 'imported', 'imported']);
+});
+
+test('rewards cannot pair even with equal money out', () => {
+  const data = register({ entries: [entry('out'), entry('credit', {
+    accountId: 'a2', amountCents: 2500, payee: 'Reward points redemption',
+  })] });
+  assert.deepEqual(G.transferPairs(data).pairs, []);
+});
+
+test('card purchases shown as credits and stale series require an explicit choice', () => {
+  const data = register({ entries: charges('Example Cinema', monthly('10'), 4200) });
+  data.accounts[0].type = 'credit';
+  const [card] = G.recurringPayments(data, '2026-07-10');
+  assert.equal(card.reversed, true);
+  assert.equal(card.preselect, false);
+  assert.equal(card.nextDate, '2026-07-10');
+  const [old] = G.recurringPayments(data, '2026-12-31');
+  assert.equal(old.stopped, true);
+  assert.equal(old.preselect, false);
+  assert.equal(old.nextDate, '2027-01-10');
 });

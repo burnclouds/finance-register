@@ -30,4 +30,6 @@ Press **Budget**. **+ New budget line** adds a category with an amount. If you h
 Press **Quick Save**, and do it again whenever the button is yellow. See [Saving](register.md#saving).
 
 ## How to find help
-**Help** is in the **File** menu and on the first screen. **?** at the top opens the help for the screen you are on. Help opens in its own tab, so nothing you were typing is lost, and it works offline.
+Choose **File → Help** for the current screen. The first screen also offers **Help**. Help opens in its own tab, so nothing you were typing is lost, and it works offline.
+
+The Budget, History, Recurring, Match transfers and Paychecks buttons are above the Accounts heading and Add account.
