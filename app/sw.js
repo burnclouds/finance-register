@@ -2,7 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = 'b42f083382ee';
+const VERSION = 'e3bc6b34230e';
 const FILES = [
   './',
   'css/app.css',
@@ -13,6 +13,7 @@ const FILES = [
   'js/btc.js',
   'js/budget.js',
   'js/build.js',
+  'js/bulkcategory.js',
   'js/calc.js',
   'js/calculators.js',
   'js/categorymanage.js',
@@ -29,10 +30,16 @@ const FILES = [
   'js/importing.js',
   'js/importpreview.js',
   'js/investments.js',
+  'js/learned.js',
   'js/leaving.js',
+  'js/limits.js',
   'js/main.js',
   'js/matching.js',
   'js/money.js',
+  'js/nottransfers.js',
+  'js/paycheckcommands.js',
+  'js/paycheckdraft.js',
+  'js/paychecks.js',
   'js/payeegroups.js',
   'js/payeenames.js',
   'js/payees.js',
@@ -55,6 +62,7 @@ const FILES = [
   'js/ui/balances.js',
   'js/ui/budget.js',
   'js/ui/budgetchart.js',
+  'js/ui/bulkcategory.js',
   'js/ui/calculators.js',
   'js/ui/category.js',
   'js/ui/categoryedit.js',
@@ -72,8 +80,11 @@ const FILES = [
   'js/ui/matching.js',
   'js/ui/menu.js',
   'js/ui/namebox.js',
+  'js/ui/nevertransfer.js',
   'js/ui/newaccount.js',
   'js/ui/newentry.js',
+  'js/ui/paycheckform.js',
+  'js/ui/paychecks.js',
   'js/ui/payees.js',
   'js/ui/print.js',
   'js/ui/quantity.js',
@@ -86,6 +97,7 @@ const FILES = [
   'js/ui/savebar.js',
   'js/ui/setup.js',
   'js/ui/start.js',
+  'js/ui/suggestions.js',
   'js/ui/unsaved.js',
   'js/ui/update.js',
   'js/unsaved.js',

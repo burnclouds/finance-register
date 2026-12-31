@@ -8,6 +8,7 @@ import {
   lostConversions, manifest, missingReferences, notReAdded, possibleDoubles, reimports, strandedEntries,
 } from './schema.js';
 import { overCovered } from './budget.js';
+import { paycheckProblems } from './paychecks.js';
 
 // Only what `after` has that `before` does not.
 const fresh = (before, after) => {
@@ -25,6 +26,13 @@ export function addReimports(data) {
   return list.length ? withReimports(data, list) : null;
 }
 
+// Paychecks that do not come to zero and deposits whose paycheck is gone, as one list: {paycheckId, cents} or
+// {entryId, paycheckId}.
+const payProblems = data => {
+  const { off, loose } = paycheckProblems(data);
+  return [...off, ...loose];
+};
+
 // Problems in `after` that `before` did not have.
 export function newProblems(before, after) {
   return {
@@ -32,6 +40,7 @@ export function newProblems(before, after) {
     duplicateBankIds: fresh(duplicateBankIds(before), duplicateBankIds(after)),
     closedWithBalance: fresh(closedWithBalance(before), closedWithBalance(after)),
     overCovered: fresh(overCovered(before), overCovered(after)),
+    paychecks: fresh(payProblems(before), payProblems(after)),
   };
 }
 
@@ -93,6 +102,9 @@ export function reviewChecks({ kind, base, incoming, result, report }, lastSynce
     fileLacks: fileLacks(saved, incoming),
     weakenedMarks: weakenedMarks(saved, base, incoming, result, report),
     ...newProblems(base, final),
+    // Named unless both copies already had it: the other side may not know.
+    paychecks: fresh(payProblems(base).filter(one => payProblems(incoming).some(two => canonical(one) === canonical(two))),
+      payProblems(final)),
     lostConversions: lostConversions(base, incoming, result),
     possibleDoubles: fresh(possibleDoubles(base), possibleDoubles(final)),
     stranded: fresh(strandedEntries(base), strandedEntries(final)),

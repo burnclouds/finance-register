@@ -380,14 +380,21 @@ const count = (field, most) => ({
   write: value => (value === undefined ? '' : String(value)),
 });
 
+const day = field => ({
+  field,
+  read: text => (isDate(text) ? { ok: true, value: text } : { ok: false, reason: 'Enter a date.' }),
+  write: value => value ?? '',
+});
+
 // The optional boxes of the account form, by their name in the form.
 export const ACCOUNT_OPTIONS = {
   creditLimit: money('creditLimitCents'), aprPercent: rate('aprBps'), apyPercent: rate('apyBps'),
   termMonths: count('termMonths', 100000), statementCloseDay: count('statementCloseDay', 31), dueDay: count('dueDay', 31),
-  target: money('targetCents'),
+  target: money('targetCents'), spendByDate: day('spendByDate'),
 };
 const BY_TYPE = {
-  checking: ['apyPercent', 'target'], savings: ['apyPercent', 'target'], cash: ['target'],
+  checking: ['apyPercent', 'target'], savings: ['apyPercent', 'target'], hsa: ['apyPercent', 'target'],
+  fsa: ['spendByDate', 'target'], cash: ['target'],
   credit: ['creditLimit', 'aprPercent', 'statementCloseDay', 'dueDay'], loan: ['aprPercent', 'termMonths', 'dueDay'],
   wallet: ['target'],
 };

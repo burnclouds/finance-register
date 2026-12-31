@@ -8,6 +8,7 @@ import { linkCategoryDeletes } from './categorymanage.js';
 import { asSaved, deleteRecord, editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { canonical, groupsOf, knownKeys, ms, sameJson, specOf } from '../kit/records.js';
 import { shiftedSince, unshifted } from './balance.js';
+import { bankConfirmed, isMade } from './paycheckcommands.js';
 import { addDays, occurrences } from './recurring.js';
 import { newProblems } from './review.js';
 import { lineage, manifest, missingReferences, oneSidedMark, reimports } from './schema.js';
@@ -47,7 +48,8 @@ function savedIsNewer(spec, now, was, nowLive, wasLive) {
   return newer;
 }
 
-// {key, collection, id, kind, now, was, together, seen, goneThere?}. `kind` is 'added', 'changed', 'deleted', or one that has no
+// {key, collection, id, kind, now, was, together, seen, goneThere?}. `kind` is 'added', 'changed', 'deleted', 'linked'
+// (an added entry's link to a paycheck with no line of its own, which can be taken back alone), or one that has no
 // Undo: 'file' (the saved file holds something this device does not) and 'other' (data this version does not know).
 // `saved` is the saved copy, or null where there is none. `together` are the keys undone with this one. `goneThere`
 // marks a 'file' line whose record the saved file has deleted.
@@ -81,7 +83,7 @@ export function changeLines(data, saved) {
       if (was) add(name, null, 'file', now, was);
     } else if (!was) {
       // Settings never edited say nothing.
-      if (ms(now.updatedAt) > 0) add(name, null, 'changed', now);
+      if (groupsOf(spec).some(g => ms(now[g.time]) > 0)) add(name, null, 'changed', now);
     } else if (canonical(values(now, spec)) !== canonical(values(was, spec))) {
       add(name, null, savedIsNewer(spec, now, was, true, true) ? 'file' : 'changed', now, was);
     }
@@ -201,6 +203,108 @@ function accountsImported(entries, lines) {
   return found;
 }
 
+// ---------------------------------------------------------------- paychecks
+
+// An entry the paycheck added that the bank has not confirmed, before or now: it goes and comes back with the paycheck.
+const goesWith = (paycheckId, now, was) => Boolean(now) && isMade(now, paycheckId)
+  && [now, was].every(r => !r || (r.convertedTo === undefined && !bankConfirmed(r)));
+
+// Whether the only value that differs is which paycheck the entry is part of.
+export const onlyLink = ({ collection, kind, now, was }) => collection === 'entries' && kind === 'changed'
+  && now.paycheckId !== was.paycheckId
+  && sameValues({ ...now, paycheckId: was.paycheckId }, was, manifest.collections.entries);
+const sameValues = (a, b, spec) => canonical(values(a, spec)) === canonical(values(b, spec));
+
+// A changed paycheck and the entries it added are undone together. Of other entries only the link goes back: their
+// IDs are the line's `links`. A link change that no paycheck line covers, on an added entry, gets a line of its own.
+function paycheckLines(lines, data, saved) {
+  const entries = new Map(lines.filter(l => l.collection === 'entries').map(l => [l.id, l]));
+  const now = new Map((data.entries ?? []).map(r => [r.id, r]));
+  const was = new Map((saved?.entries ?? []).map(r => [r.id, r]));
+  const named = new Map();
+  for (const record of [...now.values(), ...was.values()]) {
+    if (record.paycheckId === undefined) continue;
+    named.set(record.paycheckId, (named.get(record.paycheckId) ?? new Set()).add(record.id));
+  }
+  const covered = new Set();
+  for (const line of lines.filter(l => l.collection === 'paychecks' && ['added', 'changed', 'deleted'].includes(l.kind))) {
+    covered.add(line.id);
+    const members = [line];
+    const links = [];
+    for (const id of [...named.get(line.id) ?? []].sort()) {
+      const [is, before, own] = [now.get(id), was.get(id), entries.get(id)];
+      if (goesWith(line.id, is, before)) {
+        if (own && own.kind !== 'file') members.push(own);
+      } else if (is && is.paycheckId !== before?.paycheckId) {
+        links.push(id);
+        if (own && onlyLink(own)) own.under = line.key;
+      }
+    }
+    const seen = canonical([members.map(l => [l.key, l.kind, l.now ?? null, l.was ?? null]), links.map(id => now.get(id))]);
+    const together = members.map(l => l.key);
+    for (const one of members) Object.assign(one, { together, seen, ofPaycheck: true });
+    line.links = links;
+  }
+  const live = liveIds(data, manifest).get('paychecks');
+  for (const line of entries.values()) {
+    const { id, kind, now: is } = line;
+    if (kind !== 'added' || line.ofPaycheck || !live.has(is.paycheckId) || covered.has(is.paycheckId)
+      || was.get(id)?.paycheckId === is.paycheckId || goesWith(is.paycheckId, is, was.get(id))) continue;
+    const key = JSON.stringify(['paylink', id]);
+    lines.push({
+      key, collection: 'entries', id, kind: 'linked', now: is, was: was.get(id), together: [key],
+      seen: canonical([key, is]),
+    });
+  }
+}
+
+// The entry put back on the paycheck it was part of at the last save, or on none. Nothing else of it changes.
+function relink(data, saved, id, paycheckId) {
+  const spec = manifest.collections.entries;
+  const before = saved.entries.find(r => r.id === id);
+  const live = liveIds(data, manifest).get('paychecks');
+  return data.entries.map(r => {
+    if (r.id !== id) return r;
+    // Moved on to another paycheck since: that one keeps it.
+    if (r.paycheckId !== paycheckId && live.has(r.paycheckId)) return r;
+    return asSaved(editRecord(r, { paycheckId: before?.paycheckId }, spec, EARLIEST), before, spec);
+  });
+}
+
+// A removed paycheck change leaves no deletion of an entry it added and that was never saved: that mark would delete
+// the same deposit typed on another device.
+function dropMade(data, saved, next, members) {
+  const kept = new Set(saved.entries.map(r => r.id));
+  const live = liveIds(data, manifest).get('entries');
+  for (const { collection, id } of members) {
+    if (collection !== 'paychecks') continue;
+    next.entries = next.entries.filter(r => kept.has(r.id) || live.has(r.id) || r.convertedTo !== undefined
+      || !isMade(r, id));
+  }
+}
+
+// Undoing something else must not take a deposit away from a paycheck.
+function takenFromPaycheck(data, saved, next, members) {
+  const spec = manifest.collections.entries;
+  const paychecks = liveIds(data, manifest).get('paychecks');
+  const live = liveIds(data, manifest).get('entries');
+  const after = liveIds(next, manifest).get('entries');
+  const was = new Map(saved.entries.map(r => [r.id, r]));
+  for (const { collection, id } of members) {
+    if (collection !== 'entries' || !live.has(id) || after.has(id)) continue;
+    const record = data.entries.find(r => r.id === id);
+    if (!paychecks.has(record.paycheckId) || members.some(one => one.id === record.paycheckId)
+      || goesWith(record.paycheckId, record, was.get(id))) continue;
+    const paycheck = data.paychecks.find(p => p.id === record.paycheckId);
+    const before = saved.paychecks?.find(p => p.id === paycheck.id);
+    const unsaved = !before || !sameValues(paycheck, before, manifest.collections.paychecks);
+    return refused('in-paycheck', unsaved ? `Undo the paycheck of ${paycheck.date} first.`
+      : was.get(id)?.paycheckId === record.paycheckId ? `Take it off the paycheck of ${paycheck.date} first.`
+        : `Undo its link to the paycheck of ${paycheck.date} first.`);
+  }
+  return null;
+}
+
 // A conversion, a cover, an import (with any account made for it), or an account with its payment rule is one change over several records, so its lines are undone together.
 function group(lines, data, saved) {
   const linked = new Map();
@@ -223,6 +327,7 @@ function group(lines, data, saved) {
     }
   }
   const made = accountsImported(entries, lines);
+  paycheckLines(lines, data, saved);
   // For each such account, one entry of its import: the way into the family from the account's line.
   const startOf = new Map();
   for (const [importId, accounts] of made) for (const account of accounts) startOf.set(account.id, imported.get(importId));
@@ -234,7 +339,7 @@ function group(lines, data, saved) {
     if (start !== undefined) {
       const family = new Set([start]);
       for (const id of family) for (const next of linked.get(id) ?? []) family.add(next);
-      members = [...family].sort().map(id => entries.get(id)).filter(Boolean);
+      members = [...family].sort().map(id => entries.get(id)).filter(one => one && !one.ofPaycheck);
       const accounts = new Set(members.flatMap(one => newImports(one).flatMap(mark => [...made.get(mark.id) ?? []])));
       members = [...[...accounts].sort((a, b) => (a.id < b.id ? -1 : 1)), ...members];
     } else if (rulesAddedWith(line, lines).length) {
@@ -497,6 +602,9 @@ export function undoLine(data, saved, shown) {
     return refused('moved', 'This changed since it was listed, so nothing was undone. Look at the list again.');
   }
   const members = line.together.map(key => lines.find(l => l.key === key));
+  if (line.kind === 'linked') {
+    return { ok: true, data: { ...data, entries: relink(data, saved, line.id, line.now.paycheckId) } };
+  }
   for (const one of members) {
     if (one.kind === 'file') return refused('in-file', NOT_HERE.file);
     if (one.kind === 'other') return refused('unknown-data', NOT_HERE.other);
@@ -528,6 +636,12 @@ export function undoLine(data, saved, shown) {
   }
   restorePaired(next, members);
   dropSources(data, saved, next, members);
+  for (const one of members.filter(m => m.collection === 'paychecks')) {
+    for (const id of one.links ?? []) next.entries = relink(next, saved, id, one.id);
+  }
+  dropMade(data, saved, next, members);
+  const taken = takenFromPaycheck(data, saved, next, members);
+  if (taken) return taken;
   next = unshifted(data, next, saved);
   return dropAdded(next, members) ?? problem(data, saved, next, members) ?? { ok: true, data: next };
 }

@@ -9,6 +9,7 @@ import {
   satsOn,
 } from './schema.js';
 import { namer } from './payeenames.js';
+import { paycheckProblems } from './paychecks.js';
 
 const liveOf = (data, name, live) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
 const exact = sum => (Number.isSafeInteger(Number(sum)) ? Number(sum) : null);
@@ -111,6 +112,8 @@ export function investmentFigures(data, accountId, year) {
 // The groups of the accounts list. A total leaves out what cannot be told, and says which.
 export const GROUPS = [
   { id: 'cash', title: 'Cash', types: ['checking', 'savings', 'cash', 'wallet'] },
+  // Apart from cash: it is for medical bills.
+  { id: 'health', title: 'Health accounts', types: ['hsa', 'fsa'] },
   { id: 'debts', title: 'Debts', types: ['credit', 'loan'] },
   { id: 'invested', title: 'Retirement and investments', types: [...INVESTMENT_TYPES, 'bitcoin'] },
 ];
@@ -197,6 +200,7 @@ export function registerView(data, accountId) {
   const names = new Map((data.accounts ?? []).map(a => [a.id, a.name]));
   const labels = categoryLabels(data);
   const goesBy = namer(data, live);
+  const payDates = new Map(liveOf(data, 'paychecks', live).map(p => [p.id, p.date]));
   const rows = [];
   for (const record of liveOf(data, 'entries', live)) {
     for (const [touched, amountCents, side] of effects(record)) {
@@ -234,6 +238,9 @@ export function registerView(data, accountId) {
         createdMs: createdMs(record),
         bankIds: bankIds(record, side, accountId),
         beforeOpening: record.date < account.openingDate,
+        ...(payDates.has(record.paycheckId) && {
+          paycheckId: record.paycheckId, paycheckDate: payDates.get(record.paycheckId),
+        }),
       });
     }
   }
@@ -396,5 +403,6 @@ export function warnings(data) {
     duplicateBankIds: duplicateBankIds(data),
     missingReferences: missingReferences(data),
     duplicateNames: duplicateNames(data, live),
+    paychecks: paycheckProblems(data),
   };
 }

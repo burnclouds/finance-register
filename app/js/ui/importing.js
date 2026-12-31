@@ -10,15 +10,17 @@ import { formatSats } from '../btc.js';
 import { bitcoinAccount, importWithAccounts, matchAccount, typeFromFile } from '../importaccount.js';
 import { statementsOf } from '../reconcile.js';
 import {
-  CLASS_WORDS, actionOf, chosen, dateChoices, itemFlags, itemMark, keptFile, moneyWords, sampleRows, startingProfile,
+  CLASS_WORDS, actionOf, chosen, classWords, dateChoices, itemFlags, itemMark, keptFile, moneyWords, paycheckNotes, sampleRows, startingProfile,
   rowMoney, runningBalances, tally, usableColumns, withColumn,
 } from '../importpreview.js';
 import { resolveName } from '../forms.js';
 import { searchCategories } from '../suggest.js';
+import { suggester } from '../learned.js';
 import { accountList, categoryLabels, registerView } from '../view.js';
 import { MONEY_TYPES, makeAccount } from '../schema.js';
 import { TYPE_NAMES, balanceText, money } from '../wording.js';
 import { categoryBox } from './category.js';
+import { offer } from './suggestions.js';
 import { newAccountFields } from './newaccount.js';
 import { combo } from './combo.js';
 import { button, dialog, el, field, select } from './dom.js';
@@ -449,7 +451,17 @@ export function importScreen(app) {
       slot.replaceChildren(button(`Category: ${text || 'Uncategorised'}`, () => open().text.focus(),
         { class: 'button small category-open' }));
     }
-    return slot;
+    // A learned or bank-named category is only offered: a row is imported without one unless this is pressed.
+    const suggestion = !text && choice?.categoryId === undefined && suggester(app.data())({ payee: item.row.payee,
+      bankCategory: item.row.bankCategory, direction: item.row.cents > 0 ? 'in' : 'out' });
+    if (!suggestion) return slot;
+    return el('div', { class: 'fields' }, slot, el('div', { class: 'budget-actions' }, offer(app, suggestion, () => {
+      choiceOf(item.index).categoryId = suggestion.categoryId;
+      keep();
+      redrawRow(item);
+      drawFooter();
+      rowNodes.get(item.index)?.querySelector('.category-open')?.focus();
+    })));
   }
 
   // Where the amounts differ, each way of matching says which one the entry keeps.
@@ -568,7 +580,7 @@ export function importScreen(app) {
         el('span', { class: `import-amount ${(row.coinOnly ? row.sats : row.cents) < 0 ? 'out' : 'in'}` }, rowMoney(row))),
       ...[
         row.memo && row.memo !== row.payee && el('span', { class: 'note' }, row.memo),
-        el('span', { class: 'badge' }, CLASS_WORDS[item.class]),
+        el('span', { class: 'badge' }, classWords(item)),
         ...itemFlags(item).map(text => el('span', { class: 'badge warn' }, text)),
         balanceLine(item.index),
         item.target && el('div', { class: 'import-target' },
@@ -608,7 +620,9 @@ export function importScreen(app) {
   }
 
   // Rows that the buttons for all rows leave to be chosen one by one.
-  const onItsOwn = item => item.class === 'repeating' || item.class === 'reused-id';
+  // A paycheck deposit dated well away is asked about too, one at a time.
+  const onItsOwn = item => item.class === 'repeating' || item.class === 'reused-id'
+    || Boolean(item.paycheck && item.dateDiffers);
 
   function bulk(action) {
     for (const item of plan.items.filter(one => !onItsOwn(one) && !(action === 'add' && one.addedHalf))) {
@@ -642,8 +656,10 @@ export function importScreen(app) {
     }
     const found = tally(plan.items, state.choices);
     const pending = plan.items.filter(item => item.row.pending).length;
-    const counts = Object.entries(CLASS_WORDS).filter(([cls]) => found.classes.has(cls))
-      .map(([cls, words]) => `${words}: ${found.classes.get(cls)}`);
+    const deposits = plan.items.filter(item => classWords(item) !== CLASS_WORDS[item.class]);
+    const counts = [...Object.entries(CLASS_WORDS).map(([cls, words]) =>
+      [words, (found.classes.get(cls) ?? 0) - deposits.filter(item => item.class === cls).length]),
+    ['May be a paycheck deposit', deposits.length]].filter(([, n]) => n).map(([words, n]) => `${words}: ${n}`);
     const parts = [
       el('p', {}, `${plural(plan.items.length, 'row')} to look at. ${counts.join('. ')}.${pending ? ` Pending: ${pending}.` : ''}`),
       el('p', { class: 'import-counts' }, `To add: ${found.add}. To match: ${found.match}. To skip: ${found.skip}. Undecided: ${found.undecided}.`),
@@ -889,6 +905,10 @@ export function importScreen(app) {
         done.coinsLeft ? ` Bitcoin movements left out: ${done.coinsLeft}.` : ''}${
         done.amountsChanged ? ` Amounts changed to the bank’s: ${done.amountsChanged}.` : ''}${
         done.held ? ` Held back and not imported: ${done.held}.` : ''}`),
+      ...paycheckNotes(data, done).map(text => el('p', { class: 'problem' }, text)),
+      done.added > 0 && data.accounts.find(a => a.id === done.accountId)?.type === 'hsa' && el('p', { class: 'note' },
+        'If some of this is your employer’s money, open the register and press Employer money on it: it is not income.')
+        || '',
       warningBox(warningLines(data, {
         duplicateNames: [], beforeOpening: [], closedWithBalance: done.closedWithBalance, doubleCounted: done.doubleCounted,
         duplicateBankIds: done.duplicateBankIds, missingReferences: done.missingReferences,

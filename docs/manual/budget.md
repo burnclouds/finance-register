@@ -82,6 +82,11 @@ The name and category then apply to later imports and to entries typed by hand. 
 
 A name belongs to a bank text, not to one entry. If you tick one entry whose text others share, such as a bare "Check", the window says how many others will be named too.
 
+### Giving several one category
+Tick payees, single entries, or press **Select all shown** (only what the search leaves), then **Set category…**. No name is needed and no group is made. The same works in setup step 3 and in an account register; see [Setting one category on many entries](register.md#setting-one-category-on-many-entries).
+
+A group's remembered category is not changed by this, so later imports still get that one. To change it, use **Name and categorise**.
+
 ### Changing a group
 - To rename it, add to it or change its category, tick it and press **Name and categorise**.
 - Saving payees is not one Undo: each entry and name has its own line under **Unsaved changes**.
@@ -95,6 +100,14 @@ A name belongs to a bank text, not to one entry. If you tick one entry whose tex
 - **Uncategorised** money is shown on its own, money out and money in apart. Money out is part of total spending; money in is part of total income.
 - Money in a category that no longer exists is shown as **Missing category**, and one that was deleted but is still used is marked **Deleted**.
 - Accounts of every kind count, closed ones too.
+
+## Take-home and Gross
+Once there is a paycheck, **Take-home** and **Gross** show under the month. Take-home (the default) counts what reaches your accounts. Gross counts gross pay as income and taxes and deductions as spending. Switching changes nothing that is stored. A pay date and its deposit in different months can make the two differ for a month.
+
+On the first switch to Gross you are offered, as separate choices, to budget your deposit's income category in Take-home only, and to add categories such as Federal tax. **Edit** on a line has **Budget counts in**. A line of the other reading shows what was spent, with no amounts to set.
+
+## Saved
+Money into savings, HSA, TSP, 401(k), IRA and investment accounts is not spending. **Saved** shows what was put in this month; **Set planned** gives an account a monthly amount.
 
 ## Carry over
 Tick **Carry over** on an expense category. Each month then starts with everything budgeted less everything spent, on that line alone, in all earlier months, counting from the first month that has a budget for it (for a yearly amount, January of that year). Overspending is carried as a negative amount. A later month with no budget still counts what was spent. Spending before the first budget is not carried. Without the tick, nothing carries. Income never carries. A parent's **with subcategories** line adds what each line carries.

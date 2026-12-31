@@ -9,6 +9,7 @@ import {
 } from '../history.js';
 import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
+import { readingTag } from './budgetchart.js';
 import { barChart, lineChart, markLabel } from './charts.js';
 import { button, el } from './dom.js';
 import { table } from './print.js';
@@ -435,14 +436,16 @@ export function historyScreen(app) {
           const whole = at.measure === 'spending' ? 0 - record.amountCents : record.amountCents;
           return card(
           el('div', { class: 'history-line' }, el('strong', {}, record.payee), el('strong', {}, money(cents))),
-          el('p', { class: 'note' }, [record.date, accounts.get(record.accountId) ?? 'missing account',
+          el('p', { class: 'note' }, [record.date,
+            record.paycheckId ? 'Paycheck' : accounts.get(record.accountId) ?? 'missing account',
             [...new Set(record.parts.map(p => (p.categoryId === null ? 'Uncategorised'
               : labels.get(p.categoryId) ?? 'Missing category')))].join(', ')].join(' · ')),
           record.memo && el('p', { class: 'note' }, record.memo),
           cents !== whole && el('p', { class: 'note' }, `Part of an entry of ${money(whole)}`),
-          record.accountId && button('Edit', () => {
+          (record.accountId || record.paycheckId) && button('Edit', () => {
             left = `edit:${record.id}`;
-            app.openEntry(record.accountId, record.id);
+            if (record.paycheckId) app.openPaycheck(record.paycheckId);
+            else app.openEntry(record.accountId, record.id);
           },
             { class: 'button small', 'data-key': `edit:${record.id}`,
               'aria-label': `Edit ${record.date} ${record.payee}` }));
@@ -466,7 +469,7 @@ export function historyScreen(app) {
     body.replaceChildren(...draw[at.level](at).flat(Infinity).filter(Boolean));
     actions.replaceChildren(...[
       at.level === 'year' && button('Export CSV', () => app.download(monthlyCsv(app.data(), at.year),
-        `category-by-month-${at.year}.csv`, 'text/csv;charset=utf-8'), { class: 'button small' }),
+        `category-by-month-${at.year}${readingTag(app.data()).file}.csv`, 'text/csv;charset=utf-8'), { class: 'button small' }),
       button('Print', () => app.print(), { class: 'button small' }),
     ].filter(Boolean));
     if (focused) keyed(focused)?.focus({ preventScroll: true });
@@ -551,7 +554,7 @@ export function historyScreen(app) {
         found.every(one => one.cents !== null) && Number.isSafeInteger(Number(sum)) ? money(Number(sum)) : 'unknown'}`),
       table('', [['Date', 'date'], 'Payee', 'Account', 'Category', 'Memo', ['Amount', 'num']],
         found.map(({ record, cents }) => [record.date, record.payee,
-          accounts.get(record.accountId) ?? 'missing account',
+          record.paycheckId ? 'Paycheck' : accounts.get(record.accountId) ?? 'missing account',
           [...new Set(record.parts.map(p => (p.categoryId === null ? 'Uncategorised'
             : labels.get(p.categoryId) ?? 'Missing category')))].join(', '), record.memo, money(cents)]))];
     },
@@ -562,7 +565,8 @@ export function historyScreen(app) {
     return {
       title: at.level === 'years' ? 'History: all years' : `History: ${at.title}`,
       notes: [at.from && `From ${at.from} to ${at.to}.`,
-        'Money moved between your accounts is not counted, only its charges.', `Printed ${today()}.`],
+        'Money moved between your accounts is not counted, only its charges.', readingTag(app.data()).words,
+        `Printed ${today()}.`],
       tables: printed[at.level](at).filter(Boolean),
     };
   }

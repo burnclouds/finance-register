@@ -221,14 +221,20 @@ const everything = () => register({
     { institution: 'Example Bank', dateCol: 'Date', payeeCol: 'Description', amountCol: 'Amount', dateFormat: 'MM/DD/YYYY' }, t(2), 'p1',
   )],
   aliases: [S.makeAlias({ name: 'EXAMPLE  Grocer #12', sameAs: 'Example Grocer' }, t(2))],
+  paychecks: [S.makePaycheck({ date: '2026-01-15', employer: 'Example Employer',
+    lines: [{ kind: 'earning', label: 'Salary', amountCents: 1000 }] }, t(2), 'pc1')],
+  notTransfers: [S.makeNotTransfer({ name: 'Example Payer' }, t(2))],
+  employers: [S.makeEmployer({ name: 'Example Employer', matchBps: 500, payFrequency: 'biweekly' }, t(2))],
+  yearLimits: [S.makeYearLimit({ year: 2026, kind: 'hsa', limitCents: 1000 }, t(2))],
 });
 
 test('the schema has every collection, and a full register round trips', () => {
-  assert.equal(S.SCHEMA_VERSION, 3);
+  assert.equal(S.SCHEMA_VERSION, 4);
   assert.equal(manifest.app, 'finance-register');
   assert.deepEqual(Object.keys(manifest.collections), [
     'accounts', 'categories', 'annualBudgets', 'budgetMonths', 'budgetCovers', 'entries', 'statementCheckpoints',
-    'recurringRules', 'importProfiles', 'aliases',
+    'recurringRules', 'importProfiles', 'aliases', 'paychecks', 'notTransfers', 'employers',
+    'yearLimits',
   ]);
   assert.deepEqual(Object.keys(manifest.singletons), ['settings']);
   const data = everything();

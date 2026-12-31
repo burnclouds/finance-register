@@ -27,7 +27,9 @@ export const select = (name, options, value, attrs = {}) => {
 
 // A modal window with a form. `submit` is async: it returns true to close, or keeps the window (and what is typed)
 // open and says why through `say`. Resolves to true if submitted, false if cancelled.
-export function dialog({ title, body = [], action = 'OK', danger = false, cancel = 'Cancel', submit = () => true }) {
+// `leave`, where given, is asked before the window is closed without submitting; true lets it close.
+export function dialog({ title, body = [], action = 'OK', danger = false, cancel = 'Cancel', submit = () => true,
+  cls = '', leave }) {
   return new Promise(resolve => {
     const problem = el('p', { class: 'problem', role: 'alert' });
     const say = text => {
@@ -36,7 +38,10 @@ export function dialog({ title, body = [], action = 'OK', danger = false, cancel
     };
     let done = false;
     let working = false;
-    const cancelButton = button(cancel, () => box.close());
+    const quit = async () => {
+      if (!leave || await leave()) box.close();
+    };
+    const cancelButton = button(cancel, quit);
     const form = el('form', {
       novalidate: true,
       onsubmit: async event => {
@@ -60,7 +65,14 @@ export function dialog({ title, body = [], action = 'OK', danger = false, cancel
     el('div', { class: 'dialog-actions' },
       cancelButton,
       el('button', { type: 'submit', class: `button primary ${danger ? 'danger' : ''}` }, action)));
-    const box = el('dialog', { 'aria-labelledby': 'dialog-title' }, form);
+    const box = el('dialog', { 'aria-labelledby': 'dialog-title', class: cls || null }, form);
+    // Escape and the back gesture ask too.
+    if (leave) {
+      box.addEventListener('cancel', event => {
+        event.preventDefault();
+        quit();
+      });
+    }
     box.addEventListener('close', () => {
       box.remove();
       resolve(done);
@@ -68,6 +80,9 @@ export function dialog({ title, body = [], action = 'OK', danger = false, cancel
     document.body.append(box);
     box.showModal();
     // A question starts on Cancel; a form on its first box.
-    (form.querySelector('.dialog-body input, .dialog-body select') ?? cancelButton).focus();
+    // One that asks before closing is long: it starts at its top, with no keyboard raised.
+    (leave ? cancelButton : form.querySelector('.dialog-body input, .dialog-body select') ?? cancelButton)
+      .focus({ preventScroll: true });
+    if (leave) box.scrollTop = 0;
   });
 }

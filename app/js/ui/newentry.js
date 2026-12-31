@@ -18,11 +18,17 @@ export function newEntry(app) {
   const added = el('p', { class: 'notice', role: 'status' });
   // On the Budget screen the same button adds a budget line instead.
   const onBudget = () => app.hash?.() === '#budget';
-  const opener = button('+ New entry', () => (onBudget() ? app.addLine() : open()),
+  const onPaychecks = () => app.hash?.() === '#paychecks';
+  // The window closes first, keeping what is typed in it.
+  const paycheck = button('Enter a paycheck', () => {
+    box.close();
+    app.openPaycheck();
+  }, { class: 'button small entry-paycheck' });
+  const opener = button('+ New entry', () => (onBudget() ? app.addLine() : onPaychecks() ? app.openPaycheck() : open()),
     { class: 'button primary new-entry', 'aria-haspopup': 'dialog' });
   const box = el('dialog', { class: 'entry-dialog', 'aria-labelledby': 'entry-title' },
     el('div', { class: 'entry-head' }, el('h2', { id: 'entry-title' }, 'New entry'), button('Close', () => box.close())),
-    failure, added);
+    paycheck, failure, added);
   box.addEventListener('close', () => {
     // A notice of a write still running stays in sight.
     for (const notice of box.querySelectorAll('.busy')) document.body.append(notice);
@@ -109,8 +115,8 @@ export function newEntry(app) {
     keepTyped: () => !form || app.drafts.keep(NEW_ENTRY, form.value()),
     refresh() {
       // It would cover the cards of the setup and matching screens.
-      opener.textContent = onBudget() ? '+ New budget line' : '+ New entry';
-      opener.hidden = !onBudget() && (!openAccounts().length || ['#setup', '#match', '#payees'].includes(app.hash?.()));
+      opener.textContent = onBudget() ? '+ New budget line' : onPaychecks() ? '+ New paycheck' : '+ New entry';
+      opener.hidden = !onBudget() && !onPaychecks() && (!openAccounts().length || ['#setup', '#match', '#payees'].includes(app.hash?.()));
       form?.syncAccounts();
     },
     // The screens are going.

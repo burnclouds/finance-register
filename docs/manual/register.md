@@ -202,6 +202,29 @@ A charge (a fee or loan interest taken out of what arrives) goes under **Transfe
 - A reconciled entry asks again before it is changed or deleted.
 - If the same entry was changed in another tab meanwhile, what you did not touch is kept as it now is. Where your change cannot be laid over the other one, the app says it was **changed elsewhere**: press **Cancel**, then **Edit** again. A delete or conversion asks again with the current values.
 
+## Paychecks, and never a transfer
+A row that is part of a paycheck has **Paycheck, date**, which opens it. Changing or deleting it says what the paycheck is then off by. While editing an entry, **Never a transfer** lists its payer: the window shows what it covers, and Match transfers has the list with **Remove**. See [Paychecks](paychecks.md).
+
+**HSA** and **FSA** accounts take ordinary entries and bank files.
+
+## Suggested categories
+A suggestion is chosen in this order:
+
+1. What you chose for this payee before, or for its group.
+2. What you have put **other payees with the same bank category** in. It takes at least three payees, and at least two thirds of them, agreeing. Payees are counted, not entries, so one busy payee cannot decide it; names that differ only in store numbers count once; each payee counts its latest choice. Money in and money out are counted apart. The reason is shown, for example **You put 10 other Restaurants payees in Dining out.**
+3. A category named like the bank's category.
+
+It is worked out from your entries each time, so it changes as you categorise. Nothing is stored for it, and a suggestion is never applied until you press it. The bank's category comes from imported files (see [Importing](import.md)), so entries typed by hand have none of their own.
+
+It is offered as a **Use …** button on setup step 3, the **Payees** screen, the import preview, a new or edited entry, and **Set category…** (when all the ticked entries with no category have the same suggestion). On setup step 3 and **Payees**, a button such as **Dining out: 5 payees…** lists every payee with that suggestion. Untick any you do not want, then press **Apply**. Only entries with no category that are not reconciled are changed.
+
+## Setting one category on many entries
+Press **Select entries**, tick rows (or **Select all shown**, which takes only the rows on screen, after any search or filter), then **Set category…**. Press **Done selecting** to stop. The **Payees** screen and budget setup step 3 have the same **Set category…**.
+
+The window says how many entries will get the category. If some already have another, or are reconciled, you are asked before anything is written. Reconciled entries stay reconciled. Split entries, transfers, and value or Bitcoin records are left as they are, and counted. Retirement, investment and Bitcoin accounts have no **Select entries**.
+
+**Undo.** There is no single Undo for the lot: each entry has its own line under **Unsaved changes**. Undo goes back to the saved file, so for an entry added or imported since the last save it removes the entry, or the whole import, not only the category. A Quick Save empties the list.
+
 ## Years
 The register shows this calendar year, which is also the tax year. Everything stays in the one register file: nothing is deleted or moved at New Year, and balances do not change. Entries dated after this year also stay in the register.
 

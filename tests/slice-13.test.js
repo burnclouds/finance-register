@@ -30,18 +30,19 @@ const now = () => new Date(clock += 1000);
 // ---------------------------------------------------------------- the upgrade
 
 test('the schema version and the shape of the data are pinned together', () => {
-  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest)], [3, '984a6a42cb5aefba']);
+  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest)], [4, '4d9b67417d01d59c']);
 });
 
 const strip = text => ({ ...JSON.parse(text), schemaVersion: undefined, kitVersion: undefined });
 
-test('a version 2 file opens as version 3 with nothing else changed, the same every time', () => {
+test('a version 2 file opens as version 4 with only the four empty lists added, the same every time', () => {
   for (const name of ['slice-13-v2', 'slice-13-v2-a', 'slice-13-v2-b']) {
     const found = parse(read(name), manifest);
     assert.equal(found.ok, true, found.message);
-    assert.deepEqual([found.upgradedFrom, found.data.schemaVersion, found.warnings], [2, 3, []]);
+    assert.deepEqual([found.upgradedFrom, found.data.schemaVersion, found.warnings], [2, 4, []]);
     assert.equal(serialize(found.data), serialize(parse(read(name), manifest).data));
-    assert.deepEqual({ ...found.data, schemaVersion: undefined, kitVersion: undefined }, strip(read(name)));
+    assert.deepEqual({ ...found.data, schemaVersion: undefined, kitVersion: undefined },
+      { ...strip(read(name)), paychecks: [], notTransfers: [], employers: [], yearLimits: [] });
   }
   const expected = JSON.parse(read('slice-13-v2-expected'));
   assert.deepEqual(figures(parse(read('slice-13-v2'), manifest).data), expected.figures);
@@ -51,11 +52,11 @@ test('a version 2 file opens as version 3 with nothing else changed, the same ev
   assert.deepEqual(figures(merged.result), expected.merged);
 });
 
-test('a version 1 file opens as version 3 with every budget, balance and mark as before', () => {
+test('a version 1 file opens as version 4 with every budget, balance and mark as before', () => {
   for (const label of ['4738db7', 'tree']) {
     const found = parse(read(`slice-9-v1-${label}`), manifest);
     assert.equal(found.ok, true, found.message);
-    assert.deepEqual([found.upgradedFrom, found.data.schemaVersion], [1, 3]);
+    assert.deepEqual([found.upgradedFrom, found.data.schemaVersion], [1, 4]);
     assert.deepEqual(figures(found.data), JSON.parse(read(`slice-9-v1-${label}-expected`)).figures);
   }
 });

@@ -101,7 +101,8 @@ export const moneyWords = cents => (cents < 0 ? `Money out ${money(0 - cents)}` 
 // What of an item the user's choice rests on: if this differs, the choice no longer applies.
 export const itemMark = item => JSON.stringify([item.class, item.target?.id ?? null, item.target?.side ?? null,
   Boolean(item.carry), Boolean(item.repeatedId), Boolean(item.reused), Boolean(item.deletedBefore), item.splits,
-  ...(item.class === 'repeating' ? [item.target.cents, item.target.status, item.choices] : [])]);
+  ...(item.class === 'repeating' ? [item.target.cents, item.target.status, item.choices] : []),
+  ...(item.paycheck ? [item.paycheck.id] : [])]);
 
 export const CLASS_WORDS = {
   imported: 'Already imported',
@@ -114,6 +115,22 @@ export const CLASS_WORDS = {
   moved: 'Already on an entry in another account',
   entered: 'Same quantity of Bitcoin entered by hand',
 };
+
+// The class in words. A paycheck's deposit is not called a repeating entry.
+export const classWords = item => (item.paycheck && ['possible', 'maybe', 'repeating'].includes(item.class)
+  ? `May be a deposit of the paycheck of ${item.paycheck.date}` : CLASS_WORDS[item.class]);
+
+// Said after an import: `done` is what `applyImport` returned, `data` what was written.
+export function paycheckNotes(data, { paychecks = [], unmatchedPaycheck = [] }) {
+  return [
+    ...(unmatchedPaycheck.length ? ['A paycheck deposit in this account is still not matched.'] : []),
+    ...paychecks.filter(one => one.paycheckId !== undefined && one.entryId === undefined && one.cents !== null).map(one => {
+      const date = data.paychecks.find(p => p.id === one.paycheckId)?.date;
+      return `The paycheck of ${date} is now ${one.cents > 0 ? `short by ${money(one.cents)}: not all of the gross is `
+        + 'accounted for' : `over by ${money(0 - one.cents)}: more is listed than the gross`}.`;
+    }),
+  ];
+}
 
 export function itemFlags(item) {
   return [

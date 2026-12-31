@@ -434,6 +434,48 @@ fieldset.include-question .check { margin-bottom: 0.6rem; }
 .new-from p, .new-agrees p { margin: 0.25rem 0; }
 
 /* Payees: the action stays in reach down a long list; long bank texts wrap. */
-.payee-act { position: sticky; top: 0; z-index: 1; padding: .35rem 0; background: var(--sheet); }
+
 .payees li { overflow-wrap: anywhere; }
 .payees .check input { flex: none; }
+
+/* The paycheck window: the difference stays at the top and the buttons at the bottom while the rows scroll. */
+dialog.paycheck-dialog { padding: 0 .6rem; scroll-padding-block: 6rem 8rem; }
+.paycheck-dialog h2 { padding-top: .75rem; }
+.paycheck-dialog .dialog-body { margin-top: .25rem; }
+.paycheck-dialog .dialog-actions { position: sticky; bottom: 0; z-index: 3; flex-wrap: nowrap; margin: 0; padding-block: .5rem; background: var(--sheet); border-top: 1px solid var(--rule); }
+.paycheck-dialog .dialog-actions .button { flex: 1 1 0; }
+.paycheck-dialog form > .problem { position: sticky; bottom: 4rem; z-index: 3; margin: 0; padding: .35rem 0; background: var(--sheet); }
+.pay-diff { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .75rem; padding: .3rem .5rem; border: 2px solid var(--accent); border-radius: 8px; background: var(--sheet); font-variant-numeric: tabular-nums; }
+.pay-diff span { font-size: .85rem; }
+.pay-diff.uneven { border-color: var(--warn-ink); background: var(--warn-paper); color: var(--warn-ink); }
+.pay-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; min-width: 0; }
+.pay-form h3 { margin: .5rem 0 0; font-size: 1.05rem; }
+.pay-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; padding: .45rem; border: 1px solid var(--rule); border-radius: 8px; }
+.pay-row .check, .pay-row .note { margin: 0; }
+.pay-line { display: flex; align-items: flex-end; gap: .4rem; }
+.pay-line > :first-child { flex: 1 1 0; min-width: 0; }
+.pay-line > input[name=amount] { flex: 0 0 8.25rem; text-align: right; font-variant-numeric: tabular-nums; }
+.pay-line > .button { flex: none; }
+.pay-fixed { align-self: center; }
+.pay-remove { min-width: 44px; padding-inline: .5rem; }
+.pay-add { justify-self: start; }
+.pay-candidates:empty { display: none; }
+.pay-candidate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; margin-top: .25rem; }
+.paychecks { min-width: 0; }
+.paychecks .budget-total h4, .paychecks h4 { margin: 0; }
+.pay-sums { margin: .25rem 0; font-variant-numeric: tabular-nums; }
+.pay-sums div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .75rem; }
+.pay-sums dd { margin: 0; }
+.reading .actions { margin: .5rem 0 0; }
+.entry-paycheck { margin-block: .25rem; }
+
+/* Ticking many and giving them one category. The bar holds to the top, clear of the New entry button below. */
+.bulk-bar { position: sticky; top: 0; z-index: 2; padding: .35rem 0; background: var(--paper); }
+.bulk-bar p { margin: 0 0 .25rem; }
+.bulk-bar p:empty { display: none; }
+.bulk-bar .button { padding-inline: .6rem; font-size: .9rem; }
+.select-toggle { margin-block: .25rem; }
+.bulk-bar:not([hidden]) ~ * :is(input, button) { scroll-margin-top: 13rem; }
+.r-date.check { gap: .25rem; white-space: nowrap; }
+@media (min-width: 640px) { .r-date.check { flex-direction: column; align-items: flex-start; justify-content: center; } }
+.pick-entries { list-style: none; padding-left: 0; }

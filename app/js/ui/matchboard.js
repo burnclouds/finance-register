@@ -25,7 +25,8 @@ export function matchCards({ found, words, item, on, limits, redraw }) {
   }
 
   const side = (id, heading, name) => el('div', { class: 'match-side' }, item(id, heading),
-    button(words.away, () => on.away(id), { class: 'button small', name }));
+    el('div', { class: 'budget-actions' }, button(words.away, () => on.away(id), { class: 'button small', name }),
+      on.never && button('Never a transfer', () => on.never(id), { class: 'button small', name: `never-${name}` })));
 
   // The candidates to choose from. `shown` are the two items the card shows: only what differs is said again.
   function choices(options, name, shown, chosen) {

@@ -64,7 +64,7 @@ A CSV file needs its columns matched to the register. The screen shows **Columns
 
 **Balance after each row** is a running balance column, used only to work out a new account's opening balance. It is chosen from the heading and not remembered.
 
-**Category** is the bank's own category for the row. It is kept on the entry as a hint and does not choose your category. If the file has a column called "Category" or "Transaction Category" it is picked for you, even if you chose **None** last time.
+**Category** is the bank's own category for the row. It is kept on the entry and does not choose your category by itself; a row with none is offered a [suggested category](register.md#suggested-categories) learned from it, to press if you want it. If the file has a column called "Category" or "Transaction Category" it is picked for you, even if you chose **None** last time.
 
 **Bank ID** is for a transaction ID that is unique to each row, not a cheque number. If the same value appears on rows with different dates or amounts, the column is not used or remembered, and the screen says so. A column of numbers that only repeat in a later file cannot be detected, so choose it with care.
 
@@ -114,6 +114,9 @@ A row with a missing or unreadable amount or date is held back, with the reason 
 Importing one export on two devices before syncing makes one set of entries, also where one device read the CSV and the other the OFX, as long as both give a transaction the same date. Where the two formats date it 1 to 3 days apart, it becomes two entries. The sync review names them as one bank transaction; delete one. Rows more than 3 days apart are taken to be two payments.
 
 Sync every device after updating the app, before importing on two of them. The same row imported once by the old version and once by the new one is also two entries, named in the same way.
+
+## Paychecks and payers that are never a transfer
+A paycheck's deposit is matched up to 10 days away, and the row says which paycheck. **Never a transfer** (on Match transfers, or when editing an entry) stops new transfer suggestions for that payer. A transfer you typed, or one a repeating item posted, is still offered to an imported row, so that the money is not counted twice.
 
 ## Import
 **Import** writes all the choices at once. It is refused while a row is undecided, and it says how many rows still need a choice. If the register changed after the preview, nothing is written and the screen asks you to look at the rows again.

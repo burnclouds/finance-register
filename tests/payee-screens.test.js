@@ -7,6 +7,7 @@ import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import * as C from '../app/js/categorymanage.js';
 import * as P from '../app/js/payeegroups.js';
+import * as PC from '../app/js/paycheckcommands.js';
 import { startApp } from '../app/js/ui/start.js';
 import { buttonNamed, click, document, install, settle, type } from './dom-stub.js';
 
@@ -116,6 +117,35 @@ test('a budget line is moved and then deleted from its Edit window', async () =>
   await settle(() => !document.querySelector('dialog'));
   assert.equal(row(s.food), undefined);
   assert.ok(row(s.fun));
+});
+
+test('a line used only by a paycheck says so, and asks where its lines go', async () => {
+  const s = await page('#budget');
+  const tax = (await s.ok(R.addCategory, { name: 'Sample Tax' })).id;
+  const pay = (await s.ok(R.addCategory, { name: 'Sample Pay', kind: 'income' })).id;
+  await s.ok(PC.savePaycheck, {
+    date: '2026-02-13', employer: 'Example Co', deposits: [], lines: [
+      { kind: 'earning', label: 'Salary', amountCents: 100, categoryId: pay },
+      { kind: 'tax', label: 'Tax', amountCents: 100, categoryId: tax },
+    ],
+  });
+  // Drawn again, so that the categories just added are listed.
+  click(buttonNamed(rows(s).find(r => r.getAttribute('data-id') === s.food), 'Edit'));
+  await settle(() => document.querySelector('dialog'));
+  click(buttonNamed(document.querySelector('dialog'), 'Update'));
+  await settle(() => !document.querySelector('dialog'));
+  click(buttonNamed(rows(s).find(r => r.getAttribute('data-id') === tax), 'Edit'));
+  await settle(() => document.querySelector('dialog'));
+  click(buttonNamed(document.querySelector('dialog'), 'Delete…'));
+  await settle(() => document.querySelector('dialog')?.querySelector('[name=to]'));
+  assert.match(document.querySelector('dialog').textContent, /It has 1 paycheck\./);
+  click(buttonNamed(document.querySelector('dialog'), 'Delete'));
+  await settle();
+  assert.match(document.querySelector('dialog').textContent, /Choose where these go/);
+  choose(box('to'), s.food);
+  click(buttonNamed(document.querySelector('dialog'), 'Delete'));
+  await settle(() => !document.querySelector('dialog'));
+  assert.equal((await s.data()).paychecks[0].lines[1].categoryId, s.food);
 });
 
 // Through the store, which refuses writes the logic alone would take.

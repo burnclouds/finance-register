@@ -10,6 +10,8 @@ import { accountList } from '../view.js';
 import { balanceText, droppedLines, money } from '../wording.js';
 import { button, dialog, el, field, input, select } from './dom.js';
 import { matchCards } from './matchboard.js';
+import { notTransferList, removeNotTransfer } from '../nottransfers.js';
+import { neverDialog } from './nevertransfer.js';
 
 const HAND = 20;
 const note = (...text) => el('p', { class: 'note' }, ...text);
@@ -352,6 +354,17 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
     return box;
   }
 
+  function neverPart() {
+    const list = notTransferList(app.data());
+    if (!list.length) return false;
+    return el('div', {}, el('h4', {}, `Never a transfer (${list.length})`),
+      el('ul', { class: 'budget-rows' }, list.map((one, i) => el('li', { class: 'budget-row' },
+        el('p', {}, one.name),
+        note(`${plural(one.count, 'entry', 'entries')}${one.marked.length ? `, ${one.marked.length} already marked` : ''}`),
+        button('Remove', () => write(removeNotTransfer, { name: one.name }, 'Removing…', () => `${one.name} removed.`),
+          { class: 'button small', name: `never-remove-${i}`, 'aria-label': `Remove ${one.name} from never a transfer` })))));
+  }
+
   function asidePart(data) {
     const live = liveIds(app.data(), manifest).get('entries');
     const { refused, dismissed } = app.aside.get();
@@ -395,6 +408,10 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
           setAside(aside => aside.refused.push(key(one.a, one.b)));
         },
         away: notHere,
+        never: async id => {
+          const entry = app.data().entries.find(r => r.id === id);
+          if (await neverDialog(app, entry.payee || entry.memo || '')) redraw();
+        },
         setAside: id => setAside(aside => aside.dismissed.push(id)),
       },
       limits,
@@ -423,6 +440,7 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
       handPart(data),
       markedPart(),
       asidePart(data),
+      neverPart(),
     ].filter(Boolean);
   };
 }

@@ -2,6 +2,8 @@
 
 ## Open
 
+- [Learned category suggestions](handoff/category-suggestions-2026-12-31.md): learned from the owner’s choices by bank category; apply-to-all on setup step 3 and Payees. all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
+- [One category for many ticked entries](handoff/bulk-category-2026-12-31.md): Payees, setup step 3 and register; all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Category names, budget-line button, Edit and Delete](handoff/category-names-budget-lines-2026-12-31.md): built, all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Budget lines and payee groups](handoff/payees-budget-lines-2026-12-31.md): move and delete lines, payee screen with names, categories and rules; built in a worktree, all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Slice 15 transfer matching](handoff/slice-15-2026-12-30.md): matching screen, mark/unmark, other half not here; built, 1178 tests pass; not committed, not reviewed.
@@ -85,6 +87,12 @@
 - [Slice 14](handoff/slice-14-2026-12-30.md), Bitcoin, retirement and investment accounts, default names, preview balances (2026-12-30; built, uncommitted, not reviewed). Next: review.
 - [Tap the version to check for an update](handoff/version-check-2026-12-30.md) (2026-12-30; built, uncommitted, not reviewed). Next: review.
 - [Version and build line](handoff/version-line-2026-12-30.md) (2026-12-30; built, uncommitted, not reviewed). Next: review.
+- [Slice 16 task 1, paycheck format](handoff/slice-16-task1-2026-12-30.md) (2026-12-30; built, uncommitted, not reviewed). Do not deploy. [Plan](superpowers/plans/2026-12-30-slice-16-paychecks.md). Next: the HSA question, then task 2.
+- [Slice 16 task 2, the two readings and Saved](handoff/slice-16-task2-2026-12-31.md) (2026-12-31; built, uncommitted, not reviewed). One new stored field. Next: task 2b or 3.
+- [Slice 16 task 2b, HSA, FSA, TSP and limit helpers](handoff/slice-16-task2b-2026-12-31.md) (2026-12-31; logic only, built, uncommitted, not reviewed). Next: task 3.
+- [Slice 16 task 3, commands, Undo and review](handoff/slice-16-task3-2026-12-31.md) (2026-12-31; built, uncommitted, not reviewed). One new stored field, `limitYear`. Next: task 4, then 5.
+- [Slice 16 task 4: import and matching, never a transfer](handoff/slice-16-task4-2026-12-31.md): built, not reviewed.
+- [Slice 16 task 5: screens and manual](handoff/slice-16-task5-2026-12-31.md) (2026-12-31; built, uncommitted, not reviewed). Next: review, a real phone.
 
 ## Closed
 

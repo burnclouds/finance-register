@@ -5,7 +5,7 @@ import { DEBT_TYPES } from './register.js';
 import { categoryLabels } from './view.js';
 
 export const TYPE_NAMES = {
-  checking: 'Checking', savings: 'Savings', credit: 'Credit card', cash: 'Cash', loan: 'Loan',
+  checking: 'Checking', savings: 'Savings', hsa: 'HSA', fsa: 'FSA', credit: 'Credit card', cash: 'Cash', loan: 'Loan',
   wallet: 'Payment app or store balance', '401k': '401(k)', tsp: 'TSP', ira: 'IRA',
   investment: 'Investment or brokerage', bitcoin: 'Bitcoin',
 };
@@ -26,7 +26,8 @@ export const FIELD_NAMES = {
   openingCostUnknown: 'opening dollar cost not given', priceCents: 'price per Bitcoin', priceDate: 'date of the price',
   iraKind: 'kind of IRA', sats: 'quantity of Bitcoin', fromSats: 'quantity of Bitcoin sold',
   toSats: 'quantity of Bitcoin bought', flow: 'kind of balance record',
-  creditLimitCents: 'credit limit', targetCents: 'target', aprBps: 'interest rate', apyBps: 'yield',
+  creditLimitCents: 'credit limit', targetCents: 'target', plannedSavingCents: 'planned saving', spendByDate: 'spend-by date',
+  taxTreatment: 'traditional or Roth', aprBps: 'interest rate', apyBps: 'yield',
   termMonths: 'term', statementCloseDay: 'statement closing day', dueDay: 'due day', closedDate: 'closing date',
   date: 'date', amountCents: 'amount', chargeCents: 'charge', chargeCategoryId: 'charge category',
   accountId: 'account', fromAccountId: 'account', toAccountId: 'other account', payee: 'payee', memo: 'memo',
@@ -50,6 +51,7 @@ function droppedLine({ field, value, why }, data) {
   const side = /^(from|to)(?=[A-Z])/.exec(field)?.[1];
   const what = () => {
     if (field === 'payee') return `Payee "${value}"`;
+    if (field === 'limitYear') return `Counts toward the year ${value}`;
     if (field === 'memo') return `Memo "${value}"`;
     if (field === 'splits') {
       return `Categories ${value.map(s => `${labels.get(s.categoryId) ?? s.categoryId} ${money(s.amountCents)}${

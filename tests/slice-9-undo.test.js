@@ -586,16 +586,16 @@ test('stored version 1 data is never written out as version 1', async () => {
   await resave(t);
   await putRaw(d, asV1(file.text));
   done(await t.saving.quickSave());
-  assert.equal(version(file.text), 3);
+  assert.equal(version(file.text), 4);
   await putRaw(d, asV1(file.text));
   await t.saving.saveCopy();
-  assert.equal(version(t.downloads.at(-1).text), 3);
+  assert.equal(version(t.downloads.at(-1).text), 4);
   const fresh = fakeFile('new.json');
   done(await t.saveAs(fresh));
-  assert.equal(version(fresh.text), 3);
+  assert.equal(version(fresh.text), 4);
 });
 
-test('a version 1 file, with everything else version 1, is written as version 3 with nothing asked', async () => {
+test('a version 1 file, with everything else version 1, is written as version 4 with nothing asked', async () => {
   const { d, t, account, file } = await saved();
   await add(t, account, 'One');
   await resave(t);
@@ -605,7 +605,7 @@ test('a version 1 file, with everything else version 1, is written as version 3 
   const id = (await t.store.getDevice('files')).current;
   assert.ok((await t.store.setLastSaved(`target:${id}`, old)).ok);
   done(await t.saving.quickSave());
-  assert.equal(version(file.text), 3);
+  assert.equal(version(file.text), 4);
 });
 
 test('two imports noted on an entry, then Quick Save onto the older file: nothing is asked', async () => {
@@ -861,5 +861,5 @@ test('stored version 2 data is never written out as version 2', async () => {
   await resave(t);
   await putRaw(d, `${JSON.stringify({ ...JSON.parse(file.text), schemaVersion: 2 }, null, 2)}\n`);
   done(await t.saving.quickSave());
-  assert.equal(version(file.text), 3);
+  assert.equal(version(file.text), 4);
 });

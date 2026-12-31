@@ -35,7 +35,7 @@ for (const label of FIXTURES) {
   test(`the version 1 file from ${label} opens, and every budget, balance and mark reads as before`, () => {
     const found = loaded(label);
     assert.equal(found.upgradedFrom, 1);
-    assert.equal(found.data.schemaVersion, 3);
+    assert.equal(found.data.schemaVersion, 4);
     assert.deepEqual(found.warnings, []);
     assert.deepEqual(figures(found.data), JSON.parse(read(`${label}-expected`)).figures);
   });
@@ -48,6 +48,11 @@ for (const label of FIXTURES) {
     const strip = data => ({
       ...data,
       schemaVersion: undefined,
+      // Empty lists of version 4.
+      paychecks: data.paychecks?.length || undefined,
+      notTransfers: data.notTransfers?.length || undefined,
+      employers: data.employers?.length || undefined,
+      yearLimits: data.yearLimits?.length || undefined,
       budgetCovers: data.budgetCovers.map(({ inAmounts, ...cover }) => cover),
       categories: data.categories.map(({ rolloverUpdatedAt, archivedUpdatedAt, ...category }) => category),
     });
@@ -106,7 +111,7 @@ test('a version 1 file without a list of covers gains an empty one', () => {
 });
 
 test('the schema version and the shape of the data are pinned together', () => {
-  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest), S.KIT_VERSION], [3, '984a6a42cb5aefba', '0.5.0']);
+  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest), S.KIT_VERSION], [4, '4d9b67417d01d59c', '0.5.0']);
 });
 
 // ---------------------------------------------------------------- a register
@@ -548,7 +553,7 @@ test('upgraded data can be stored, changed and merged through the store', async 
   assert.equal(review.result.categories.find(c => c.id === category.id).name, 'Renamed');
 });
 
-test('version 1 data stored on the device loads with the same figures and is written as version 2', async () => {
+test('version 1 data stored on the device loads with the same figures and is written as version 4', async () => {
   const backend = memoryBackend({ data: read('tree') });
   const store = openStore({ manifest, backend, now });
   const found = await store.load();
@@ -558,7 +563,7 @@ test('version 1 data stored on the device loads with the same figures and is wri
   const result = await R.run(store, R.editCategory, { id: category.id, name: 'Renamed' }, now());
   assert.equal(result.ok, true, result.message);
   const text = (await store.exportText()).text;
-  assert.equal(JSON.parse(text).schemaVersion, 3);
+  assert.equal(JSON.parse(text).schemaVersion, 4);
   assert.deepEqual(figures(parse(text, manifest).data), JSON.parse(read('tree-expected')).figures);
 });
 

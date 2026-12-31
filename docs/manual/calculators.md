@@ -48,3 +48,5 @@ A payment rule into a credit card has no such box; edit the accepted entry in th
 - **Already saved** is what you type; it is not taken from an account.
 
 Months after your last entries are not counted, and the window says through which month entries go if that is before last month. A month with no entries between others counts as $0.00 in the average, so gaps give a goal that is too low. Enter your expenses yourself if your entries are incomplete.
+
+**Emergency savings** are always worked out in Take-home: payroll tax is not an expense to save for.

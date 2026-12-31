@@ -55,3 +55,6 @@ In two-series charts the second series is drawn differently as well as in anothe
 ### Trends
 - **Rolling 12 months**: for each finished month, the spending and income of the 12 months ending then. The month of your first record counts only if that record is on the 1st. A point needs entries in all 12 months, so the line breaks around an empty month. Until there is one, the page says there is not enough yet.
 - **Typical year**: average spending for January, February and so on, over complete years. The first year of your records and the current year are left out. A month is averaged over the years that have entries in it. Press a bar to see that month in each of those years.
+
+## Paychecks
+In the Gross reading of the budget, history counts each paycheck (**Edit** opens it) in place of its deposits. The export's file name says which reading it is.

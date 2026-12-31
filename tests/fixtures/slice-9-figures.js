@@ -38,6 +38,8 @@ export function figuresOf(data, { budget, schema, merge }) {
     balances: Object.fromEntries(data.accounts.map(a => [a.id, schema.accountBalanceCents(data, a.id)])),
     marks: Object.fromEntries(data.entries.filter(r => live.get('entries').has(r.id)).map(r => [r.id,
       (r.type === 'transfer' ? ['from', 'to'] : ['status']).map(group => merge.effectiveMark(r, spec, group))])),
-    live: Object.fromEntries([...live].map(([name, ids]) => [name, [...ids].sort()])),
+    // The lists of version 4 are left out: the figures made before it do not name them.
+    live: Object.fromEntries([...live].filter(([name]) => !['paychecks', 'notTransfers', 'employers', 'yearLimits'].includes(name))
+      .map(([name, ids]) => [name, [...ids].sort()])),
   };
 }

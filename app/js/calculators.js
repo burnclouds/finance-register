@@ -5,9 +5,11 @@ import {
   amortization, compareLoans, emergencyPredictor, extraPayments, loanPayment, MAX_MONTHS, payoffTime, savingsGoal,
   savingsGrowth,
 } from './calc.js';
+import { liveIds } from '../kit/merge.js';
 import { parseRate, plain } from './forms.js';
 import { filled, historyRecords, monthRange } from './history.js';
 import { formatCents, parseCents } from './money.js';
+import { manifest } from './schema.js';
 
 export const MAX_COMPARED = 4;
 const blank = text => String(text ?? '').trim() === '';
@@ -346,7 +348,8 @@ const shiftMonth = (month, by) => {
 // Up to twelve months, oldest first, ending with the last complete month that has entries:
 // [{month, expenseCents, netCents, count}]. A quiet month before that end is zeros. A month before the records start is left out, as is the first one unless they start on its first day.
 export function predictorHistory(data, today) {
-  const records = historyRecords(data);
+  // Take-home whatever the budget shows: tax held from pay is not an expense to save for.
+  const records = historyRecords(data, 'takeHome');
   if (!records.length) return [];
   const first = records[records.length - 1].date;
   const current = today.slice(0, 7);
@@ -359,10 +362,23 @@ export function predictorHistory(data, today) {
   for (let month = starts > earliest ? starts : earliest; month < end; month = shiftMonth(month, 1)) {
     periods.push({ month, ...monthRange(month) });
   }
-  return filled(records, periods).map(period => ({
+  // Money in an HSA or FSA is not emergency savings, so what goes into one is not saved for that. Bills paid from it
+  // are still expenses.
+  const health = new Set((data.accounts ?? []).filter(a => a.type === 'hsa' || a.type === 'fsa').map(a => a.id));
+  const rest = filled(records.filter(record => !health.has(record.accountId)), periods);
+  // A transfer counts nothing but its charge, so what one moved into or out of them is taken off or put back.
+  const live = liveIds(data, manifest).get('entries');
+  const moved = new Map();
+  for (const record of data.entries ?? []) {
+    if (record.type !== 'transfer' || !live.has(record.id)) continue;
+    const way = Number(health.has(record.toAccountId)) - Number(health.has(record.fromAccountId));
+    const month = record.date.slice(0, 7);
+    moved.set(month, (moved.get(month) ?? 0) + way * (record.amountCents - (record.chargeCents ?? 0)));
+  }
+  return filled(records, periods).map((period, i) => ({
     month: period.month, count: period.count,
     expenseCents: period.count ? period.spendingCents : 0,
-    netCents: period.count ? period.netCents : 0,
+    netCents: (rest[i].count ? rest[i].netCents : 0) - (moved.get(period.month) ?? 0),
   }));
 }
 
@@ -406,7 +422,8 @@ function predictor(values, { history, today }) {
   out.table = {
     title: 'Months from history',
     note: through + 'Expenses are spending as History counts it, and saving is income less that spending. Money moved between '
-      + 'your own accounts, loan principal and card payments included, is not counted; transfer charges are.',
+      + 'your own accounts, loan principal and card payments included, is not counted; transfer charges are. Pay is counted '
+      + 'as what reaches your accounts, so tax and deductions held from it are not expenses here.',
     columns: ['Month', 'Expenses', 'Income less spending', 'Entries'],
     count: months.length,
     cells: i => {

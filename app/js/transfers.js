@@ -4,6 +4,7 @@
 import { effectiveMark, liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { board } from './matching.js';
+import { neverTransfer } from './nottransfers.js';
 import { ends, possiblePair } from './setup.js';
 import { PAIR_DAYS, manifest, normalizePayee, possibleDoubles } from './schema.js';
 import { registerView } from './view.js';
@@ -66,7 +67,8 @@ function evidence(out, into, context) {
 // `year` keeps pairs with an end in it. `refused` and `dismissed` are what was said not to be a transfer.
 export function transferBoard(data, { year, picks = {}, refused = [], dismissed = [] } = {}) {
   const live = liveIds(data, manifest);
-  const all = ends(data, live);
+  const never = neverTransfer(data);
+  const all = ends(data, live).filter(r => !never(r));
   const usable = all.filter(r => !reconciled(r))
     .sort((a, b) => compare(a.date, b.date) || compare(a.createdAt, b.createdAt) || compare(a.id, b.id));
   const inYear = r => year === undefined || r.date.startsWith(`${year}-`);

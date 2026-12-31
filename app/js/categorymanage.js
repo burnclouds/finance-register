@@ -18,6 +18,7 @@ const liveOf = (data, name, live) => (data[name] ?? []).filter(r => live.get(nam
 const ANNUAL = /^ab:(\d{4}):(.+)$/s;
 const MONTHLY = /^bm:(\d{4}-\d\d):(.+)$/s;
 const splitsOn = (splits, id) => (splits ?? []).some(s => s.categoryId === id);
+const inLines = (paycheck, id) => splitsOn(paycheck.lines, id);
 
 const replace = (data, name, record) => ({ ...data, [name]: data[name].map(r => (r.id === record.id ? record : r)) });
 const drop = (data, name, id, now) => replace(data, name, deleteRecord(data[name].find(r => r.id === id), spec(name), now));
@@ -41,6 +42,7 @@ function uses(data, id, live) {
     months: liveOf(data, 'budgetMonths', live).filter(mine(MONTHLY)),
     covers: liveOf(data, 'budgetCovers', live).filter(c => c.fromCategoryId === id || c.toCategoryId === id),
     aliases: liveAliases(data, live).filter(a => a.categoryId === id),
+    paychecks: liveOf(data, 'paychecks', live).filter(p => inLines(p, id)),
   };
 }
 
@@ -58,6 +60,7 @@ export function deletionPlan(data, id) {
     children: found.children.length,
     budgets: found.annual.length + found.months.length,
     covers: found.covers.length,
+    paychecks: found.paychecks.length,
     groups: new Set(found.aliases.map(a => a.sameAs)).size,
   };
   return { ...counts, seen: canonical(counts) };
@@ -175,6 +178,11 @@ export function deleteCategory(data, { id, to = '', childrenTo = '', amounts = '
     return refused('needs-category', `${plan.multi} split ${plan.multi === 1 ? 'uses' : 'use'} this as one part. `
       + 'Choose a category for it: a part cannot be left with none.');
   }
+  // Added into a category that counts in another reading, amounts would start or stop counting there.
+  if (to && amounts === 'add' && (plan.budgets || plan.covers) && categories.get(to).onlyIn !== category.onlyIn) {
+    return refused('other-reading', 'These two count in different budget readings (Gross or Take-home), so their amounts '
+      + 'cannot be added together. Throw the amounts away, or choose another category.');
+  }
   const found = uses(data, id, live);
   let next = data;
   for (const child of found.children) {
@@ -200,9 +208,16 @@ export function deleteCategory(data, { id, to = '', childrenTo = '', amounts = '
   for (const alias of found.aliases) {
     next = replace(next, 'aliases', editRecord(alias, { categoryId: to || undefined }, spec('aliases'), now));
   }
+  for (const paycheck of found.paychecks) {
+    const lines = paycheck.lines.map(({ categoryId, ...line }) => {
+      const at = categoryId === id ? to : categoryId;
+      return at ? { ...line, categoryId: at } : line;
+    });
+    next = replace(next, 'paychecks', editRecord(paycheck, { lines }, spec('paychecks'), now));
+  }
   next = moveBudgets(next, found, id, to, amounts, now);
   next = drop(next, 'categories', id, now);
-  for (const name of ['entries', 'recurringRules']) {
+  for (const name of ['entries', 'recurringRules', 'paychecks']) {
     const broken = next[name].find(r => spec(name).validate(r).length
       && !spec(name).validate(data[name].find(one => one.id === r.id)).length);
     if (broken) {
@@ -231,6 +246,7 @@ export function linkCategoryDeletes(lines) {
       if (collection === 'categories') return was.parentId === id;
       if (collection === 'entries') return splitsOn(was.splits, id) || was.chargeCategoryId === id;
       if (collection === 'recurringRules') return splitsOn(was.template?.splits, id) || was.template?.chargeCategoryId === id;
+      if (collection === 'paychecks') return inLines(was, id);
       if (collection === 'budgetCovers') return was.fromCategoryId === id || was.toCategoryId === id;
       return collection === 'aliases' && was.categoryId === id;
     };
@@ -246,7 +262,9 @@ export function linkCategoryDeletes(lines) {
     for (const one of family) for (const key of one.together ?? []) family.add(byKey.get(key));
     const members = [...family].sort((a, b) => compare(a.key, b.key));
     const together = members.map(one => one.key);
-    const seen = canonical(members.map(one => [one.key, one.kind, one.now ?? null, one.was ?? null]));
+    // Each line's own `seen` may cover more than its records, as a paycheck's covers the deposits it links.
+    const seen = canonical([members.map(one => [one.key, one.kind, one.now ?? null, one.was ?? null]),
+      [...new Set(members.map(one => one.seen))]]);
     for (const one of members) Object.assign(one, { together, seen });
   }
 }

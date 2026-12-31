@@ -9,7 +9,7 @@ import { validateSplits } from './money.js';
 export const APP_ID = 'finance-register';
 // Any new collection, group, mark coverage or union option raises this: an older copy of the app then refuses the file
 // instead of damaging it. A test pins it to the shape of the manifest.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export { KIT_VERSION };
 
 const UNEDITED = '1970-01-01T00:00:00.000Z';
@@ -17,11 +17,29 @@ const UNEDITED = '1970-01-01T00:00:00.000Z';
 export const GENERATED = '1970-01-01T00:00:00.001Z';
 // Balance only: a value in dollars that the statement gives.
 export const INVESTMENT_TYPES = ['401k', 'tsp', 'ira', 'investment'];
-export const MONEY_TYPES = ['checking', 'savings', 'credit', 'cash', 'loan', 'wallet'];
+// An HSA or FSA is an everyday account: a bill paid from it is spending.
+export const MONEY_TYPES = ['checking', 'savings', 'hsa', 'fsa', 'credit', 'cash', 'loan', 'wallet'];
 export const ACCOUNT_TYPES = [...MONEY_TYPES, ...INVESTMENT_TYPES, 'bitcoin'];
 // What an entry on an investment account is: the change in value, or money put in that came through no account.
 export const FLOWS = ['value', 'employee', 'match'];
 export const IRA_KINDS = ['traditional', 'roth'];
+// The two ways of reading the budget, and what a paycheck line may be (paychecks).
+export const BUDGET_READINGS = ['takeHome', 'gross'];
+export const LINE_KINDS = ['earning', 'tax', 'pretax', 'posttax', 'retirement', 'employer'];
+// The kinds that are budgeted, so may name a category.
+const CATEGORY_KINDS = ['earning', 'tax', 'pretax', 'posttax'];
+// The lines that may count towards the HSA limit, where the HSA has no account here.
+const HSA_KINDS = ['pretax', 'posttax', 'employer'];
+// Own TSP or 401(k) money is one or the other.
+export const TAX_TREATMENTS = IRA_KINDS;
+// What a yearly limit is for (`retirement` is TSP and 401(k) together), and how often an employer pays.
+export const LIMIT_KINDS = ['retirement', 'ira', 'hsa'];
+export const PAY_FREQUENCIES = ['weekly', 'biweekly', 'semimonthly', 'monthly'];
+// The year an IRA or HSA contribution counts toward may be the one before it was made. Anything else is not taken.
+export const mayCountToward = (year, date) => [0, 1].includes(Number(String(date).slice(0, 4)) - year);
+const isYear = v => Number.isInteger(v) && v >= 1900 && v <= 9999;
+// What a paycheck deposit is, as its ID says it.
+const DEPOSIT_PARTS = { deposit: 'd', employee: 'e', match: 'm' };
 // An entry that only records a balance: it is never income or spending.
 export const balanceOnly = record => record.flow !== undefined || record.sats !== undefined;
 export const WEEK_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -36,9 +54,17 @@ export const convertedId = oldId => `conv:${oldId}`;
 // Part of the file format: aliases are found by this.
 export const normalizePayee = name => String(name).normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
 export const aliasId = name => `alias:payee:${normalizePayee(name)}`;
+export const notTransferId = name => `nottransfer:${normalizePayee(name)}`;
+export const employerId = name => `employer:${normalizePayee(name)}`;
+export const yearLimitId = (year, kind) => `limit:${year}:${kind}`;
+// The next free number ends these two (`freeId`), so that the same thing made on two devices is one record.
+export const paycheckStem = (date, employer) => `pay:${date}:${normalizePayee(employer)}`;
+export const paycheckDepositStem = (paycheckId, accountId, part, cents) =>
+  `paydep:${paycheckId}:${accountId}:${DEPOSIT_PARTS[part]}:${cents}`;
 
 const ANNUAL_ID = /^ab:(\d{4}):(.+)$/s;
 const MONTH_ID = /^bm:(\d{4})-(0[1-9]|1[0-2]):(.+)$/s;
+const LIMIT_ID = new RegExp(`^limit:\\d{4}:(${LIMIT_KINDS.join('|')})$`);
 
 // ---------------------------------------------------------------- bank IDs
 
@@ -167,6 +193,10 @@ function validateAccount(record) {
   may('openingCostUnknown', isFlag);
   may('priceCents', isCount);
   may('priceDate', isDate);
+  // What is meant to be put into it each month (the budget's Saved section).
+  may('plannedSavingCents', isAmount);
+  // The day an FSA's money must be spent by.
+  may('spendByDate', isDate);
   say((record.priceCents === undefined) === (record.priceDate === undefined), 'a price and its date go together');
   may('iraKind', oneOf(IRA_KINDS));
   may('creditLimitCents', isAmount);
@@ -192,6 +222,7 @@ function validateCategory(record) {
   say(record.parentId !== record.id, 'a category cannot be its own parent');
   may('rollover', isFlag);
   may('archived', isFlag);
+  may('onlyIn', oneOf(BUDGET_READINGS));
   return errors;
 }
 
@@ -248,6 +279,8 @@ function validateEntry(record) {
   may('pairedFrom', isName);
   // The repeating item (`rec:<ruleId>:<date>`) that the user said this record is (recurring.js).
   may('answers', isName);
+  // The paycheck this money is part of. Not a reference: a live deposit must not bring a deleted paycheck back.
+  may('paycheckId', isName);
   // The category the bank's file gave; a hint only (importing.js).
   may('bankCategory', isText);
   // What an import did to the record, for its Undo (importing.js).
@@ -255,6 +288,10 @@ function validateEntry(record) {
   may('chargeCents', isAmount);
   may('chargeCategoryId', v => v === '' || isName(v));
   may('flow', oneOf(FLOWS));
+  // Of an own TSP or 401(k) contribution.
+  may('taxTreatment', oneOf(TAX_TREATMENTS));
+  // Of an IRA or HSA contribution (`mayCountToward`). Not checked against the date here: they are merged apart.
+  may('limitYear', isYear);
   // Price per Bitcoin of the trade, from an import or typed.
   may('priceCents', isCount);
   say(!balanceOnly(record) || !record.splits?.length, 'a balance record has no category');
@@ -360,6 +397,61 @@ function validateAlias(record) {
 function validateSettings(record) {
   const { errors, may } = checker(record);
   may('weekStart', oneOf(WEEK_DAYS));
+  may('budgetReading', oneOf(BUDGET_READINGS));
+  return errors;
+}
+
+// It runs on every read, so it is loose: what a paycheck must add up to is the command's to say.
+function validatePaycheck(record) {
+  const { errors, say, need, may } = checker(record);
+  need('date', isDate);
+  need('employer', isName);
+  may('memo', isText);
+  need('lines', Array.isArray);
+  for (const line of Array.isArray(record.lines) ? record.lines : []) {
+    if (!isPlain(line)) {
+      errors.push('a line is not valid');
+      continue;
+    }
+    say(LINE_KINDS.includes(line.kind), 'a line has no known kind');
+    say(isText(line.label), 'a line needs a label');
+    say(isCents(line.amountCents), 'a line amount must be whole cents');
+    say(line.categoryId === undefined || (CATEGORY_KINDS.includes(line.kind) && isName(line.categoryId)),
+      'a line has a category that is not valid');
+    // The base pay that a match is a share of.
+    say(line.base === undefined || (line.kind === 'earning' && isFlag(line.base)), 'a line marked as base pay is not valid');
+    say(line.taxTreatment === undefined || (line.kind === 'retirement' && TAX_TREATMENTS.includes(line.taxTreatment)),
+      'a line has a tax treatment that is not valid');
+    say(line.hsa === undefined || (HSA_KINDS.includes(line.kind) && isFlag(line.hsa)), 'a line marked as HSA is not valid');
+    say(line.limitYear === undefined || (line.hsa === true && isYear(line.limitYear)),
+      'a line has a year to count toward that is not valid');
+  }
+  return errors;
+}
+
+// A payer whose entries are never taken for a transfer. `name` is the payee as it was seen.
+function validateNotTransfer(record) {
+  const { errors, say, need } = checker(record);
+  say(/^nottransfer:./s.test(record.id), 'the ID is not nottransfer:<name>');
+  need('name', isName);
+  return errors;
+}
+
+// What is said of one employer. No record, or no figure: a match of 5% of base pay, and pay dates not known.
+function validateEmployer(record) {
+  const { errors, say, need, may } = checker(record);
+  say(/^employer:./s.test(record.id), 'the ID is not employer:<name>');
+  need('name', isName);
+  may('matchBps', v => isAmount(v) && v <= 10000);
+  may('payFrequency', oneOf(PAY_FREQUENCIES));
+  return errors;
+}
+
+// The most that may be put in during one year, as the user typed it: none is built in.
+function validateYearLimit(record) {
+  const { errors, say, need } = checker(record);
+  say(LIMIT_ID.test(record.id), 'the ID is not limit:YYYY:kind');
+  need('limitCents', isAmount);
   return errors;
 }
 
@@ -377,6 +469,7 @@ const markGroup = (time, field, basis) => ({
 });
 
 const splitCategories = splits => (Array.isArray(splits) ? splits.map(s => s?.categoryId) : []);
+const lineCategories = r => splitCategories(r?.lines);
 const entryAccounts = r => [r?.accountId, r?.fromAccountId, r?.toAccountId];
 const entryCategories = r => [...splitCategories(r?.splits), r?.chargeCategoryId];
 const idCategory = pattern => r => [pattern.exec(r.id)?.at(-1)];
@@ -444,12 +537,25 @@ function fromVersion1(data) {
   };
 }
 
+// Version 3 to 4: the four new lists, and nothing else. Once version 4 is published: never edit it.
+function fromVersion3(data) {
+  return {
+    ...data,
+    ...(data.paychecks === undefined && { paychecks: [] }),
+    ...(data.notTransfers === undefined && { notTransfers: [] }),
+    ...(data.employers === undefined && { employers: [] }),
+    ...(data.yearLimits === undefined && { yearLimits: [] }),
+  };
+}
+
 export const manifest = {
   app: APP_ID,
   schemaVersion: SCHEMA_VERSION,
   // Version 3 adds the account types `wallet`, `bitcoin` and the investment ones, `balanceDate`, satoshis, prices and
-  // `flow`; nothing already there changes.
-  upgrades: { 1: fromVersion1, 2: data => data },
+  // `flow`; nothing already there changes. Version 4 adds paychecks, `paycheckId`, the payers that are never transfers,
+  // `onlyIn`, `budgetReading`, the account types `hsa` and `fsa`, `plannedSavingCents`, `spendByDate`, `taxTreatment`,
+  // employers, yearly limits and `limitYear`.
+  upgrades: { 1: fromVersion1, 2: data => data, 3: fromVersion3 },
   collections: {
     accounts: {
       groups: {
@@ -457,6 +563,8 @@ export const manifest = {
         opening: ownGroup('openingUpdatedAt', 'openingBalanceCents', 'openingDate', 'balanceDate', 'openingSats',
           'openingCostUnknown'),
         price: ownGroup('priceUpdatedAt', 'priceCents', 'priceDate'),
+        planned: ownGroup('plannedUpdatedAt', 'plannedSavingCents'),
+        spendBy: ownGroup('spendByUpdatedAt', 'spendByDate'),
         status: ownGroup('statusUpdatedAt', 'status', 'closedDate', 'closedReason', 'closedAt'),
       },
       validate: validateAccount,
@@ -466,6 +574,7 @@ export const manifest = {
       groups: {
         rollover: ownGroup('rolloverUpdatedAt', 'rollover'),
         archived: ownGroup('archivedUpdatedAt', 'archived'),
+        onlyIn: ownGroup('onlyInUpdatedAt', 'onlyIn'),
       },
       validate: validateCategory,
     },
@@ -486,6 +595,10 @@ export const manifest = {
         bankCategory: minorGroup('bankCategoryUpdatedAt', 'bankCategory'),
         // Never restores: saying what a deleted entry was does not bring it back.
         answers: minorGroup('answersUpdatedAt', 'answers'),
+        // Outside every mark, so that linking a reconciled entry keeps it, and never restores a deleted one.
+        pay: minorGroup('payUpdatedAt', 'paycheckId'),
+        treatment: minorGroup('treatmentUpdatedAt', 'taxTreatment'),
+        limitYear: minorGroup('limitYearUpdatedAt', 'limitYear'),
         status: markGroup('statusUpdatedAt', 'status', 'statusBasis'),
         posted: minorGroup('postedUpdatedAt', 'postedDate'),
         order: minorGroup('orderUpdatedAt', 'sortOrder'),
@@ -510,8 +623,16 @@ export const manifest = {
     },
     importProfiles: { validate: validateImportProfile },
     aliases: { validate: validateAlias },
+    // One group, so that a merge takes one whole version of a paycheck.
+    paychecks: { validate: validatePaycheck },
+    notTransfers: { validate: validateNotTransfer },
+    employers: { validate: validateEmployer },
+    yearLimits: { validate: validateYearLimit },
   },
-  singletons: { settings: { validate: validateSettings } },
+  singletons: {
+    // The budget reading apart, so that another settings change does not undo it.
+    settings: { groups: { reading: ownGroup('budgetReadingUpdatedAt', 'budgetReading') }, validate: validateSettings },
+  },
   // Never convertedTo or convertedFrom: that would bring a converted record back and count its money twice.
   references: [
     refer('entries', 'accounts', entryAccounts),
@@ -523,6 +644,8 @@ export const manifest = {
     refer('statementCheckpoints', 'accounts', r => [r.accountId]),
     refer('recurringRules', 'accounts', r => entryAccounts(r.template)),
     refer('recurringRules', 'categories', r => entryCategories(r.template)),
+    // Never entries to paychecks: a live deposit would bring a deleted paycheck back.
+    refer('paychecks', 'categories', lineCategories),
   ],
   warn: warnEntry,
 };
@@ -585,6 +708,10 @@ export const makeCheckpoint = (fields, now, id) => make('statementCheckpoints', 
 export const makeRecurringRule = (fields, now, id) => make('recurringRules', { active: true, ...fields }, now, id);
 export const makeImportProfile = (fields, now, id) => make('importProfiles', { invertSign: false, ...fields }, now, id);
 export const makeAlias = (fields, now) => make('aliases', fields, now, aliasId(fields.name));
+export const makePaycheck = (fields, now, id) => make('paychecks', fields, now, id);
+export const makeNotTransfer = (fields, now) => make('notTransfers', fields, now, notTransferId(fields.name));
+export const makeEmployer = (fields, now) => make('employers', fields, now, employerId(fields.name));
+export const makeYearLimit = ({ year, kind, ...fields }, now) => make('yearLimits', fields, now, yearLimitId(year, kind));
 
 // The record with a bank ID attached: `fitid`, `txId` or both, with the cents the bank gave, signed as they change
 // `accountId`, the account imported into. On a transfer, that account says which side. Throws rather than leave
@@ -729,6 +856,8 @@ function convertible(data, id, type) {
   const old = data.entries.find(r => r.id === id);
   if (!old || !selfLive(old, spec)) return refused('not-found', 'That record is not there.');
   if (old.type !== type) return refused('wrong-type', `That record is not ${type === 'entry' ? 'an entry' : 'a transfer'}.`);
+  // By the link alone, whether or not its paycheck is there: matching converts on data that holds no paychecks.
+  if (type === 'entry' && old.paycheckId !== undefined) return refused('in-paycheck', 'Take it off the paycheck first.');
   return { ok: true, old };
 }
 
@@ -806,6 +935,8 @@ export function convertToTransfer(data, entryId, { otherAccountId, chargeCents =
     memo: old.memo,
     enteredBy: old.enteredBy,
     answers: old.answers,
+    // Of the money coming in: it goes with the receiving side only.
+    limitYear: side === 'to' ? old.limitYear : undefined,
     chargeCents,
     chargeCategoryId,
     ...carryBank(old, '', side),
@@ -813,7 +944,8 @@ export function convertToTransfer(data, entryId, { otherAccountId, chargeCents =
     [`${side}SortOrder`]: old.sortOrder,
   };
   return replaceWith(data, old, fields,
-    ['accountId', 'amountCents', 'date', 'memo', 'enteredBy', 'postedDate', 'sortOrder', ...bankFieldsOf('')], now);
+    ['accountId', 'amountCents', 'date', 'memo', 'enteredBy', 'postedDate', 'sortOrder', ...bankFieldsOf(''),
+      ...(side === 'to' ? ['limitYear'] : [])], now);
 }
 
 // The entry stays in `accountId`, one of the transfer's two. `splits` must add up, or be left empty.
@@ -833,6 +965,7 @@ export function convertToEntry(data, transferId, { accountId, payee = '', splits
     memo: old.memo,
     enteredBy: old.enteredBy,
     answers: old.answers,
+    limitYear: side === 'to' ? old.limitYear : undefined,
     amountCents,
     splits: structuredClone(splits),
     ...carryBank(old, side, ''),
@@ -840,7 +973,7 @@ export function convertToEntry(data, transferId, { accountId, payee = '', splits
     sortOrder: old[`${side}SortOrder`],
   };
   return replaceWith(data, old, fields, [`${side}AccountId`, 'amountCents', 'date', 'memo', 'enteredBy',
-    `${side}PostedDate`, `${side}SortOrder`, ...bankFieldsOf(side)], now);
+    `${side}PostedDate`, `${side}SortOrder`, ...bankFieldsOf(side), ...(side === 'to' ? ['limitYear'] : [])], now);
 }
 
 // Two entries, money out of one account and the same into another, as one transfer: the outflow is converted as above,
@@ -870,6 +1003,7 @@ export function convertPairToTransfer(data, { outId, inId, noteId }, now) {
     ...carried,
     // A transfer stands for one repeating item: the outflow's where both had one.
     ...(!a.answers && b.answers && { answers: b.answers }),
+    ...(!a.limitYear && b.limitYear && { limitYear: b.limitYear }),
     memo: [...new Set(memos)].join(' / '),
     pairedFrom: b.id,
     imports: unionOrder(notes.length ? notes : [{ id: noteId, made: true, at }]),
@@ -959,6 +1093,7 @@ export function joinEntryToTransfer(data, { transferId, entryId, noteId }, now) 
   let made = editRecord(t, {
     ...carriedSide(b, side, t.date),
     ...(!t.answers && b.answers && { answers: b.answers }),
+    ...(side === 'to' && !t.limitYear && b.limitYear && { limitYear: b.limitYear }),
     ...(!marked && { memo: [...new Set([t.memo, b.memo].filter(Boolean))].join(' / ') }),
     pairedFrom: b.id,
     imports: unionOrder([...t.imports, ...(notes.length ? notes : [{ id: noteId, made: true, at }])]),
@@ -1254,7 +1389,8 @@ export function deletedBankIds(data) {
 
 // Every amount a record holds, by collection. An absent transfer charge is zero.
 const AMOUNTS = {
-  accounts: ['openingBalanceCents', 'creditLimitCents', 'targetCents', 'openingSats', 'priceCents'],
+  accounts: ['openingBalanceCents', 'creditLimitCents', 'targetCents', 'openingSats', 'priceCents',
+    'plannedSavingCents'],
   annualBudgets: ['annualCents'],
   budgetMonths: ['budgetedCents'],
   budgetCovers: ['amountCents'],
@@ -1262,8 +1398,10 @@ const AMOUNTS = {
     ...ALL_BANK_FIELDS.map(([, cents]) => cents)],
   statementCheckpoints: ['endingBalanceCents'],
   recurringRules: ['template.amountCents', 'template.chargeCents'],
+  // All of them are in its lines.
+  paychecks: [],
+  yearLimits: ['limitCents'],
 };
-const SPLITS = { entries: ['splits', 'amountCents'], recurringRules: ['template.splits', 'template.amountCents'] };
 const valueAt = (record, path) => path.split('.').reduce((value, key) => value?.[key], record);
 const amountAt = (record, path) => valueAt(record, path) ?? (path.endsWith('chargeCents') ? 0 : undefined);
 
@@ -1274,7 +1412,22 @@ function splitAmounts(record, path) {
     .map(split => [split?.categoryId ?? null, split?.amountCents ?? null])
     .sort((a, b) => compare(canonical(a), canonical(b)));
 }
+// A paycheck's lines the same way, by what each says its amount is.
+function lineAmounts(record, path) {
+  const lines = valueAt(record, path);
+  return (Array.isArray(lines) ? lines : [])
+    .map(line => [line?.kind ?? null, line?.label ?? null, line?.categoryId ?? null, line?.amountCents ?? null,
+      // What changes which figures the amount is in.
+      line?.base ?? null, line?.taxTreatment ?? null, line?.hsa ?? null, line?.limitYear ?? null])
+    .sort((a, b) => compare(canonical(a), canonical(b)));
+}
 const sameSplits = (a, b) => canonical(a) === canonical(b);
+// The amounts held in a list: [where, the total that speaks for them, how they are read].
+const SPLITS = {
+  entries: ['splits', 'amountCents', splitAmounts],
+  recurringRules: ['template.splits', 'template.amountCents', splitAmounts],
+  paychecks: ['lines', undefined, lineAmounts],
+};
 
 // The amounts of one copy's record that the merge did not keep, but for those the last synced copy has too: there,
 // nothing was entered since that is lost.
@@ -1284,9 +1437,9 @@ function droppedFrom(collection, copy, merged, last) {
     return same(dropped, kept) || (last && same(dropped, was)) ? [] : [{ field, kept, dropped, was }];
   };
   const found = (AMOUNTS[collection] ?? []).flatMap(field => look(field, amountAt, (a, b) => a === b));
-  const [splits, total] = SPLITS[collection] ?? [];
+  const [splits, total, amounts] = SPLITS[collection] ?? [];
   // A total that is said speaks for its splits.
-  if (splits && !found.some(one => one.field === total)) found.push(...look(splits, splitAmounts, sameSplits));
+  if (splits && !found.some(one => one.field === total)) found.push(...look(splits, amounts, sameSplits));
   return found;
 }
 
@@ -1364,8 +1517,11 @@ function reimported(old, side, fact, id) {
     sortOrder: at('sortOrder'),
     bankCategory: side ? undefined : old.bankCategory,
     answers: old.answers,
+    paycheckId: side ? undefined : old.paycheckId,
     sats: coins || undefined,
     flow: old.flow,
+    taxTreatment: old.taxTreatment,
+    limitYear: side === 'from' ? undefined : old.limitYear,
     priceCents: old.priceCents,
     reimportedFrom: old.id,
   }).filter(([, value]) => value !== undefined));

@@ -1,6 +1,7 @@
 // One budget line through a year: budgeted beside spent, and the entries of a month.
 
 import { today } from '../draft.js';
+import { readingOf } from '../budget.js';
 import { historyRecords, monthRange, within } from '../history.js';
 import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
@@ -19,6 +20,13 @@ function difference(found, { budgetedCents, spentCents }) {
   if (budgetedCents === undefined || spentCents === null) return 'unknown';
   const by = (budgetedCents ?? 0) - spentCents;
   return money(found.kind === 'income' ? 0 - by || 0 : by);
+}
+
+// The reading, for headings and file names: nothing where it cannot differ (Take-home with no paycheck).
+export function readingTag(data) {
+  const reading = readingOf(data);
+  if (reading === 'takeHome' && !data.paychecks?.some(p => !p.deletedAt)) return { words: '', file: '' };
+  return reading === 'gross' ? { words: 'Gross reading', file: '-gross' } : { words: 'Take-home reading', file: '-take-home' };
 }
 
 export const chartTitle = found => `${found.name}${found.categoryIds.length > 1 ? ' with subcategories' : ''}`;
@@ -74,14 +82,15 @@ export function monthEntries(data, found, month) {
     const mine = parts.reduce((all, p) => all + sign * BigInt(p.cents), 0n);
     sum += mine;
     return [{
-      record, cents: Number(mine), account: accounts.get(record.accountId) ?? 'missing account',
+      record, cents: Number(mine),
+      account: record.paycheckId ? 'Paycheck' : accounts.get(record.accountId) ?? 'missing account',
       categories: [...new Set(parts.map(p => labels.get(p.categoryId) ?? 'Missing category'))].join(', '),
     }];
   });
   return { list, cents: Number(sum) };
 }
 
-export function entryNodes(data, found, month, openEntry) {
+export function entryNodes(data, found, month, openEntry, openPaycheck) {
   const { list, cents } = monthEntries(data, found, month);
   const word = names(found)[1].toLowerCase();
   return [
@@ -92,8 +101,9 @@ export function entryNodes(data, found, month, openEntry) {
       el('div', { class: 'month-entry' }, el('strong', {}, record.payee), el('strong', {}, money(part))),
       el('p', { class: 'note' }, [record.date, account, categories].join(' · ')),
       record.memo && el('p', { class: 'note' }, record.memo),
-      record.accountId && button('Edit', () => openEntry(record.accountId, record.id),
-        { class: 'button small', 'aria-label': `Edit ${record.date} ${record.payee}` })))),
+      (record.accountId || record.paycheckId) && button('Edit', () => (record.paycheckId
+        ? openPaycheck(record.paycheckId) : openEntry(record.accountId, record.id)),
+      { class: 'button small', 'aria-label': `Edit ${record.date} ${record.payee}` })))),
   ];
 }
 

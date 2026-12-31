@@ -101,11 +101,13 @@ export function contributionDialog(app, account) {
   const date = dated();
   const source = select('source', [['employee', 'Mine, from pay'], ['match', 'Employer match or contribution']], 'employee');
   const memo = input('memo');
+  const treatment = ['tsp', '401k'].includes(account.type) ? treatmentBox('') : null;
   return dialog({
     title: `Add contribution: ${account.name}`, action: 'Add contribution',
     body: [el('p', { class: 'note' }, 'For money that never passed through a bank account here. Money moved from one is '
       + 'a transfer: use New entry there.'),
-    field('Amount', amount), field('Date', date), field('Whose', source), field('Memo (optional)', memo)],
+    field('Amount', amount), field('Date', date), field('Whose', source),
+    treatment && field('Traditional or Roth (your own money)', treatment), field('Memo (optional)', memo)],
     submit: async say => {
       const typed = parseCents(amount.value);
       const wrong = typed.ok ? badDate(date.value) : typed.reason;
@@ -113,11 +115,15 @@ export function contributionDialog(app, account) {
         say(wrong);
         return false;
       }
-      const request = { accountId: account.id, cents: typed.cents, date: date.value, source: source.value, memo: memo.value };
+      const request = { accountId: account.id, cents: typed.cents, date: date.value, source: source.value, memo: memo.value,
+        ...(treatment?.value && source.value === 'employee' && { taxTreatment: treatment.value }) };
       return save(app, say, addContribution, request, 'Recording the contribution…');
     },
   });
 }
+
+const treatmentBox = value => select('taxTreatment', [['', 'Not said'], ['traditional', 'Traditional'], ['roth', 'Roth']],
+  value);
 
 // A value change or contribution that is there: its amount, date and memo.
 export function flowDialog(app, record) {
@@ -127,10 +133,13 @@ export function flowDialog(app, record) {
   date.value = record.date;
   const memo = input('memo');
   memo.value = record.memo ?? '';
+  const type = app.data().accounts.find(a => a.id === record.accountId)?.type;
+  const treatment = record.flow === 'employee' && (['tsp', '401k'].includes(type) || record.taxTreatment)
+    ? treatmentBox(record.taxTreatment ?? '') : null;
   return dialog({
     title: `Edit ${record.payee || 'record'}`, action: 'Update',
     body: [field(record.flow === 'value' ? 'Change in value (a loss has a minus)' : 'Amount', amount), field('Date', date),
-      field('Memo (optional)', memo)],
+      treatment && field('Traditional or Roth', treatment), field('Memo (optional)', memo)],
     submit: async say => {
       const typed = parseCents(amount.value);
       const wrong = typed.ok ? badDate(date.value) : typed.reason;
@@ -138,7 +147,8 @@ export function flowDialog(app, record) {
         say(wrong);
         return false;
       }
-      const request = { id: record.id, amountCents: typed.cents, date: date.value, memo: memo.value };
+      const request = { ...(treatment && treatment.value !== (record.taxTreatment ?? '')
+        && { taxTreatment: treatment.value }), id: record.id, amountCents: typed.cents, date: date.value, memo: memo.value };
       return save(app, say, commands.editEntry, request, 'Updating…');
     },
   });

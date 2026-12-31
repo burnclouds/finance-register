@@ -7,6 +7,8 @@ import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import * as C from '../app/js/categorymanage.js';
 import * as P from '../app/js/payeegroups.js';
+import * as PC from '../app/js/paycheckcommands.js';
+import * as W from '../app/js/savewording.js';
 import { budgetView } from '../app/js/budget.js';
 import { changeLines, undoLine } from '../app/js/unsaved.js';
 
@@ -150,4 +152,144 @@ test('a repeating transfer with a charge cannot be left with no category for it'
     nextDueDate: '2026-04-01', template: { type: 'transfer', fromAccountId: r.ids.account, toAccountId: savings,
       amountCents: 100, chargeCents: 5, chargeCategoryId: fees } }, now())] };
   assert.equal(C.deleteCategory(r.data, { id: fees, to: '' }, now()).code, 'needs-category');
+});
+
+// ---------------------------------------------------------------- paychecks and the two readings
+
+const line = (kind, amountCents, categoryId) => ({ kind, label: kind, amountCents, ...(categoryId && { categoryId }) });
+function withPaycheck() {
+  const r = register();
+  r.ids.tax = r.run(R.addCategory, { name: 'Federal tax', onlyIn: 'gross' }).id;
+  r.ids.paycheck = r.run(PC.savePaycheck, {
+    date: '2026-03-13', employer: 'Example Co',
+    lines: [line('earning', 1000, r.ids.pay), line('tax', 200, r.ids.tax)],
+    deposits: [{ accountId: r.ids.account, part: 'deposit', amountCents: 800 }],
+  }).id;
+  return r;
+}
+const paycheckOf = r => r.data.paychecks.find(p => p.id === r.ids.paycheck);
+const usedBy = data => data.paychecks.flatMap(p => p.lines.map(l => l.categoryId));
+
+test('paycheck lines are counted, and moved with the category', () => {
+  const r = withPaycheck();
+  assert.equal(C.deletionPlan(r.data, r.ids.tax).paychecks, 1);
+  r.run(C.deleteCategory, { id: r.ids.tax, to: r.ids.to, childrenTo: '' });
+  assert.equal(live(r.data, 'categories', r.ids.tax), false);
+  assert.deepEqual(usedBy(r.data), [r.ids.pay, r.ids.to]);
+});
+
+test('with no new category a paycheck line is left with none', () => {
+  const r = withPaycheck();
+  r.run(C.deleteCategory, { id: r.ids.tax, to: '', childrenTo: '' });
+  assert.equal(live(r.data, 'categories', r.ids.tax), false);
+  assert.ok(!('categoryId' in paycheckOf(r).lines[1]));
+  assert.deepEqual(S.manifest.collections.paychecks.validate(paycheckOf(r)), []);
+});
+
+test('every record that can refer to a category is handled by a deletion', () => {
+  const handled = ['entries', 'categories', 'annualBudgets', 'budgetMonths', 'budgetCovers', 'recurringRules', 'paychecks'];
+  assert.deepEqual(S.manifest.references.filter(one => one.to === 'categories').map(one => one.from).sort(),
+    handled.sort());
+});
+
+test('amounts are not added into a category counted in another reading', () => {
+  const r = withPaycheck();
+  r.run(R.setMonthBudget, { month: '2026-03', categoryId: r.ids.tax, cents: 200 });
+  const input = { id: r.ids.tax, to: r.ids.to, childrenTo: '' };
+  const result = C.deleteCategory(r.data, { ...input, amounts: 'add' }, now());
+  assert.equal(result.code, 'other-reading');
+  r.run(C.deleteCategory, { ...input, amounts: 'drop' });
+  assert.equal(march(r.data, r.ids.to).line.budgetedCents, 70);
+});
+
+test('a deletion that moved paycheck lines is undone with the paycheck, whichever line is chosen', () => {
+  const r = withPaycheck();
+  const saved = r.data;
+  r.run(C.deleteCategory, { id: r.ids.tax, to: r.ids.to, childrenTo: '' });
+  for (const collection of ['categories', 'paychecks']) {
+    const lines = changeLines(r.data, saved);
+    const chosen = lines.find(l => l.collection === collection && [r.ids.tax, r.ids.paycheck].includes(l.id));
+    assert.equal(chosen.together.length, 2, collection);
+    const question = W.undoQuestion({ lines, data: r.data, saved }, chosen);
+    assert.match(question[0], /category/i);
+    assert.doesNotMatch(question.join(' '), /deposits it added/);
+    const undone = undoLine(r.data, saved, chosen);
+    assert.ok(undone.ok, undone.message);
+    assert.ok(live(undone.data, 'categories', r.ids.tax), collection);
+    assert.deepEqual(usedBy(undone.data), [r.ids.pay, r.ids.tax]);
+    assert.equal(changeLines(undone.data, saved).length, 0);
+  }
+});
+
+test('an unsaved paycheck’s deposit link is still put back after a category deletion', () => {
+  const r = withPaycheck();
+  r.run(R.addEntry, { accountId: r.ids.account, date: '2026-03-13', amountCents: 50 });
+  const saved = r.data;
+  const extra = r.data.entries.at(-1).id;
+  r.run(PC.savePaycheck, {
+    id: r.ids.paycheck, shown: PC.paycheckShown(r.data, r.ids.paycheck), date: '2026-03-13', employer: 'Example Co',
+    lines: paycheckOf(r).lines, unallocatedCents: -50,
+    deposits: [...r.data.entries.filter(e => e.paycheckId === r.ids.paycheck).map(e => ({ entryId: e.id })),
+      { entryId: extra }],
+  });
+  r.run(C.deleteCategory, { id: r.ids.tax, to: r.ids.to, childrenTo: '' });
+  const lines = changeLines(r.data, saved);
+  const chosen = lines.find(l => l.collection === 'categories' && l.id === r.ids.tax);
+  const undone = undoLine(r.data, saved, chosen);
+  assert.ok(undone.ok, undone.message);
+  assert.equal(entryOf(undone.data, extra).paycheckId, undefined);
+});
+
+test('a paycheck edited elsewhere brings a deleted category back, and says so', () => {
+  const r = withPaycheck();
+  const base = r.data;
+  r.run(C.deleteCategory, { id: r.ids.tax, to: r.ids.to, childrenTo: '' });
+  const here = r.data;
+  r.data = base;
+  r.run(PC.savePaycheck, {
+    id: r.ids.paycheck, shown: PC.paycheckShown(base, r.ids.paycheck), date: '2026-03-13', employer: 'Example Co',
+    memo: 'later', lines: paycheckOf(r).lines,
+    deposits: base.entries.filter(e => e.paycheckId === r.ids.paycheck).map(e => ({ entryId: e.id })),
+  });
+  const { result: data, report } = merge(here, r.data, S.manifest);
+  assert.ok(live(data, 'categories', r.ids.tax));
+  assert.ok(report.warnings.some(w => w.type === 'referencedDeleted' && w.id === r.ids.tax));
+});
+
+test('a payee group’s category is said in words', () => {
+  const r = register();
+  const saved = r.data;
+  r.run(P.saveGroup, { texts: ['RadioCo'], categoryId: r.ids.to });
+  const lines = changeLines(r.data, saved);
+  const chosen = lines.find(l => l.collection === 'aliases');
+  const text = W.undoQuestion({ lines, data: r.data, saved }, chosen).join(' ');
+  assert.ok(!text.includes(r.ids.to) && !text.includes(r.ids.old), text);
+  assert.match(text, /category Other → Flying/);
+});
+
+test('moving a line across readings changes no budget, total or row in Take-home', () => {
+  const r = register();
+  const grossOnly = r.run(R.addCategory, { name: 'Taxes held', onlyIn: 'gross' }).id;
+  const ordinary = r.run(R.addCategory, { name: 'Ordinary', parentId: r.ids.to }).id;
+  const held = r.run(R.addCategory, { name: 'State tax', onlyIn: 'gross', parentId: r.ids.to }).id;
+  for (const [id, cents] of [[ordinary, 300], [held, 400]]) {
+    r.run(R.setMonthBudget, { month: '2026-03', categoryId: id, cents });
+  }
+  r.run(R.addEntry, { accountId: r.ids.account, date: '2026-03-05', amountCents: -25, categoryId: ordinary });
+  const view = data => budgetView(data, '2026-03', { showArchived: true }).expense;
+  const rowOf = (data, id) => view(data).rows.find(x => x.id === id);
+  const before = view(r.data);
+  // The Gross-only child adds nothing to its ordinary parent's Take-home total.
+  assert.equal(rowOf(r.data, r.ids.to).total.budgetedCents, 70 + 300);
+  const kept = data => {
+    assert.equal(rowOf(data, ordinary).line.budgetedCents, 300);
+    assert.equal(rowOf(data, ordinary).line.spentCents, 25);
+    assert.deepEqual(view(data).totals, before.totals);
+  };
+  r.run(C.moveCategory, { id: ordinary, parentId: grossOnly });
+  kept(r.data);
+  assert.equal(rowOf(r.data, ordinary).parentId, grossOnly);
+  r.run(C.moveCategory, { id: ordinary, parentId: r.ids.to });
+  r.run(C.deleteCategory, { id: r.ids.to, to: r.ids.old, childrenTo: grossOnly, amounts: 'drop' });
+  assert.equal(rowOf(r.data, ordinary).line.budgetedCents, 300);
 });

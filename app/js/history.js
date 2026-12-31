@@ -2,11 +2,12 @@
 //
 // What counts is what the budget counts (`countedParts`): spending is what is in spending categories, less refunds, and
 // money out in no category; income is what is in income categories and money in in no category. Transfers count only
-// by their charges. A period with no counted record has no figures (null), which is not the same as zero.
+// by their charges. A period with no counted record has no figures (null), which is not the same as zero. In the Gross
+// reading a paycheck is a record, in place of the entries linked to it.
 
 import { liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
-import { countedParts, isIncome } from './budget.js';
+import { countedRecords, isIncome, readingOf } from './budget.js';
 import { stepDate } from './draft.js';
 import { WEEK_DAYS, manifest, normalizePayee, weekStart } from './schema.js';
 import { namer } from './suggest.js';
@@ -18,17 +19,29 @@ export const NO_PAYEE = '\u0000none';
 // The counted records, newest first: {id, date, accountId, payee, payeeKey, memo, amountCents, parts: [{categoryId,
 // income, cents}]}. `accountId` is where it is opened from (for a transfer the paying account, where it can be edited
 // without changing the payment), null where no live account holds it; `amountCents` is the
-// whole record's own amount, a transfer's charge as money out.
-export function historyRecords(data) {
+// whole record's own amount, a transfer's charge as money out. A paycheck has `paycheckId`, the employer as payee, no
+// account, and as its amount what its parts come to.
+export function historyRecords(data, reading = readingOf(data)) {
   const live = liveIds(data, manifest);
   const name = namer(data, live);
   const income = new Set((data.categories ?? [])
     .filter(c => live.get('categories').has(c.id) && isIncome(c)).map(c => c.id));
   const found = [];
-  for (const record of data.entries ?? []) {
-    if (!live.get('entries').has(record.id)) continue;
-    const moved = countedParts(record);
+  const filed = moved => moved.map(({ categoryId, cents }) => ({
+    categoryId, cents, income: categoryId ? income.has(categoryId) : cents > 0,
+  }));
+  for (const { record, parts: moved } of countedRecords(data, live, reading)) {
     if (!moved.length) continue;
+    // Only a paycheck has lines.
+    if (record.lines) {
+      const payee = name(record.employer.trim());
+      found.push({
+        id: record.id, paycheckId: record.id, date: record.date, accountId: null, payee,
+        payeeKey: normalizePayee(payee), memo: record.memo ?? '',
+        amountCents: exact(moved.reduce((all, p) => all + BigInt(p.cents), 0n)), parts: filed(moved),
+      });
+      continue;
+    }
     const transfer = record.type === 'transfer';
     const accountId = (transfer ? [record.fromAccountId, record.toAccountId] : [record.accountId])
       .find(id => live.get('accounts').has(id)) ?? null;
@@ -39,9 +52,7 @@ export function historyRecords(data) {
       payeeKey: transfer ? CHARGES : typed ? normalizePayee(payee) : NO_PAYEE,
       memo: record.memo ?? '',
       amountCents: transfer ? moved[0].cents : record.amountCents,
-      parts: moved.map(({ categoryId, cents }) => ({
-        categoryId, cents, income: categoryId ? income.has(categoryId) : cents > 0,
-      })),
+      parts: filed(moved),
     });
   }
   return found.sort((a, b) => compare(b.date, a.date) || compare(a.id, b.id));
