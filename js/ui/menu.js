@@ -26,7 +26,7 @@ function listen() {
 
 // `open`, `saveAs`, `saveCopy` and the `drive` actions are called in the click itself. `leave(kind)` and `undo(offered)`
 // ask before they do anything.
-export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, restore, replace, leave, drive, version }) {
+export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, restore, leave, drive, version }) {
   const item = (label, work) => button(label, () => {
     show(false);
     work();
@@ -38,9 +38,6 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     item('Save a copy', saveCopy),
   ].filter(Boolean);
   const leaving = [
-    item('Start a new register', () => leave('new')),
-    item('Open another register', () => leave('another')),
-    item('Replace all data', replace),
     item('Remove data from this device', () => leave('remove')),
   ];
   const importItem = item('Import bank file', importFile);
