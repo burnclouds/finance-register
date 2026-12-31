@@ -3,7 +3,7 @@
 // Locks: public functions take the app's lock; nothing below them does, because it cannot be taken twice. Store writes
 // also go through `enqueue`, the screens' queue for entry writes, always taken inside the lock.
 
-import { parse, serializeCopy } from '../kit/envelopes.js';
+import { parse, serialize, serializeCopy } from '../kit/envelopes.js';
 import { liveIds, unresolved } from '../kit/merge.js';
 import { sameJson } from '../kit/records.js';
 import { driveHandle } from './drivefile.js';
@@ -13,8 +13,8 @@ import { openRestoring } from './restoring.js';
 import { addReimports, newProblems, reviewChecks } from './review.js';
 import { APP_ID, manifest, reimports } from './schema.js';
 import {
-  currentTarget, destinationOf, DIRTY_SINCE, DOWNLOAD, entryFor, findKnown, goTo, lastSynced, makeCurrent, OPENED,
-  readFiles, SAVED_DOWNLOAD, setLastSynced, UNDO_FROM, upsert, writeFiles,
+  amendFile, currentTarget, destination, destinationOf, DIRTY_SINCE, DOWNLOAD, entryFor, filesValue, findKnown, goTo,
+  lastSynced, makeCurrent, OPENED, readFiles, SAVED_DOWNLOAD, setLastSynced, upsert, writeFiles,
 } from './target.js';
 import { changeLines, undoLine } from './unsaved.js';
 
@@ -58,6 +58,7 @@ function differences(data, saved) {
   return { ...out, same: !out.changed && !out.onlyHere && !out.onlyThere };
 }
 
+// `note` is the label kept with the undo: {from, name?, clears?}.
 const undoLabel = (kind, note) => {
   if (note?.from === 'open') return `Undo opening ${note.name}`;
   if (note?.from === 'drive-version') return `Undo merging ${note.name}`;
@@ -66,6 +67,18 @@ const undoLabel = (kind, note) => {
     adopt: 'Undo opening a file', restore: 'Undo the restore', replace: 'Undo replacing all data',
   }[kind] ?? 'Undo the last merge';
 };
+
+// What Drive may still hold of saves that were written over, among the files of the register `fileId`, or among all:
+// {waiting: [{name, date}], unchecked}. `held` covers all of them, to tell whether that changed since a question.
+function heldSaves(files, fileId) {
+  const drive = files.known.filter(one => one.drive);
+  const mine = drive.filter(one => fileId === undefined || one.fileId === fileId);
+  return {
+    waiting: mine.flatMap(one => (one.lost ?? []).map(lost => ({ name: one.name, date: lost.date }))),
+    unchecked: mine.some(one => one.after),
+    held: JSON.stringify(drive.map(one => [one.id, one.after ?? null, (one.lost ?? []).map(l => l.revision)])),
+  };
+}
 
 const liveCount = data => [...liveIds(data, manifest).values()].reduce((sum, ids) => sum + ids.size, 0);
 
@@ -86,6 +99,8 @@ export function openSaving({
   let writing = 0;
   // A Drive file being made: the same ID again, so that trying again cannot make a second file.
   let making = null;
+  // The same for a copy, with the text it was given.
+  let copying = null;
   const listeners = new Set();
   const repaint = () => listeners.forEach(run => run());
   // Something this or another tab should look at again.
@@ -144,10 +159,25 @@ export function openSaving({
     const found = await store.exportText();
     if (!found.ok) return found;
     const parsed = parse(found.text, manifest);
-    return parsed.ok ? { ok: true, text: found.text, data: parsed.data } : parsed;
+    if (!parsed.ok) return parsed;
+    // Data stored by an earlier version is kept as it was until written over. Its text is never written out: a file
+    // of this version would go back to the older one.
+    const text = parsed.upgradedFrom === null ? found.text : serialize(parsed.data);
+    return { ok: true, text, data: parsed.data };
   }
 
-  // Adds what `reimports` gives, worked out inside the write. Says whether that ended the one-step undo.
+  // The `edit` of a merge or replacement: adds what `reimports` gives to the data about to be written, in the same
+  // step, and keeps the list.
+  function reAdding() {
+    const out = { list: [] };
+    out.edit = data => {
+      out.list = reimports(data);
+      return addReimports(data);
+    };
+    return out;
+  }
+
+  // For what was left unwritten, at start-up. Says whether that ended the one-step undo.
   async function addPending() {
     let list = [];
     const undo = await store.undoInfo();
@@ -161,22 +191,23 @@ export function openSaving({
 
   // ---------------------------------------------------------------- the one-step undo
 
-  // Says what the undo just made would reverse. Without it the undo is named by its kind alone.
-  async function noteUndo(what) {
-    try {
-      const info = await store.undoInfo();
-      if (info.ok) await store.setDevice(UNDO_FROM, { ...what, at: info.at });
-    } catch {
-      // Only the label: it must not stop the open or save that is under way.
-    }
-  }
-
-  // {kind, at, label} of what can be undone now, or null.
+  // {kind, at, label, clears} of what can be undone now, or null. `clears`: undoing it leaves no register here.
   async function undoable() {
     const info = await store.undoInfo();
     if (!info.ok) return null;
-    const note = await store.getDevice(UNDO_FROM);
-    return { kind: info.kind, at: info.at, label: undoLabel(info.kind, note?.at === info.at ? note : null) };
+    return {
+      kind: info.kind, at: info.at, label: undoLabel(info.kind, info.label), clears: Boolean(info.label?.clears),
+    };
+  }
+
+  // Everything held of the register in memory, when it has gone.
+  function forgotten(target) {
+    held = target;
+    if (target) heldGoes = target.drive ? 'drive' : 'device';
+    making = null;
+    copying = null;
+    dirtySince = null;
+    parsed = new Map();
   }
 
   // `at` is that of the undo the user was asked about.
@@ -187,12 +218,24 @@ export function openSaving({
     }
     const result = await enqueue(() => store.undo());
     if (!result.ok) return result;
+    // Back to no register at all: what is half typed goes too, and other tabs are told, as for Remove.
+    if ((await store.exportText()).code === 'empty') {
+      let cleared = false;
+      try {
+        forgotten(null);
+        heldGoes = 'device';
+        cleared = forget();
+      } finally {
+        left();
+      }
+      return { ok: true, stage: 'left', action: 'undo', left: true, cleared, kind: info.kind };
+    }
     changed();
     const { target } = await state();
     return {
       ok: true, dataChanged: true, kind: info.kind, pickers: hasPickers(env) || heldGoes === 'drive',
       // A version written over still waits, so the next Quick Save offers it rather than what a file holds.
-      version: Boolean(target?.lost?.length),
+      version: heldSaves(await readFiles(store), target?.fileId ?? (await store.load()).data?.fileId).waiting.length > 0,
     };
   }));
 
@@ -219,14 +262,13 @@ export function openSaving({
       changed: kit.report.changed,
       removed: kit.report.removed,
       restored: kit.report.restored,
-      // An import's note for Undo is not a value the user loses.
-      skipped: kit.report.skipped.filter(one => one.group !== 'imported'),
-      warnings: kit.report.warnings,
+      skipped: kit.report.skipped,
+      // A weakened mark is said from `checks.weakenedMarks`, which leaves out an Unreconcile.
+      warnings: kit.report.warnings.filter(w => w.type !== 'markWeakened'),
       conflicts: open,
       errors: kit.errors,
       nothingToChange: kit.nothingToChange,
       checks,
-      endsUndo: checks.reimports.length > 0,
       canConfirm: !open.length && !kit.errors.length,
       data: kit.result,
       base: kit.base,
@@ -314,33 +356,23 @@ export function openSaving({
             return again.ok ? asked(again.kit, again.last, sourceFor(current), { changed: true }) : again;
           }
         }
-        const applied = await enqueue(() => store.applyMerge(kit));
-        if (!applied.ok) {
-          if (applied.code !== 'changed') return applied;
-          const again = await look(text);
-          return again.ok ? asked(again.kit, again.last, source, { changed: true }) : again;
-        }
-        let dataChanged = applied.written;
-        if (applied.written) await noteUndo({ from: 'open', name });
+        // What this device remembers of the file is written in the same step as the data.
+        const fileId = kit.result.fileId;
+        const device = {};
+        const lastSaved = [];
         let entry = null;
         let offerSwitch = null;
+        let files = await readFiles(store);
         // From a file box there is no file to save to: what it holds is only kept, to tell what is not unsaved.
-        if (!handle) {
-          const kept = await store.setDevice(OPENED, { fileId: kit.result.fileId, text });
-          if (!kept.ok) return { ...kept, dataChanged };
-        }
+        if (!handle) device[OPENED] = { fileId, text };
         // A copy is never somewhere to save to.
-        if (handle && !kit.copy) {
-          const fileId = kit.result.fileId;
-          let files = await readFiles(store);
+        else if (!kit.copy) {
           const known = await findKnown(files, handle, fileId);
           entry = {
             // What is still to be checked or merged stays with a Drive file.
             ...(known?.after && { after: known.after }), ...(known?.lost && { lost: known.lost }),
             ...entryFor(known?.id ?? crypto.randomUUID(), fileId, name, handle),
           };
-          const synced = await setLastSynced(store, entry.id, text);
-          if (!synced.ok) return { ...synced, dataChanged };
           files = upsert(files, entry);
           const chosen = currentTarget(files, fileId);
           const kind = handle.driveId ? 'drive' : 'device';
@@ -349,19 +381,29 @@ export function openSaving({
           else if (chosen?.id !== entry.id) {
             offerSwitch = { id: entry.id, name, current: chosen?.name ?? (files.goes === 'drive' ? 'Google Drive' : 'this device') };
           }
-          const kept = await writeFiles(store, files);
-          if (!kept.ok) return { ...kept, dataChanged };
+          Object.assign(device, filesValue(files));
+          lastSaved.push({ destination: destination(entry.id), text });
+        }
+        // Said before the Undo is offered: where nothing is stored, undoing this leaves no register.
+        const clears = (await store.exportText()).code === 'empty';
+        const again = reAdding();
+        const applied = await enqueue(() => store.applyMerge(kit, {
+          edit: again.edit, device, lastSaved, label: { from: 'open', name, ...(clears && { clears }) },
+        }));
+        if (!applied.ok) {
+          if (applied.code !== 'changed') return applied;
+          const next = await look(text);
+          return next.ok ? asked(next.kit, next.last, source, { changed: true }) : next;
+        }
+        if (entry) {
           held = currentTarget(files, fileId);
           heldGoes = destinationOf(files, fileId);
         }
-        const pending = await addPending();
-        if (!pending.ok) return { ...pending, dataChanged };
-        dataChanged ||= pending.reimported.length > 0;
         const after = (await store.load()).data;
         return {
-          ok: true, stage: 'done', dataChanged, offerSwitch,
+          ok: true, stage: 'done', dataChanged: applied.written, offerSwitch,
           target: held && { id: held.id, name: held.name },
-          reimported: pending.reimported, endedUndo: pending.endedUndo, notices: newProblems(kit.base, after),
+          reimported: again.list, notices: newProblems(kit.base, after),
         };
       }));
       return source;
@@ -533,21 +575,9 @@ export function openSaving({
     return asked(found.kit, found.last, quickSource(target, text), { changed: true });
   }
 
-  async function setPending(id, pending) {
-    const files = await readFiles(store);
-    const entry = files.known.find(one => one.id === id);
-    const { pending: was, ...rest } = entry;
-    return writeFiles(store, upsert(files, pending ? { ...rest, pending: true } : rest));
-  }
-
   // Changes what is remembered of one known file.
-  async function amend(id, change) {
-    const files = await readFiles(store);
-    const entry = files.known.find(one => one.id === id);
-    const next = change({ ...entry });
-    const kept = await writeFiles(store, upsert(files, next));
-    return kept.ok ? { ok: true, entry: next } : kept;
-  }
+  const amend = (id, change) => amendFile(store, id, change);
+  const setPending = (id, pending) => amend(id, ({ pending: was, ...rest }) => (pending ? { ...rest, pending: true } : rest));
 
   // ---------------------------------------------------------------- Drive: saves that were written over
 
@@ -570,9 +600,9 @@ export function openSaving({
     for (const one of gone ?? []) await client.pin(target.drive, one.revision).catch(() => {});
     const done = await amend(target.id, ({ after, ...entry }) => (gone?.length ? withLost(entry, gone) : entry));
     // Its base is no longer kept by Drive, so it never can be checked. Said before anything more is written.
-    return done.ok && gone === null ? refused('unchecked', 'An earlier save can no longer be checked for having gone '
-      + 'over someone else’s. If that may have happened, look in Google Drive under the file’s Manage versions. '
-      + 'Press Quick Save again to go on.') : done;
+    return done.ok && gone === null ? refused('unchecked', `An earlier save of "${target.name}" can no longer be checked `
+      + 'for having gone over someone else’s. If that may have happened, look in Google Drive under the file’s Manage versions. '
+      + 'Try again to go on.') : done;
   }
 
   const withLost = (entry, gone) => ({
@@ -585,42 +615,79 @@ export function openSaving({
     return rest.length ? { ...entry, lost: rest } : entry;
   });
 
-  // The review that merges the oldest version written over, or a refusal, or null when none is left. Call under the lock.
-  async function offerLost(target) {
-    let entry = target;
-    while (entry.lost?.length) {
-      const one = entry.lost[0];
-      const name = `the version of "${entry.name}" saved ${new Date(one.date).toLocaleString()}`;
+  // Whether the one-step undo would take out the merge of the version called `name`.
+  async function undoes(name) {
+    const info = await store.undoInfo();
+    return info.ok && info.label?.from === 'drive-version' && info.label.name === name;
+  }
+
+  // The review that merges the oldest version written over, or a refusal, or null when none is left to offer. One that
+  // holds nothing that is not here is dropped, unless Undo could still take it out and `written` is not set: a write of
+  // the data has then been verified. With `written`, nothing else is dropped. Call under the lock.
+  async function offerLost(target, { written = false } = {}) {
+    for (const one of target.lost ?? []) {
+      const name = `the version of "${target.name}" saved ${new Date(one.date).toLocaleString()}`;
       const unusable = async reason => {
-        const dropped = await dropLost(entry.id, one.revision);
+        const dropped = await dropLost(target.id, one.revision);
         return dropped.ok ? refused('lost-version', `${name[0].toUpperCase()}${name.slice(1)} was written over, and ${reason} `
           + 'It was not merged. Look for it in Google Drive under the file’s Manage versions. '
-          + 'Press Quick Save again to go on.') : dropped;
+          + 'Try again to go on.') : dropped;
       };
       let text;
       try {
         const client = drive.client();
-        await client.pin(entry.drive, one.revision).catch(() => {});
-        text = await client.readRevision(entry.drive, one.revision);
+        await client.pin(target.drive, one.revision).catch(() => {});
+        text = await client.readRevision(target.drive, one.revision);
       } catch (error) {
+        if (written) continue;
         if (error.kind !== 'missing') return refused('drive', `${why(error)}Nothing was saved.`);
         return unusable('Drive no longer has it.');
       }
       const found = await preview(text, null);
-      if (!found.ok) return unusable(`it could not be used (${found.message})`);
+      if (!found.ok) {
+        if (written) continue;
+        return unusable(`it could not be used (${found.message})`);
+      }
       const { added, changed: edited, removed, restored } = found.kit.report;
       // A conflict already answered "keep this device's" stays one, and is not asked again.
       const open = unresolved(found.kit.report).some(c => !one.kept?.includes(c.key));
       if (added.length || edited.length || removed.length || restored.length || open
         || found.kit.errors.length || reimports(found.kit.result).length) {
-        return asked(found.kit, null, lostSource(entry, one, name, text));
+        return asked(found.kit, null, lostSource(target, one, name, text));
       }
       // It holds nothing that is not here.
-      const dropped = await dropLost(entry.id, one.revision);
+      if (!written && await undoes(name)) continue;
+      const dropped = await dropLost(target.id, one.revision);
       if (!dropped.ok) return dropped;
-      entry = dropped.entry;
     }
     return null;
+  }
+
+  // The Drive files of this register, `first`'s first.
+  const driveFiles = async (fileId, first) => (await readFiles(store)).known
+    .filter(one => one.drive && one.fileId === fileId)
+    .sort((a, b) => Number(b.id === first) - Number(a.id === first));
+
+  // Settles and offers what Drive still holds of this register, whichever of its files it is in: a review, a refusal,
+  // or null. A version that cannot be read just now stays listed, and stops only the save of its own file, `own`. With
+  // `report`, it is said if there is nothing else to offer. Call under the lock.
+  async function heldBack(fileId, { own = null, report = false } = {}) {
+    for (const one of await driveFiles(fileId, own)) {
+      const settled = await settle(one);
+      if (!settled.ok) return settled;
+    }
+    let unread = null;
+    for (const one of await driveFiles(fileId, own)) {
+      const offered = await offerLost(one);
+      if (offered && (offered.code !== 'drive' || one.id === own)) return offered;
+      unread ??= offered;
+    }
+    return report ? unread : null;
+  }
+
+  // After a verified write to Drive: the versions the data now holds are no longer waiting.
+  async function dropWritten(fileId) {
+    for (const one of await driveFiles(fileId)) await offerLost(one, { written: true });
   }
 
   // The version stays listed after its merge: the merge can be undone, and nothing else may hold it. The next Quick
@@ -628,13 +695,14 @@ export function openSaving({
   function lostSource(entry, one, name, text) {
     const source = { kind: 'drive-version', name };
     source.confirm = kit => guarded(() => locked(() => busy(async () => {
-      const applied = await enqueue(() => store.applyMerge(kit));
+      const again = reAdding();
+      const applied = await enqueue(() => store.applyMerge(kit, { edit: again.edit, label: { from: 'drive-version', name } }));
       if (!applied.ok) {
         if (applied.code !== 'changed') return applied;
-        const { target } = await state();
-        return target?.id === entry.id ? await offerLost(target) ?? moved(target) : moved(target);
+        const { fileId, target } = await state();
+        const still = fileId === entry.fileId && (await driveFiles(fileId)).find(f => f.id === entry.id);
+        return (still && await offerLost(still)) || moved(target);
       }
-      if (applied.written) await noteUndo({ from: 'drive-version', name });
       // What still differs was answered "keep this device's".
       const after = await preview(text, null);
       const kept = after.ok ? unresolved(after.kit.report).map(c => c.key) : [];
@@ -642,11 +710,9 @@ export function openSaving({
         ...e, lost: e.lost.map(l => (l.revision === one.revision ? { ...l, kept } : l)),
       }));
       if (!marked.ok) return { ...marked, dataChanged: applied.written };
-      const pending = await addPending();
-      if (!pending.ok) return { ...pending, dataChanged: applied.written };
       return {
-        ok: true, stage: 'done', merged: true, dataChanged: applied.written || pending.reimported.length > 0,
-        reimported: pending.reimported, endedUndo: pending.endedUndo, notices: newProblems(kit.base, (await store.load()).data),
+        ok: true, stage: 'done', merged: true, dataChanged: applied.written,
+        reimported: again.list, notices: newProblems(kit.base, (await store.load()).data),
       };
     })));
     return source;
@@ -655,7 +721,17 @@ export function openSaving({
   // Applies a merge of `text`, read from the target, and writes the target. `attempt` counts merges that found the
   // data here changed under them.
   async function write(target, text, kit, attempt = 0) {
-    const applied = await enqueue(() => store.applyMerge(kit));
+    // In one step with the data: what both now share, and that the file is not yet written. Read afresh: what is
+    // still to be checked or merged may have changed since `target` was.
+    const files = await readFiles(store);
+    const entry = files.known.find(one => one.id === target.id);
+    const again = reAdding();
+    const applied = await enqueue(() => store.applyMerge(kit, {
+      edit: again.edit,
+      device: filesValue(upsert(files, { ...entry, pending: true })),
+      lastSaved: [{ destination: destination(target.id), text }],
+      label: { from: 'quick-save' },
+    }));
     if (!applied.ok) {
       if (applied.code !== 'changed') return applied;
       const found = await previewTarget(text, target);
@@ -663,18 +739,9 @@ export function openSaving({
       if (attempt < 3 && !needsQuestion(found, text)) return write(target, text, found.kit, attempt + 1);
       return reviewAgain(target, text);
     }
-    let dataChanged = applied.written;
-    if (applied.written) await noteUndo({ from: 'quick-save' });
-    // What both now share, until the write is confirmed.
-    const synced = await setLastSynced(store, target.id, text);
-    if (!synced.ok) return { ...synced, dataChanged };
-    const pending = await addPending();
-    if (!pending.ok) return { ...pending, dataChanged };
-    dataChanged ||= pending.reimported.length > 0;
+    const dataChanged = applied.written;
     const out = await exported();
     if (!out.ok) return { ...out, dataChanged };
-    const marked = await setPending(target.id, true);
-    if (!marked.ok) return { ...marked, dataChanged };
     const handle = handleOf(target);
     let written;
     // Set if the base noted here is this write's, and not one still waiting from before.
@@ -696,7 +763,8 @@ export function openSaving({
     if (target.drive) {
       const settled = await amend(target.id, entry => {
         const { after, ...rest } = entry;
-        if (written.gone?.length) return withLost(rest, written.gone);
+        // A base waiting from before is still to be checked.
+        if (written.gone?.length) return withLost(noted ? rest : entry, written.gone);
         return noted && !written.maybe && !written.unchecked ? rest : entry;
       });
       if (!settled.ok) return { ...settled, dataChanged };
@@ -719,9 +787,10 @@ export function openSaving({
     if (!recorded.ok) return { ...recorded, dataChanged };
     const cleared = await setPending(target.id, false);
     if (!cleared.ok) return { ...cleared, dataChanged };
+    if (target.drive) await dropWritten(out.data.fileId);
     return {
       ok: true, stage: 'done', dataChanged, saved: { name: target.name }, unchecked: Boolean(written.unchecked),
-      reimported: pending.reimported, endedUndo: pending.endedUndo, notices: newProblems(kit.base, out.data),
+      reimported: again.list, notices: newProblems(kit.base, out.data),
     };
   }
 
@@ -740,16 +809,14 @@ export function openSaving({
       const no = await permitted;
       if (no) return no;
       return locked(() => busy(async () => {
-        const { loaded, target: current } = await state();
+        const { loaded, fileId, target: current } = await state();
         if (unusable(loaded)) return unusable(loaded);
         if (current?.id !== target.id) return moved(current);
         let entry = current;
         if (entry.drive) {
-          const settled = await settle(entry);
-          if (!settled.ok) return settled;
-          entry = settled.entry;
-          const offered = await offerLost(entry);
-          if (offered) return offered;
+          const back = await heldBack(fileId, { own: entry.id });
+          if (back) return back;
+          entry = (await readFiles(store)).known.find(one => one.id === entry.id);
         }
         const read = await mustRead(entry);
         if (!read.ok) return read;
@@ -855,6 +922,11 @@ export function openSaving({
 
   // A new Drive file, which Quick Save uses from then on. Nothing already in Drive is written.
   const driveSaveAs = () => signedIn(client => locked(() => busy(async () => {
+    // Before anything is made: what was written over is offered first.
+    const { loaded, fileId } = await state();
+    if (unusable(loaded)) return unusable(loaded);
+    const back = await heldBack(fileId);
+    if (back) return back;
     const out = await exported();
     if (!out.ok) return out;
     const { files, target: old } = await state();
@@ -869,6 +941,7 @@ export function openSaving({
     making = null;
     held = entry;
     heldGoes = 'drive';
+    await dropWritten(out.data.fileId);
     return {
       ok: true, stage: 'done', target: { id: entry.id, name: entry.name }, inDrive: true,
       oldName: old?.name ?? null, secondFile: made.second,
@@ -879,10 +952,28 @@ export function openSaving({
   const driveSaveCopy = () => signedIn(async client => {
     const out = await exported();
     if (!out.ok) return out;
-    const name = datedName(now(), 'copy-');
-    const made = await makeFile(client, {}, name, serializeCopy(out.data, { at: now() }));
-    return made.ok ? { ok: true, stage: 'done', copied: true, name: made.name } : made;
+    if (copying?.fileId !== out.data.fileId) copying = { fileId: out.data.fileId };
+    // The text holds the time of the copy, so it is kept: a retry of the same data must find the same text.
+    if (copying.source !== out.text) {
+      const at = now();
+      Object.assign(copying, { source: out.text, copy: serializeCopy(out.data, { at }), dated: datedName(at, 'copy-') });
+    }
+    const made = await makeFile(client, copying, copying.dated, copying.copy);
+    if (!made.ok) return made;
+    copying = null;
+    return { ok: true, stage: 'done', copied: true, name: made.name, secondFile: made.second };
   });
+
+  // Merges what was written over, wherever Quick Save goes. Called in the click, for the sign-in.
+  const mergeWaiting = () => signedIn(() => locked(() => busy(async () => {
+    const { loaded, fileId } = await state();
+    if (unusable(loaded)) return unusable(loaded);
+    const back = await heldBack(fileId, { report: true });
+    if (back) return back;
+    // Still listed: Undo could take its merge out.
+    const kept = heldSaves(await readFiles(store), fileId).waiting.length > 0;
+    return { ok: true, stage: 'done', checked: true, kept };
+  })));
 
   // Where there are no pickers. It does not count as saved until the user says they have it.
   function saveDownload() {
@@ -972,7 +1063,7 @@ export function openSaving({
       result = data.fileId === fileId ? undoLine(data, saved, line)
         : refused('moved', 'The data on this device is another register now.');
       return result.ok ? result.data : null;
-    }));
+    }, { saved }));
     if (!written.ok) {
       return written.code === 'bad-edit'
         ? refused('bad-edit', `This cannot be undone here. ${written.message}`) : written;
@@ -984,18 +1075,19 @@ export function openSaving({
 
   let dirtySince = null;
   async function status() {
-    const { loaded, fileId, target } = await state();
+    const { loaded, files, fileId, target } = await state();
     const pickers = hasPickers(env);
     if (loaded.state !== 'ready') {
       return {
         state: loaded.state, pickers, writing: writing > 0, colour: null, unsaved: 0, outline: false, target: null,
-        download: null, undo: null, destination: heldGoes, drive: drive.state(),
+        download: null, undo: null, destination: heldGoes, drive: drive.state(), ...heldSaves(files),
       };
     }
     const latest = await store.getDevice(DOWNLOAD);
     const own = !pickers && heldGoes === 'device' && latest?.fileId === fileId ? latest : null;
     const { diff, lines } = await baseline(loaded.data, fileId, target);
-    const dirty = !diff.same || Boolean(target?.pending) || Boolean(target?.lost?.length);
+    const saves = heldSaves(files, fileId);
+    const dirty = !diff.same || Boolean(target?.pending) || saves.waiting.length > 0;
     const unsaved = lines.length;
     const found = await store.getDevice(DIRTY_SINCE);
     // Another register's clock is not this one's.
@@ -1024,6 +1116,7 @@ export function openSaving({
       undo: await undoable(),
       destination: heldGoes,
       drive: drive.state(),
+      ...saves,
     };
   }
 
@@ -1041,25 +1134,15 @@ export function openSaving({
 
   const leaving = openLeaving({
     store, env, locked, busy, guarded, enqueue, status, preview, behind, knownFile, markKnown, unread, forget, left,
-    permit,
+    permit, heldSaves,
     forgetDrive: () => drive.client()?.forget(),
-    reset(target) {
-      held = target;
-      if (target) heldGoes = target.drive ? 'drive' : 'device';
-      making = null;
-      dirtySince = null;
-      parsed = new Map();
-    },
+    reset: forgotten,
   });
 
   const restoring = openRestoring({
     store, env, now, locked, busy, guarded, enqueue, named, preview, behind, knownFile, markKnown, unread, wrap,
-    noteUndo, addPending, download, changed,
-    reset() {
-      held = null;
-      dirtySince = null;
-      parsed = new Map();
-    },
+    reAdding, download, changed, heldSaves,
+    reset: () => forgotten(null),
   });
 
   return {
@@ -1086,6 +1169,7 @@ export function openSaving({
     driveOpen,
     driveSaveAs,
     driveSaveCopy,
+    mergeWaiting,
     setGoes,
     saveCopy,
     confirmDownload,

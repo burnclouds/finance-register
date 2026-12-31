@@ -2,7 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = 'e7895b67d805';
+const VERSION = 'e7eb1c0c7b22';
 const FILES = [
   './',
   'css/app.css',
@@ -12,6 +12,7 @@ const FILES = [
   'js/budget.js',
   'js/calc.js',
   'js/calculators.js',
+  'js/csv.js',
   'js/draft.js',
   'js/drafts.js',
   'js/drive.js',
@@ -20,11 +21,13 @@ const FILES = [
   'js/filters.js',
   'js/forms.js',
   'js/history.js',
+  'js/importaccount.js',
   'js/importing.js',
   'js/importpreview.js',
   'js/leaving.js',
   'js/main.js',
   'js/money.js',
+  'js/payees.js',
   'js/reconcile.js',
   'js/recurring.js',
   'js/recurringcommands.js',
@@ -38,10 +41,13 @@ const FILES = [
   'js/setupguide.js',
   'js/suggest.js',
   'js/target.js',
+  'js/taxyear.js',
   'js/ui/accounts.js',
   'js/ui/budget.js',
+  'js/ui/budgetchart.js',
   'js/ui/calculators.js',
   'js/ui/category.js',
+  'js/ui/charts.js',
   'js/ui/combo.js',
   'js/ui/dom.js',
   'js/ui/entryform.js',
@@ -52,7 +58,9 @@ const FILES = [
   'js/ui/keeping.js',
   'js/ui/leave.js',
   'js/ui/menu.js',
+  'js/ui/newaccount.js',
   'js/ui/newentry.js',
+  'js/ui/print.js',
   'js/ui/reconcile.js',
   'js/ui/records.js',
   'js/ui/recurring.js',

@@ -36,6 +36,8 @@ export function startingProfile(data, institution, table) {
   // chosen for a file that has such a column holds for that import alone.
   const category = saved && !saved.categoryCol && suggestProfile(table.header).categoryCol;
   if (usable.includes(category)) profile.categoryCol = category;
+  const balances = usable.filter(name => /\b(balance|bal)\b/i.test(name));
+  if (balances.length === 1) profile.balanceCol = balances[0];
   const dates = dateChoices(table, profile.dateCol);
   profile.dateFormat = dates.candidates.includes(saved?.dateFormat) ? saved.dateFormat : dates.format;
   return { profile, remembered: Boolean(saved) };
@@ -72,11 +74,12 @@ export const moneyWords = cents => (cents < 0 ? `Money out ${money(0 - cents)}` 
 
 // What of an item the user's choice rests on: if this differs, the choice no longer applies.
 export const itemMark = item => JSON.stringify([item.class, item.target?.id ?? null, item.target?.side ?? null,
-  Boolean(item.carry), Boolean(item.repeatedId), Boolean(item.deletedBefore), item.splits,
+  Boolean(item.carry), Boolean(item.repeatedId), Boolean(item.reused), Boolean(item.deletedBefore), item.splits,
   ...(item.class === 'repeating' ? [item.target.cents, item.target.status, item.choices] : [])]);
 
 export const CLASS_WORDS = {
   imported: 'Already imported',
+  'reused-id': 'Same bank ID, different date',
   new: 'New',
   possible: 'Possible duplicate',
   maybe: 'May be this entry',
@@ -88,7 +91,9 @@ export const CLASS_WORDS = {
 export function itemFlags(item) {
   return [
     item.row.pending && 'Pending at the bank',
+    item.row.elsewhere && `Paid from “${item.row.elsewhere}”, not this account’s balance, so it is left out unless ticked: that account’s own file should have it`,
     item.repeatedId && 'This row’s ID is used more than once',
+    item.reused && 'An entry dated more than 3 days away has this bank ID and amount; add it only if this is another transaction',
     item.deletedBefore && 'An entry like this was deleted before; it is not brought back',
     item.class === 'repeating' && item.target.cents !== item.row.cents && `The amounts differ: the bank has ${
       moneyWords(item.row.cents)}, the entry ${moneyWords(item.target.cents)}`,

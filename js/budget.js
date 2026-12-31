@@ -83,11 +83,13 @@ function moved(data, live, month) {
   return { flows, uncategorised: { outCents: exact(out), inCents: exact(into) } };
 }
 
-// The budget records of each category: {months: Map of month to cents, years: Map of year to record}.
+// The budget records of each category: {months: Map of month to cents, years: Map of year to record, covers: Map of
+// month to the net cents covers moved in (BigInt)}. A cover marked `inAmounts` is in the month amounts already, so it
+// is not in `covers`, and nothing here counts it.
 function budgets(data, live) {
   const found = new Map();
   const of = id => {
-    if (!found.has(id)) found.set(id, { months: new Map(), years: new Map() });
+    if (!found.has(id)) found.set(id, { months: new Map(), years: new Map(), covers: new Map() });
     return found.get(id);
   };
   for (const record of data.budgetMonths ?? []) {
@@ -98,19 +100,73 @@ function budgets(data, live) {
     const match = /^ab:(\d{4}):(.+)$/s.exec(record.id);
     if (match && live.get('annualBudgets').has(record.id)) of(match[2]).years.set(match[1], record);
   }
+  for (const record of data.budgetCovers ?? []) {
+    if (!live.get('budgetCovers').has(record.id) || record.inAmounts === true) continue;
+    add(of(record.toCategoryId).covers, record.month, record.amountCents);
+    add(of(record.fromCategoryId).covers, record.month, -record.amountCents);
+  }
   return found;
 }
 
+const NOTHING = { months: new Map(), years: new Map(), covers: new Map() };
 const sharesOf = record => splitAnnualCents(record.annualCents, record.remainderMonth ?? 1);
 const monthsOf = year => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
 
-// Budgeted less spent in every month before `month`, from the first month with a budget.
+// What one category has in one month: {ownCents, source, coveredCents, budgetedCents}. Its own amount is the month
+// record, else the yearly share, else null; `source` says which. `budgetedCents` adds the covers to it: null only with
+// neither, undefined where it cannot be held.
+function amountsOf(budget, month) {
+  const year = budget.years.get(month.slice(0, 4));
+  const source = budget.months.has(month) ? 'month' : year ? 'year' : null;
+  const ownCents = source === 'month' ? budget.months.get(month)
+    : source === 'year' ? sharesOf(year)[Number(month.slice(5)) - 1] : null;
+  const coveredCents = exact(budget.covers.get(month) ?? 0n);
+  const budgetedCents = source === null && !budget.covers.has(month) ? null
+    : coveredCents === null ? undefined : total([ownCents ?? 0, coveredCents]) ?? undefined;
+  return { ownCents, source, coveredCents, budgetedCents };
+}
+
+export const monthAmounts = (data, categoryId, month) =>
+  amountsOf(budgets(data, liveIds(data, manifest)).get(categoryId) ?? NOTHING, month);
+
+// The covers of one category and month, in the order made: [{id, cents, otherId, inAmounts}]. `cents` is what the
+// cover moved into this category, so below zero where it gave.
+export function coversOf(data, categoryId, month) {
+  const live = liveIds(data, manifest).get('budgetCovers');
+  return (data.budgetCovers ?? [])
+    .filter(c => live.has(c.id) && c.month === month && (c.fromCategoryId === categoryId || c.toCategoryId === categoryId))
+    .sort((a, b) => compare(a.createdAt ?? '', b.createdAt ?? '') || compare(a.id, b.id))
+    .map(c => ({
+      id: c.id,
+      cents: c.toCategoryId === categoryId ? c.amountCents : -c.amountCents,
+      otherId: c.toCategoryId === categoryId ? c.fromCategoryId : c.toCategoryId,
+      inAmounts: c.inAmounts === true,
+    }));
+}
+
+// Where covers have taken more than a category had, as when two devices each gave from it: [{month, categoryId,
+// cents}], `cents` what is budgeted, below zero.
+export function overCovered(data) {
+  if (!data.budgetCovers?.length) return [];
+  const found = [];
+  for (const [categoryId, budget] of budgets(data, liveIds(data, manifest))) {
+    for (const month of budget.covers.keys()) {
+      const { budgetedCents } = amountsOf(budget, month);
+      if (budgetedCents < 0) found.push({ month, categoryId, cents: budgetedCents });
+    }
+  }
+  return found.sort((a, b) => compare(a.month, b.month) || compare(a.categoryId, b.categoryId));
+}
+
+// Budgeted less spent in every month before `month`, from the first month with a budget: an amount or a cover.
 function carried(budget, flows, month) {
-  const firsts = [...budget.months.keys(), ...[...budget.years.keys()].map(year => `${year}-01`)].sort();
+  const firsts = [...budget.months.keys(), ...budget.covers.keys(),
+    ...[...budget.years.keys()].map(year => `${year}-01`)].sort();
   const first = firsts[0];
   if (!first || first >= month) return 0;
   let sum = 0n;
   for (const [key, cents] of budget.months) if (key < month) sum += BigInt(cents);
+  for (const [key, cents] of budget.covers) if (key < month) sum += cents;
   for (const [year, record] of budget.years) {
     sharesOf(record).forEach((share, i) => {
       const key = `${year}-${String(i + 1).padStart(2, '0')}`;
@@ -165,8 +221,9 @@ const figures = list => ({
 
 // {month, expense: {rows, totals}, income: {rows, totals}, uncategorised: {outCents, inCents}}. In the income part
 // "budgeted" is what is expected and "spent" what was received. A row is {id, name, depth, parentId, kind, rollover,
-// archived, deleted, missing, source: 'month' | 'year' | null, annualCents, line, total}. `line` is the category's own
-// money alone; `total`, on a parent, adds every line under it.
+// archived, deleted, missing, source: 'month' | 'year' | null, ownCents, annualCents, line, total}. `line` is the
+// category's own money alone, with covers in what is budgeted; `ownCents` is its amount before them; `total`, on a
+// parent, adds every line under it.
 export function budgetView(data, month, { showArchived = false } = {}) {
   const live = liveIds(data, manifest);
   const { flows, uncategorised } = moved(data, live, month);
@@ -189,30 +246,29 @@ export function budgetView(data, month, { showArchived = false } = {}) {
       const { id } = category;
       const at = shown.length;
       const below = children.map(child => walk(child, id));
-      const budget = held.get(id) ?? { months: new Map(), years: new Map() };
+      const budget = held.get(id) ?? NOTHING;
       const year = budget.years.get(month.slice(0, 4));
-      const source = budget.months.has(month) ? 'month' : year ? 'year' : null;
-      const budgetedCents = source === 'month' ? budget.months.get(month)
-        : source === 'year' ? sharesOf(year)[Number(month.slice(5)) - 1] : null;
+      const { ownCents, source, budgetedCents } = amountsOf(budget, month);
       const rollover = kind === 'expense' && category.rollover === true;
       const carriedCents = rollover ? carried(budget, flows.get(id), month) : 0;
       const flow = flows.get(id)?.get(month);
       const spentCents = exact(sign * (flow ?? 0n));
-      const remainingCents = kind === 'income' ? less(budgetedCents ?? 0, spentCents)
-        : less(total([budgetedCents ?? 0, carriedCents]), spentCents);
+      const remainingCents = budgetedCents === undefined ? null
+        : kind === 'income' ? less(budgetedCents ?? 0, spentCents)
+          : less(total([budgetedCents ?? 0, carriedCents]), spentCents);
       const line = { budgetedCents, carriedCents, spentCents, remainingCents };
       lines.push(line);
       const all = [line, ...below.flatMap(b => b.all)];
       const archived = category.archived === true;
       const deleted = !category.missing && !selfLive(category, spec);
-      const hasMoney = source !== null || flow !== undefined || carriedCents !== 0;
+      const hasMoney = budgetedCents !== null || flow !== undefined || carriedCents !== 0;
       const listedBelow = below.some(b => b.visible);
       const visible = (!archived && !deleted && !category.missing) || hasMoney || (showArchived && archived)
         || listedBelow;
       if (visible) {
         shown.splice(at, 0, {
           id, name: category.name, depth, parentId, kind, rollover, archived, deleted,
-          missing: category.missing === true, source, annualCents: year?.annualCents ?? null,
+          missing: category.missing === true, source, ownCents, annualCents: year?.annualCents ?? null,
           line, total: listedBelow ? figures(all) : null,
         });
       }
@@ -244,6 +300,28 @@ export function budgetView(data, month, { showArchived = false } = {}) {
   };
 }
 
+// One budget line through the twelve months of a year, for its chart, read from the Budget screen's own view so that
+// they agree: {id, name, kind, months: [{month, budgetedCents, spentCents}], categoryIds}, or null if no month has the
+// category. With `total`, a parent with all under it; `categoryIds` are those whose money is counted.
+export function categoryYear(data, id, year, { total: whole = false } = {}) {
+  const found = { id, name: '', kind: '', months: [], categoryIds: new Set([id]) };
+  for (let i = 1; i <= 12; i += 1) {
+    const month = `${String(year).padStart(4, '0')}-${String(i).padStart(2, '0')}`;
+    const view = budgetView(data, month, { showArchived: true });
+    const rows = [...view.expense.rows, ...view.income.rows];
+    const row = rows.find(r => r.id === id);
+    // A category gone and with nothing this month is not listed.
+    const shown = row ? (whole ? row.total ?? row.line : row.line) : { budgetedCents: null, spentCents: 0 };
+    if (row) Object.assign(found, { name: row.name, kind: row.kind });
+    if (row && whole) {
+      // A parent is listed before what is under it.
+      for (const one of rows) if (found.categoryIds.has(one.parentId)) found.categoryIds.add(one.id);
+    }
+    found.months.push({ month, budgetedCents: shown.budgetedCents, spentCents: shown.spentCents });
+  }
+  return found.kind ? { ...found, categoryIds: [...found.categoryIds] } : null;
+}
+
 // The year's figures added column by column. `budgetedCents` is null where none is set.
 const yearFigures = list => ({
   ...figures(list.map(f => ({ budgetedCents: f.budgetedCents, carriedCents: 0, spentCents: f.spentCents, remainingCents: 0 }))),
@@ -256,15 +334,14 @@ const yearLine = list => {
   return rest;
 };
 
-// What copying a line's budget would carry into the next year, in the shape it was set up in and as it was before
-// covers: {shape: 'year' | 'month' | null, annualCents, remainderMonth, months: [{mm, cents}], unclear}. `months` are
-// the month amounts of its own. `unclear` are the months where taking the covers out would be a guess:
-// [{mm, standing, before, why}], `before` null where it cannot be had.
+// What copying a line's budget would carry into the next year, in the shape it was set up in and without covers:
+// {shape: 'year' | 'month' | null, annualCents, remainderMonth, months: [{mm, cents}], unclear}. `months` are the month
+// amounts of its own. A month with covers already inside its amount (`inAmounts`) may mean either figure, so it is
+// `unclear`: [{mm, standing, before, why}], `before` null where taking them out would go below zero.
 function copyPlan(data, categoryId, year, covers) {
   const prefix = `${String(year).padStart(4, '0')}-`;
   const annualRecord = (data.annualBudgets ?? []).find(r => r.id === `ab:${year}:${categoryId}`);
   const annual = annualRecord && selfLive(annualRecord, manifest.collections.annualBudgets) ? annualRecord : null;
-  const shares = annual ? sharesOf(annual) : null;
   const held = new Map((data.budgetMonths ?? []).filter(r => selfLive(r, manifest.collections.budgetMonths))
     .map(r => [r.id, r]));
   const months = [];
@@ -274,28 +351,18 @@ function copyPlan(data, categoryId, year, covers) {
     const record = held.get(`bm:${prefix}${mm}:${categoryId}`);
     // With no amount of its own now, there is none to copy, whatever was covered.
     if (!record) continue;
-    const mine = covers.filter(c => c.month === `${prefix}${mm}`
-      && (c.fromCategoryId === categoryId || c.toCategoryId === categoryId));
     const standing = record.budgetedCents;
-    if (!mine.length) {
+    const net = covers.filter(c => c.inAmounts === true && c.month === `${prefix}${mm}`
+      && (c.fromCategoryId === categoryId || c.toCategoryId === categoryId))
+      .reduce((sum, c) => sum + BigInt(c.toCategoryId === categoryId ? c.amountCents : -c.amountCents), 0n);
+    if (net === 0n) {
       months.push({ mm, cents: standing });
       continue;
     }
-    const net = mine.reduce((sum, c) => sum + BigInt(c.toCategoryId === categoryId ? c.amountCents : -c.amountCents), 0n);
     const before = exact(BigInt(standing) - net);
-    const share = shares?.[i] ?? null;
-    const unset = mine.some(c => c.toCategoryId === categoryId && c.toUnset === true);
-    const times = mine.map(c => Date.parse(c.createdAt));
-    const first = Math.min(...times);
-    const why = record.typedAt !== undefined && Date.parse(record.typedAt) >= first
-      ? 'it was changed by hand after a cover'
-      : !mine.every(c => record.covers?.includes(c.id)) ? 'it does not show every cover made'
-        : before === null || before < 0 ? 'taking the cover out would go below zero'
-          : unset && before !== 0 ? 'it had no amount before the cover, and the figures do not come back to none'
-            : before !== share && (annual ? Date.parse(annual.updatedAt) > first
-              : Date.parse(annualRecord?.deletedAt) > first) ? 'the yearly amount changed after the cover' : '';
-    if (why) unclear.push({ mm, standing, before: before !== null && before >= 0 ? before : null, why });
-    else if (!(unset && before === 0) && before !== share) months.push({ mm, cents: before });
+    unclear.push({
+      mm, standing, before: before !== null && before >= 0 ? before : null, why: 'a cover is inside this amount',
+    });
   }
   return {
     shape: annual ? 'year' : months.length || unclear.length ? 'month' : null,
@@ -336,11 +403,11 @@ export function yearReview(data, year) {
       const { id } = category;
       const at = rows.length;
       const below = children.map(child => walk(child, id));
-      const budget = held.get(id) ?? { months: new Map(), years: new Map() };
+      const budget = held.get(id) ?? NOTHING;
       const annual = budget.years.get(String(year));
-      const shares = annual ? sharesOf(annual) : null;
-      const amounts = months.map((month, i) => budget.months.get(month) ?? shares?.[i] ?? null);
-      const budgetedCents = amounts.every(a => a === null) ? null : total(amounts.map(a => a ?? 0)) ?? undefined;
+      const amounts = months.map(month => amountsOf(budget, month).budgetedCents);
+      const budgetedCents = amounts.every(a => a === null) ? null
+        : amounts.includes(undefined) ? undefined : total(amounts.map(a => a ?? 0)) ?? undefined;
       const sum = months.reduce((all, month) => all + (flows.get(id)?.get(month) ?? 0n), 0n);
       const spentCents = exact(kind === 'income' ? sum : -sum);
       const differenceCents = budgetedCents === undefined ? null
@@ -395,7 +462,7 @@ export function coverSources(view, targetId) {
       const { budgetedCents, remainingCents } = r.line;
       const why = r.missing ? 'it is not a category any more'
         : budgetedCents === undefined || remainingCents === null ? 'its figures are too large to work out'
-          : !budgetedCents ? 'nothing is budgeted for it this month'
+          : !(budgetedCents > 0) ? 'nothing is budgeted for it this month'
             : remainingCents <= 0 ? 'it has nothing left this month' : '';
       return { id: r.id, name: r.name, why, maxCents: why ? 0 : Math.min(budgetedCents, remainingCents) };
     });

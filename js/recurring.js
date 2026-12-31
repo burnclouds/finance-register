@@ -8,6 +8,7 @@
 import { effectiveMark, liveIds, selfLive } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { validateSplits } from './money.js';
+import { payeeGroupKey } from './payees.js';
 import { isDate, lineage, manifest, normalizePayee, recurringEntryId } from './schema.js';
 import { namer } from './suggest.js';
 
@@ -218,12 +219,20 @@ function nearDays(p) {
 const ruleIdOf = id => id.slice(4, -11);
 
 // A function of a waiting time {rule, date} giving the entries already there that may be it, nearest first: the same
-// account, payee and direction (for a transfer, the same two accounts), whatever the amount. An entry that stands for a
-// time of a rule still there, accepted from it or said to be it, is left out.
+// account, payee (or one of its group, payees.js: `loose`) and direction (for a transfer, the same two accounts),
+// whatever the amount. An entry that stands for a time of a rule still there, accepted from it or said to be it, is
+// left out.
 function finder(data) {
   const live = liveIds(data, manifest);
   const name = namer(data, live);
-  const key = text => normalizePayee(name(text ?? ''));
+  const keys = new Map();
+  const key = text => {
+    if (!keys.has(text)) {
+      const said = name(text ?? '');
+      keys.set(text, { exact: normalizePayee(said), group: payeeGroupKey(said) });
+    }
+    return keys.get(text);
+  };
   const byId = new Map(data.entries.map(r => [r.id, r]));
   const rules = live.get('recurringRules');
   const ofRule = id => id?.startsWith('rec:') && rules.has(ruleIdOf(id));
@@ -240,22 +249,24 @@ function finder(data) {
   return ({ rule, date }) => {
     const t = rule.template;
     const payee = t?.type === 'entry' && key(t.payee);
-    if (t?.type !== 'transfer' && !payee) return [];
+    if (t?.type !== 'transfer' && !payee.exact) return [];
     const same = one => (t.type === 'transfer' ? one.record.type === 'transfer'
       : one.record.type === 'entry' && Math.sign(one.record.amountCents) === Math.sign(t.amountCents)
-        && (one.payee ??= key(one.record.payee)) === payee);
+        && (one.payee ??= key(one.record.payee)).group === payee.group);
     const most = nearDays(rule.pattern);
     const day = toDay(date);
     return (places.get(placeOf(t)) ?? [])
       .map(one => Object.assign(one, { days: Math.abs(one.day - day) }))
       .filter(one => one.days <= most && same(one))
-      .map(({ record, days }) => ({ record, days }))
-      .sort((a, b) => a.days - b.days || compare(a.record.id, b.record.id));
+      .map(({ record, days, payee: own }) => ({
+        record, days, loose: Number(t.type !== 'transfer' && own.exact !== payee.exact),
+      }))
+      .sort((a, b) => a.loose - b.loose || a.days - b.days || compare(a.record.id, b.record.id));
   };
 }
 
 // Sets `match` on the items that may already be there. Entries are shared out first, one each: waiting items before
-// skipped ones, the same amount before another, then the nearest. An item left without is shown its best all the same,
+// skipped ones, the same amount before another, the payee as written before one of its group, then the nearest. An item left without is shown its best all the same,
 // shared with another: a question too many is better than money counted twice unasked.
 function offer(data, items) {
   const found = finder(data);
@@ -263,8 +274,8 @@ function offer(data, items) {
     ...one, item, at, skipped: Number(Boolean(item.record)),
     off: Math.abs(one.record.amountCents - item.rule.template.amountCents),
   })));
-  pairs.sort((a, b) => a.skipped - b.skipped || Number(a.off !== 0) - Number(b.off !== 0) || a.days - b.days
-    || a.off - b.off || a.at - b.at || compare(a.record.id, b.record.id));
+  pairs.sort((a, b) => a.skipped - b.skipped || Number(a.off !== 0) - Number(b.off !== 0) || a.loose - b.loose
+    || a.days - b.days || a.off - b.off || a.at - b.at || compare(a.record.id, b.record.id));
   const taken = new Set();
   for (const { item, record } of pairs) {
     if (item.match || taken.has(record.id)) continue;

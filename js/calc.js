@@ -269,27 +269,27 @@ const monthNumber = text => {
   return found ? Number(found[1]) * 12 + Number(found[2]) - 1 : null;
 };
 
-// The average of one figure over the `window` complete months before `asOfMonth`, rounded to the cent.
+// The average of one figure over the complete months there are among the `window` before `asOfMonth`, rounded to the
+// cent, and those months. With none it is unknown.
 function average(byMonth, end, window, key) {
   let sum = 0n;
-  let found = 0;
+  const months = [];
   for (let n = end - window; n < end; n += 1) {
-    const value = byMonth.get(n)?.[key];
-    if (Number.isSafeInteger(value)) {
-      sum += BigInt(value);
-      found += 1;
+    const row = byMonth.get(n);
+    if (Number.isSafeInteger(row?.[key])) {
+      sum += BigInt(row[key]);
+      months.push(row.month);
     }
   }
-  if (found < window) {
-    return { cents: null, reason: `Needs ${window} complete months of history; ${found} available.` };
-  }
-  return { cents: Math.round(Number(sum) / window), reason: null };
+  if (!months.length) return { cents: null, months, reason: 'Needs at least one complete month of history.' };
+  return { cents: Math.round(Number(sum) / months.length), months, reason: null };
 }
 
 // Emergency fund: `targetMonths` × monthly expenses, and the time to save it.
 // `history` is [{month: 'YYYY-MM', expenseCents, netCents}]. A month left out is unknown; a quiet month is zeros.
 // `asOfMonth` is the unfinished current month: it and later ones are not counted.
-// A typed `expenseCents` or `depositCents` replaces the figure from history.
+// An average uses the months of the window that are there; `baselineMonths` and `depositMonths` list them.
+// A typed `expenseCents` or `depositCents` replaces the figure from history, and lists no months.
 // A target or time that cannot be known is null, with a reason.
 export function emergencyPredictor({
   targetMonths, window = 3, asOfMonth, history = [], savedCents = 0, expenseCents, depositCents,
@@ -343,10 +343,12 @@ export function emergencyPredictor({
     ok: true,
     baselineCents: baseline.cents,
     baselineSource: baseline.source,
+    baselineMonths: baseline.months ?? [],
     targetCents,
     targetReason,
     depositCents: deposit.cents,
     depositSource: deposit.source,
+    depositMonths: deposit.months ?? [],
     monthsToGoal,
     etaReason,
   };

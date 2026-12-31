@@ -1,5 +1,6 @@
 // Start-up, the page's two panes, which account is on show, and keeping up with other tabs.
 
+import { today } from '../draft.js';
 import { openDriveSetup } from '../drive.js';
 import { claimKept, clearKept, openDrafts, openFailed, openImports, openLastAccount, openSetup, openStatements } from '../drafts.js';
 import { openFilters } from '../filters.js';
@@ -19,6 +20,7 @@ import { createGateway } from './gateway.js';
 import { keepingNotice } from './keeping.js';
 import { download } from './menu.js';
 import { newEntry } from './newentry.js';
+import { createPrinter } from './print.js';
 import { reconcileScreen } from './reconcile.js';
 import { recurringScreen } from './recurring.js';
 import { registerScreen } from './register.js';
@@ -93,6 +95,7 @@ export function startApp({ root, store, env, folder, save = download }) {
     importFile: () => app?.startImport(''),
   });
   saving.onChange(() => ui.paint());
+  const printer = createPrinter({ env, build: () => app?.printView() });
   // Why the page must not be reloaded now, or ''.
   function inTheWay() {
     if (gateway.busy() || ui.busy()) return 'Something is still being opened or saved. Try again when it has finished.';
@@ -102,8 +105,15 @@ export function startApp({ root, store, env, folder, save = download }) {
   const update = updateNotice(openUpdates({
     serviceWorker: env.navigator?.serviceWorker, reload: () => env.location.reload(), blocked: inTheWay,
   }));
-  // For the outline that comes after a while.
-  env.setInterval?.(() => ui.paint(), MINUTE);
+  // For the outline that comes after a while, and for a page left open over New Year.
+  let year = '';
+  env.setInterval?.(() => {
+    ui.paint();
+    if (app && app.today().slice(0, 4) !== year) {
+      year = app.today().slice(0, 4);
+      app.refresh();
+    }
+  }, MINUTE);
 
   function storageError(error) {
     view = '';
@@ -132,25 +142,30 @@ export function startApp({ root, store, env, folder, save = download }) {
   function firstRun() {
     view = 'first';
     const problem = el('p', { class: 'problem', role: 'alert' });
-    const start = button('Start a new register', async () => {
-      start.disabled = true;
+    // A new register, and then on to what was asked for.
+    const startNew = async (pressed, then) => {
+      pressed.disabled = true;
       try {
         const made = await store.create(createRegister());
         if (made.ok) post();
         // Another tab may have started one meanwhile.
-        if (made.ok || made.code === 'not-empty') await begin();
-        else problem.textContent = made.message;
+        if (made.ok || made.code === 'not-empty') {
+          await begin();
+          then?.();
+        } else problem.textContent = made.message;
       } catch (error) {
         problem.textContent = `No register was started: ${error?.message ?? error}`;
       }
-      start.disabled = false;
-    }, { class: 'button primary' });
+      pressed.disabled = false;
+    };
+    const start = button('Start a new register', () => startNew(start), { class: 'button primary' });
+    const startImport = button('Import a bank file', () => startNew(startImport, () => app?.startImport('')));
     firstDrive = button('Open from Google Drive', () => ui.driveOpen(), { hidden: drive.state() !== 'on' });
     message('Welcome',
       el('p', {}, 'A register for each of your accounts, kept on this device.'),
       el('p', {}, 'Already have a saved file, or a register on another device? Open its file, the newest one, rather '
         + 'than starting a new register: two registers started apart cannot be merged.'),
-      el('div', { class: 'actions' }, start, button('Open a file', ui.open), firstDrive),
+      el('div', { class: 'actions' }, start, startImport, button('Open a file', ui.open), firstDrive),
       el('p', {}, 'Your entries are only in this browser until you save them to a file.'),
       problem, ui.said);
   }
@@ -187,6 +202,8 @@ export function startApp({ root, store, env, folder, save = download }) {
       },
       data: () => data,
       set: next => { data = next; },
+      // This device's date; a test gives the clock.
+      today: () => today(env.now?.()),
       accountId,
       filters: openFilters({ folder }),
       drafts: openDrafts({ folder }),
@@ -208,6 +225,11 @@ export function startApp({ root, store, env, folder, save = download }) {
         mine.refresh();
       },
       gateway,
+      // A file made on this device and handed to the browser. It is no save: nothing about saving changes.
+      download: save,
+      print: () => printer.print(),
+      // What the screen on show prints as, if it has its own.
+      printView: () => current?.printView?.(),
       // The entry's register, with that entry open for editing.
       openEntry(accountId, entryId) {
         env.location.hash = `#a/${accountId}`;
@@ -216,6 +238,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       },
     };
 
+    year = mine.today().slice(0, 4);
     const accounts = accountsPane(mine);
     const place = el('div', { class: 'place' });
     const main = el('main', { class: 'layout' }, accounts.node, place);
@@ -286,6 +309,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       mine.entry.refresh();
       // Last, when the page has its full height. On the first draw the browser's own restoring is left alone.
       if (changed && screen && drawn) env.scrollTo?.(0, scrolled.get(id) ?? 0);
+      if (changed) screen?.shown?.();
       drawn = true;
     };
     env.onscroll = () => {
@@ -346,6 +370,7 @@ export function startApp({ root, store, env, folder, save = download }) {
   // Drops the screens of a register that is no longer here. Their address names one of its accounts.
   function drop() {
     closeDialogs();
+    printer.clear();
     app?.entry.destroy();
     app?.retire();
     app = null;

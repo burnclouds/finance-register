@@ -1,6 +1,7 @@
 // The budget: one month, its categories, and the windows that set amounts and change categories.
 
-import { budgetOverrides, budgetView, coverSources, shiftMonth, yearReview } from '../budget.js';
+import { budgetOverrides, budgetView, categoryYear, coverSources, coversOf, shiftMonth, yearReview } from '../budget.js';
+import { budgetYearCsv, monthlyCsv } from '../csv.js';
 import { today } from '../draft.js';
 import { plain } from '../forms.js';
 import { parseCents, splitAnnualCents } from '../money.js';
@@ -8,12 +9,11 @@ import { hasBudget } from '../setupguide.js';
 import * as commands from '../register.js';
 import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
+import { MONTHS, chartNodes, chartTables, chartTitle, entryNodes, entryTables, monthName } from './budgetchart.js';
 import { newCategory } from './category.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
+import { table } from './print.js';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
-  'November', 'December'];
-const monthName = month => `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
 const NOT_SET = 'Not set';
 const budgeted = cents => (cents === null ? NOT_SET : money(cents));
 
@@ -38,7 +38,8 @@ async function setDialog(app, categoryId, month) {
   };
   const opened = row();
   const annual = opened?.annualCents ?? null;
-  const own = opened?.source === 'month' ? opened.line.budgetedCents : null;
+  // The amount before covers: saving what is shown with them would count them twice.
+  const own = opened?.source === 'month' ? opened.ownCents : null;
   const record = data.annualBudgets.find(r => r.id === `ab:${year}:${categoryId}`);
 
   const scope = select('scope', [['month', `${monthName(month)} only`], ['year', `Every month of ${year}`]],
@@ -59,6 +60,33 @@ async function setDialog(app, categoryId, month) {
     ].filter(Boolean).join(' ');
   };
   monthBox.addEventListener('input', sayMonth);
+  // Each cover of the month. Shown whatever the window is setting, as a cover belongs to the month either way.
+  const covers = el('div', { class: 'fields' });
+  const coverProblem = el('p', { class: 'problem', role: 'alert' });
+  function drawCovers() {
+    const list = coversOf(app.data(), categoryId, month);
+    const labels = categoryLabels(app.data());
+    covers.replaceChildren(...list.length ? [
+      el('p', {}, `Covers in ${monthName(month)}, counted on top of the amount:`),
+      el('ul', { class: 'overrides' }, list.map(one => {
+        const text = `${one.cents < 0 ? '' : '+'}${money(one.cents)} ${one.cents < 0 ? 'to' : 'from'} ${
+          labels.get(one.otherId) ?? 'Missing category'}`;
+        return el('li', {}, text, one.inAmounts ? ' (already in this amount)' : [' · ',
+          button('Take back', () => takeBack(one.id), { class: 'button small', 'aria-label': `Take back ${text}` })]);
+      })),
+      coverProblem,
+    ] : []);
+  }
+  // Written at once. What is typed in the boxes is left as it is.
+  async function takeBack(id) {
+    const result = await app.gateway.write(commands.removeCover, { id }, 'Taking the cover back…');
+    coverProblem.textContent = result.ok ? '' : app.gateway.refusal(result);
+    if (!result.ok) await app.reload();
+    drawCovers();
+    // The button pressed is gone: on to the next one, or the box in use.
+    (covers.querySelector('button') ?? (scope.value === 'year' ? perYear : monthBox)).focus();
+  }
+  drawCovers();
   const monthFields = el('div', { class: 'fields' }, field(`Amount for ${monthName(month)}`, monthBox), monthNote);
 
   // ---- the year: the box typed in last is the one that counts
@@ -146,7 +174,7 @@ async function setDialog(app, categoryId, month) {
 
   await dialog({
     title: `Budget for ${label}`, action: 'Set amount',
-    body: [field('For', scope), monthFields, yearFields],
+    body: [field('For', scope), monthFields, yearFields, covers],
     submit: async say => {
       const yearly = scope.value === 'year';
       const read = yearly ? readYear() : readBox(monthBox);
@@ -392,7 +420,9 @@ async function writeYear(app, year, picks) {
 export function budgetScreen(app) {
   let month = today().slice(0, 7);
   let showArchived = false;
-  const title = el('h2');
+  const title = el('h2', { tabindex: '-1' });
+  // One line's year, or a month of its entries: {id, total, year, month}; null for the budget itself.
+  let charting = null;
   const notice = el('p', { class: 'problem', role: 'alert' });
   const body = el('div');
 
@@ -431,6 +461,16 @@ export function budgetScreen(app) {
   const previous = button('‹ Previous', () => step(-1), { class: 'button small' });
   const next = button('Next ›', () => step(1), { class: 'button small' });
   async function step(by) {
+    if (charting) {
+      if (charting.month) {
+        charting.month = shiftMonth(charting.month, by);
+        charting.year = Number(charting.month.slice(0, 4));
+      } else {
+        charting.year = Math.min(9998, Math.max(1900, charting.year + by));
+      }
+      refresh();
+      return;
+    }
     if (reviewing === null) {
       go(by)();
       return;
@@ -450,15 +490,31 @@ export function budgetScreen(app) {
     el('p', {}, 'No budget yet. The guide builds one from a year of your bank files.'));
   const setupLeadButton = button('Set up a budget', openSetup, { class: 'button primary' });
   setupLead.append(setupLeadButton);
+  const addButton = button('Add category', async () => {
+    await newCategory(app, '');
+    refresh();
+  }, { class: 'button small' });
+  // Out of a month's entries to the chart, and out of the chart to the budget.
+  const backButton = button('‹ Budget', () => {
+    if (charting.month) {
+      const { month: seen } = charting;
+      charting.month = null;
+      refocus(`month:${seen}`);
+      return;
+    }
+    const key = `${charting.total ? 'chart-total' : 'chart'}:${charting.id}`;
+    charting = null;
+    refocus(key);
+  }, { class: 'button small', hidden: true });
+  const printButton = button('Print', () => app.print(), { class: 'button small' });
   const node = el('section', { class: 'budget' },
     el('div', { class: 'register-head' }, el('a', { href: '#', class: 'back' }, '‹ Accounts'),
       el('div', { class: 'title' }, el('h2', {}, 'Budget')),
+      backButton,
       reviewButton,
       setupButton,
-      button('Add category', async () => {
-        await newCategory(app, '');
-        refresh();
-      }, { class: 'button small' })),
+      addButton,
+      printButton),
     el('div', { class: 'month-nav' }, previous, title, next),
     setupLead, archivedLabel, notice, body);
   title.setAttribute('aria-live', 'polite');
@@ -467,6 +523,37 @@ export function budgetScreen(app) {
   function refocus(key) {
     refresh();
     [...body.querySelectorAll('[data-key]')].find(n => n.getAttribute('data-key') === key)?.focus({ preventScroll: true });
+  }
+
+  function openChart(id, total) {
+    charting = { id, total, year: Number(month.slice(0, 4)), month: null };
+    refresh();
+    title.focus();
+  }
+  const chartButton = (row, total) => button(total ? 'By month, with subcategories' : 'By month',
+    () => openChart(row.id, total), {
+      class: 'button small', 'data-key': `${total ? 'chart-total' : 'chart'}:${row.id}`,
+      'aria-label': `${row.name}${total ? ' with subcategories' : ''}, by month`,
+    });
+
+  const chartFound = () => categoryYear(app.data(), charting.id, charting.year, { total: charting.total })
+    ?? { id: charting.id, name: 'Missing category', kind: 'expense', categoryIds: [charting.id],
+      months: Array.from({ length: 12 }, (_, i) => ({
+        month: `${charting.year}-${String(i + 1).padStart(2, '0')}`, budgetedCents: null, spentCents: 0,
+      })) };
+
+  function drawChart() {
+    const found = chartFound();
+    if (charting.month) {
+      body.replaceChildren(el('h3', {}, chartTitle(found)),
+        ...entryNodes(app.data(), found, charting.month, (accountId, id) => app.openEntry(accountId, id)));
+    } else {
+      body.replaceChildren(...chartNodes(found, seen => {
+        charting.month = seen;
+        refresh();
+        title.focus();
+      }));
+    }
   }
 
   const figure = (label, value, cls = '') => el('div', { class: `figure ${cls}` }, el('dt', {}, label), el('dd', {}, value));
@@ -480,7 +567,7 @@ export function budgetScreen(app) {
   function sourceNote(row) {
     if (row.source === 'year') return `${money(row.annualCents)} a year`;
     if (row.source !== 'month') return '';
-    const times = timesTwelve(row.line.budgetedCents);
+    const times = timesTwelve(row.ownCents);
     return `This month’s own amount (× 12 = ${times === null ? 'unknown' : money(times)})${
       row.annualCents === null ? '' : `, not the yearly ${money(row.annualCents)}`}`;
   }
@@ -510,8 +597,9 @@ export function budgetScreen(app) {
       source && el('p', { class: 'note' }, source),
       figures(row.kind, row.line),
       row.total && el('div', { class: 'subtotal' }, el('p', {}, `${row.name} with subcategories`),
-        figures(row.kind, row.total)),
+        figures(row.kind, row.total), chartButton(row, true)),
       !row.missing && el('div', { class: 'budget-actions' },
+        chartButton(row, false),
         coverable(view, row) && button('Cover', open(`set:${row.id}`, () => coverDialog(app, row.id, month)),
           { class: 'button small primary', 'aria-label': `Cover ${row.name}` }),
         button(row.source ? 'Change amount' : 'Set amount',
@@ -584,6 +672,11 @@ export function budgetScreen(app) {
           figure('Money in', money(review.uncategorised.inCents))),
         el('p', { class: 'note' }, 'Not in the totals here.')),
       ...part('Income', review.income, 'income'),
+      el('div', { class: 'actions' },
+        button('Export year (CSV)', () => app.download(budgetYearCsv(app.data(), reviewing),
+          `budget-year-${reviewing}.csv`, 'text/csv;charset=utf-8'), { class: 'button' }),
+        button('Export by month (CSV)', () => app.download(monthlyCsv(app.data(), String(reviewing)),
+          `category-by-month-${reviewing}.csv`, 'text/csv;charset=utf-8'), { class: 'button' })),
       el('div', { class: 'actions' }, button('Show what would change', async () => {
         if (await writeYear(app, reviewing + 1, picks)) picks.clear();
         refresh();
@@ -595,17 +688,28 @@ export function budgetScreen(app) {
       month = app.budgetAsked;
       app.budgetAsked = null;
       reviewing = null;
+      charting = null;
     }
     const some = hasBudget(app.data());
     const label = app.setup.get()?.active ? 'Continue budget setup' : 'Set up a budget';
     setupButton.textContent = label;
     setupLeadButton.textContent = label;
-    setupButton.hidden = !some;
-    setupLead.hidden = some;
+    setupButton.hidden = !some || Boolean(charting);
+    setupLead.hidden = some || Boolean(charting);
+    backButton.hidden = !charting;
+    addButton.hidden = Boolean(charting);
+    reviewButton.hidden = Boolean(charting);
     reviewButton.textContent = reviewing === null ? 'Year review' : 'Back to months';
-    archivedLabel.hidden = reviewing !== null;
-    previous.setAttribute('aria-label', reviewing === null ? 'Previous month' : 'Previous year');
-    next.setAttribute('aria-label', reviewing === null ? 'Next month' : 'Next year');
+    archivedLabel.hidden = reviewing !== null || Boolean(charting);
+    const yearly = charting ? !charting.month : reviewing !== null;
+    previous.setAttribute('aria-label', yearly ? 'Previous year' : 'Previous month');
+    next.setAttribute('aria-label', yearly ? 'Next year' : 'Next month');
+    if (charting) {
+      backButton.textContent = charting.month ? '‹ Year chart' : '‹ Budget';
+      title.textContent = charting.month ? monthName(charting.month) : String(charting.year);
+      drawChart();
+      return true;
+    }
     if (reviewing !== null) {
       title.textContent = String(reviewing);
       drawYear();
@@ -628,5 +732,73 @@ export function budgetScreen(app) {
     return true;
   }
 
-  return { node, refresh, pending: () => picks.size > 0, noteAdded: () => {} };
+  // What is on show, as tables.
+  function printView() {
+    if (charting) {
+      const found = chartFound();
+      return charting.month
+        ? { title: `${chartTitle(found)}, ${monthName(charting.month)}`, notes: ['Entries of the month.'],
+          tables: entryTables(app.data(), found, charting.month) }
+        : { title: `${chartTitle(found)}, ${charting.year}`, notes: ['By month.'], tables: chartTables(found) };
+    }
+    return reviewing === null ? printMonth() : printYear();
+  }
+
+  const num = label => [label, 'num'];
+  function printMonth() {
+    const view = budgetView(app.data(), month, { showArchived });
+    const labels = categoryLabels(app.data());
+    const lines = (rows, cells) => rows.flatMap(row => [
+      [labels.get(row.id) ?? row.name, ...cells(row.line)],
+      ...(row.total ? [[`${labels.get(row.id) ?? row.name} with subcategories`, ...cells(row.total)]] : []),
+    ]);
+    const spending = one => [budgeted(one.budgetedCents), money(one.carriedCents), money(one.spentCents),
+      money(one.remainingCents)];
+    const income = one => [budgeted(one.budgetedCents), money(one.spentCents)];
+    const { outCents, inCents } = view.uncategorised;
+    return {
+      title: `Budget, ${monthName(month)}`,
+      notes: [showArchived ? 'Archived categories included.' : 'Archived categories with no money are left out.',
+        'Money in no category is in the totals.'],
+      tables: [
+        table('Expenses', ['Category', num('Budgeted'), num('Carried in'), num('Spent'), num('Remaining')], [
+          ...lines(view.expense.rows, spending),
+          ['Uncategorised', '', '', money(outCents), ''],
+          ['Total expenses', ...spending(view.expense.totals)],
+        ]),
+        table('Income', ['Category', num('Expected'), num('Received')], [
+          ...lines(view.income.rows, income),
+          ['Uncategorised', '', money(inCents)],
+          ['Total income', ...income(view.income.totals)],
+        ]),
+      ],
+    };
+  }
+
+  function printYear() {
+    const review = yearReview(app.data(), reviewing);
+    const labels = categoryLabels(app.data());
+    const covers = ['Covered by others', 'Covered for others'];
+    const part = (heading, { rows, totals }, loose, expense) => {
+      const cells = one => [budgeted(one.budgetedCents), money(one.spentCents), money(one.differenceCents),
+        ...(expense ? [money(one.coveredByCents), money(one.coveredForCents)] : [])];
+      return table(heading, ['Category', ...[expense ? 'Budgeted' : 'Expected', expense ? 'Spent' : 'Received',
+        'Difference', ...(expense ? covers : [])].map(num)], [
+        ...rows.flatMap(row => [
+          [labels.get(row.id) ?? row.name, ...cells(row.line)],
+          ...(row.total ? [[`${labels.get(row.id) ?? row.name} with subcategories`, ...cells(row.total)]] : []),
+        ]),
+        [`Total ${heading.toLowerCase()}`, ...cells(totals)],
+        ['Uncategorised (not in the totals)', '', money(loose), '', ...(expense ? ['', ''] : [])],
+      ]);
+    };
+    return {
+      title: `Budget year ${reviewing}`,
+      notes: ['Carry over is not counted.'],
+      tables: [part('Expenses', review.expense, review.uncategorised.outCents, true),
+        part('Income', review.income, review.uncategorised.inCents, false)],
+    };
+  }
+
+  return { node, refresh, printView, pending: () => picks.size > 0, noteAdded: () => {} };
 }

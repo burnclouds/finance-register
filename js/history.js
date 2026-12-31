@@ -16,7 +16,8 @@ export const CHARGES = '\u0000charges';
 export const NO_PAYEE = '\u0000none';
 
 // The counted records, newest first: {id, date, accountId, payee, payeeKey, memo, amountCents, parts: [{categoryId,
-// income, cents}]}. `accountId` is where it is opened from, null where no live account holds it; `amountCents` is the
+// income, cents}]}. `accountId` is where it is opened from (for a transfer the paying account, where it can be edited
+// without changing the payment), null where no live account holds it; `amountCents` is the
 // whole record's own amount, a transfer's charge as money out.
 export function historyRecords(data) {
   const live = liveIds(data, manifest);
@@ -29,7 +30,7 @@ export function historyRecords(data) {
     const moved = countedParts(record);
     if (!moved.length) continue;
     const transfer = record.type === 'transfer';
-    const accountId = (transfer ? [record.toAccountId, record.fromAccountId] : [record.accountId])
+    const accountId = (transfer ? [record.fromAccountId, record.toAccountId] : [record.accountId])
       .find(id => live.get('accounts').has(id)) ?? null;
     const typed = transfer ? '' : (record.payee ?? '').trim();
     const payee = transfer ? 'Transfer charges' : typed ? name(typed) : '(no payee)';
@@ -188,5 +189,90 @@ export function yearToDate(records, today) {
     now: { ...now, ...figuresOf(within(records, now)) },
     before: { ...before, ...figuresOf(within(records, before)) },
     startsLate: first > before.from && first <= before.to ? first : '',
+  };
+}
+
+// ---- what the charts draw. `today` is passed in; nothing later than it counts as finished.
+
+// The records with only the parts asked for, to total a category or a payee by period.
+export function narrowed(records, { measure = 'net', categoryId, payeeKey } = {}) {
+  const found = [];
+  for (const record of records) {
+    if (payeeKey !== undefined && record.payeeKey !== payeeKey) continue;
+    const parts = record.parts.filter(p => (categoryId === undefined || p.categoryId === categoryId)
+      && (measure === 'net' || p.income === (measure === 'income')));
+    if (parts.length) found.push({ ...record, parts });
+  }
+  return found;
+}
+
+export const monthAfter = (month, by) => {
+  const at = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by;
+  return `${String(Math.floor(at / 12)).padStart(4, '0')}-${pad(at % 12 + 1)}`;
+};
+export function monthsBetween(from, to) {
+  const months = [];
+  for (let at = from.slice(0, 7); at <= to.slice(0, 7); at = monthAfter(at, 1)) months.push(at);
+  return months;
+}
+
+const period = (records, range) => ({ ...range, ...figuresOf(within(records, range)) });
+
+// The running total from 1 January to the end of each month so far, this year and last. The last point of each ends
+// where `yearToDate` ends, so it is that figure.
+export function cumulative(records, today) {
+  const ends = yearToDate(records, today);
+  return monthsOfYear(today.slice(0, 4)).filter(month => month <= today.slice(0, 7)).map(month => {
+    const last = `${Number(month.slice(0, 4)) - 1}${month.slice(4)}`;
+    const current = month === today.slice(0, 7);
+    return {
+      month,
+      now: period(records, { from: ends.now.from, to: current ? ends.now.to : monthRange(month).to }),
+      before: period(records, { from: ends.before.from, to: current ? ends.before.to : monthRange(last).to }),
+    };
+  });
+}
+
+// One point for each finished month that ends twelve complete months of records: [{month, from, to, ...figures}]. The
+// month of the first record is complete only if that record is on the 1st. A window with an empty month has no
+// figures (null), as an empty period has none.
+export function rolling(records, today) {
+  if (!records.length) return [];
+  const first = records[records.length - 1].date;
+  const start = first.endsWith('-01') ? first.slice(0, 7) : monthAfter(first.slice(0, 7), 1);
+  const end = monthAfter(today.slice(0, 7), -1);
+  if (monthAfter(start, 11) > end) return [];
+  const months = monthsBetween(start, end);
+  const counts = filled(records, months.map(monthRange)).map(m => m.count);
+  return months.slice(11).map((month, i) => {
+    const range = { from: monthRange(months[i]).from, to: monthRange(month).to };
+    const whole = counts.slice(i, i + 12).every(Boolean);
+    return { month, ...(whole ? period(records, range) : { ...range, ...figuresOf([]) }) };
+  });
+}
+
+// Cents over a count, to the nearest cent, halves away from zero.
+function shared(cents, count) {
+  if (!count || cents.some(c => c === null)) return null;
+  const sum = cents.reduce((all, c) => all + BigInt(c), 0n);
+  const n = BigInt(count);
+  const size = ((sum < 0n ? -sum : sum) * 2n + n) / (n * 2n);
+  return exact(sum < 0n ? -size : size);
+}
+
+// Average spending by month of the year, over the years after the first of the records and before this one.
+// {first, current, years, months: [{month: '01', averageCents, years: [{year, ...figures}]}]}. A month with no records
+// in a year is left out of that month's average, not counted as zero.
+export function typicalYear(records, today) {
+  const current = today.slice(0, 4);
+  const first = records.length ? records[records.length - 1].date.slice(0, 4) : current;
+  const years = yearsOf(records).filter(y => y > first && y < current).reverse();
+  const byYear = years.map(year => filled(records, monthsOfYear(year).map(monthRange)));
+  return {
+    first, current, years,
+    months: Array.from({ length: 12 }, (_, i) => {
+      const held = byYear.map((months, n) => ({ year: years[n], ...months[i] })).filter(m => m.count);
+      return { month: pad(i + 1), years: held, averageCents: shared(held.map(m => m.spendingCents), held.length) };
+    }),
   };
 }

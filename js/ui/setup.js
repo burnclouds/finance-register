@@ -177,8 +177,8 @@ export function setupScreen(app) {
       });
       parts.push(field('Learn from', pick), el('p', {}, el('strong', {}, `This builds the ${source + 1} budget from ${source}.`)));
     } else {
-      parts.push(el('p', {}, 'There are no entries yet. Add each of your accounts, then import its bank files for the year to '
-        + 'learn from, for example 2026 to make a 2027 budget.'));
+      parts.push(el('p', {}, 'There are no entries yet. Import each account’s bank files for the year to learn from, for '
+        + 'example 2026 to make a 2027 budget. The account can be made while importing.'));
     }
     const spans = accountSpans(app.data(), source);
     parts.push(spans.length ? cards(spans.map(one => card(
@@ -190,12 +190,16 @@ export function setupScreen(app) {
         keep();
         app.startImport(one.id);
       }, { class: 'button small', 'aria-label': `Import a file into ${one.name}` }))))) : note('No accounts yet.'));
-    parts.push(el('div', { class: 'actions' }, button('Add account', async () => {
+    parts.push(el('div', { class: 'actions' }, button('Import a bank file', () => {
+      state.active = true;
+      keep();
+      app.startImport('');
+    }, { class: spans.length ? 'button' : 'button primary' }), button('Add account', async () => {
       await accountDialog(app);
       // A new account opens its register; the guide is what was asked for.
       location.hash = '#setup';
       app.refresh();
-    }, { class: spans.length ? 'button' : 'button primary' })),
+    }, { class: 'button' })),
     note('Figures are worked out from all accounts together, so check that each one covers the months you expect. '
       + 'After importing, use “Back to budget setup” at the top.'),
     el('div', { class: 'actions' }, found.length > 0 && nextButton('transfers'), button('Start the guide over', async () => {

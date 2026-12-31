@@ -4,11 +4,13 @@
 import { liveIds } from '../../kit/merge.js';
 import { canonical } from '../../kit/records.js';
 import { statementsOf } from '../reconcile.js';
+import { registerCsv } from '../csv.js';
 import { today } from '../draft.js';
 import { editCommand, formFromRow, parseCharge, resolveName } from '../forms.js';
 import * as commands from '../register.js';
 import { manifest } from '../schema.js';
 import { searchCategories } from '../suggest.js';
+import { startLabel, taxYears } from '../taxyear.js';
 import { TRANSFER_CATEGORY, accountList, categoryLabels, filterRows, registerView, warnings } from '../view.js';
 import { TYPE_NAMES, balanceText, droppedLines, money } from '../wording.js';
 import { accountDialog, closeDialog, closedTag } from './accounts.js';
@@ -17,6 +19,7 @@ import { button, dialog, el, field, input, amountInput, select } from './dom.js'
 import { entryForm } from './entryform.js';
 import { ruleDialog } from './recurring.js';
 import { describeRecord, warningBox, warningLines } from './records.js';
+import { table } from './print.js';
 
 const PAGE = 200;
 
@@ -33,11 +36,18 @@ export function registerScreen(app, accountId) {
     app.refresh();
   }, { class: 'button small', hidden: true });
   const list = el('ol', { class: 'rows' });
+  // Which years are shown: '' for the register, a closed year, or 'all'.
+  let scope = '';
+  let years = null;
+  const yearSlot = el('div', { class: 'years' });
+  const yearNote = el('p', { class: 'note year-note', role: 'status' });
+  const elsewhereSlot = el('div', { class: 'elsewhere' });
   const more = button('Show more', () => {
     limit += PAGE;
     drawRows();
   });
-  const node = el('section', { class: 'register' }, header, warningSlot, closedSlot, filterSlot, notice, count, setupButton, list, more);
+  const node = el('section', { class: 'register' }, header, warningSlot, closedSlot, yearSlot, filterSlot, notice, yearNote,
+    elsewhereSlot, count, setupButton, list, more);
 
   let view = null;
   let limit = PAGE;
@@ -45,8 +55,37 @@ export function registerScreen(app, accountId) {
   // The record last added or changed, to say where it went if it is not among the rows shown.
   let touched = null;
   let checked = { data: null, found: null };
+  // What to say when the year on view has just come back into the register.
+  let reopened = '';
 
   const rowsById = () => new Map(view.rows.map(r => [r.id, r]));
+  // Read afresh each time, so that a page left open over New Year turns with it.
+  const thisYear = () => (app.today?.() ?? today()).slice(0, 4);
+  const inScope = date => scope === 'all' || (scope ? date.startsWith(`${scope}-`) : years.inScope(date.slice(0, 4)));
+  const scopeOf = date => (years.inScope(date.slice(0, 4)) ? '' : date.slice(0, 4));
+
+  function showYear(next) {
+    scope = next;
+    reopened = '';
+    limit = PAGE;
+    drawYears();
+    drawRows();
+  }
+
+  // The choice of an earlier year, once there is one to choose.
+  function drawYears() {
+    const choices = [['', 'Current register'], ...years.closed.map(y => [y.year, y.year]).reverse(),
+      ['all', 'All years']];
+    let box = yearSlot.querySelector('select');
+    const made = choices.map(([value]) => value).join();
+    if (box?.getAttribute('data-choices') !== made) {
+      box = select('years', choices, scope);
+      box.setAttribute('data-choices', made);
+      box.addEventListener('change', () => showYear(box.value));
+      yearSlot.replaceChildren(...(years.closed.length ? [field('Previous years', box)] : []));
+    }
+    box.value = scope;
+  }
 
   function drawClosed() {
     closedSlot.replaceChildren(...(view.account.status === 'closed' ? [el('p', { class: 'closed-note' },
@@ -89,6 +128,7 @@ export function registerScreen(app, accountId) {
       button('Clear', () => {
         app.filters.clear();
         limit = PAGE;
+        if (scope === 'all') scope = '';
         drawFilters();
         app.refresh();
       })));
@@ -229,10 +269,10 @@ export function registerScreen(app, accountId) {
 
   // The entry rows, newest first, with the statement lines among them by date, each above its own day. Lines older
   // than the oldest row shown wait for "Show more". A search for an entry leaves them out.
-  function withStatements(data, shown, all, held) {
+  function withStatements(data, shown, all, held, wanted = () => true) {
     if (held.text || held.categoryId || held.status) return shown.map(row => ({ row }));
     const lines = statementsOf(data, accountId)
-      .filter(l => (!held.dateFrom || l.statementDate >= held.dateFrom) && (!held.dateTo || l.statementDate <= held.dateTo))
+      .filter(l => wanted(l.statementDate) && (!held.dateFrom || l.statementDate >= held.dateFrom) && (!held.dateTo || l.statementDate <= held.dateTo))
       .reverse();
     const found = [];
     for (const row of shown) {
@@ -241,6 +281,39 @@ export function registerScreen(app, accountId) {
     }
     if (all) found.push(...lines.map(line => ({ line })));
     return found;
+  }
+
+  // A computed line, not an entry: what the rows above it start from.
+  function startNode({ label, cents }) {
+    return el('li', { class: 'row start-line' },
+      el('span', { class: 'r-what' }, label),
+      el('span', { class: 'r-balance' }, balanceText(view.account.type, cents)));
+  }
+
+  // The rows and statement lines, with a heading over each open year and the starting balance under the years it
+  // starts. `all` is whether these are the oldest there are to show.
+  function yearNodes(items, all, held, labels) {
+    const nodes = [];
+    const headed = new Set();
+    const narrowed = held.text || held.categoryId || held.status;
+    let start = scope || narrowed ? null : years.start;
+    if (start && ((held.dateFrom && start.before < held.dateFrom)
+      || (held.dateTo && start.before > held.dateTo))) start = null;
+    for (const { row, line } of items) {
+      const date = row ? row.date : line.statementDate;
+      if (start && date < start.before) {
+        nodes.push(startNode(start));
+        start = null;
+      }
+      const year = date.slice(0, 4);
+      if (years.open.has(year) && !headed.has(year) && (!scope || scope === 'all')) {
+        headed.add(year);
+        nodes.push(el('li', { class: 'year-head' }, el('h3', {}, `${year}: ${years.open.get(year)} left to reconcile`)));
+      }
+      nodes.push(row ? rowNode(row, labels) : statementNode(line));
+    }
+    if (start && all) nodes.push(startNode(start));
+    return { nodes, headed };
   }
 
   async function convert({ id }) {
@@ -314,6 +387,71 @@ export function registerScreen(app, accountId) {
     });
   }
 
+  // ---- export and print
+  async function exportCsv() {
+    const scope = select('scope', [['one', `${view.account.name} only`], ['all', 'All accounts']], 'one');
+    const held = app.filters.get();
+    await dialog({
+      title: 'Export CSV', action: 'Download',
+      body: [field('Accounts', scope), el('p', {}, `${filterWords(held).join(' ')}`),
+        el('p', { class: 'note' }, 'For a spreadsheet. It is made on this device and sent nowhere. It is not a backup.')],
+      submit: () => {
+        const all = scope.value === 'all';
+        const made = registerCsv(app.data(), { accountId: all ? '' : accountId, filters: held });
+        if (made.leftOut) {
+          notice.textContent = `${made.leftOut} ${made.leftOut === 1 ? 'entry belongs' : 'entries belong'} to no `
+            + 'account here and is not in the file.';
+        }
+        const name = all ? 'all-accounts' : view.account.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+        app.download(made.text, `register-${name || 'account'}-${today()}.csv`, 'text/csv;charset=utf-8');
+        return true;
+      },
+    });
+  }
+
+  // What narrows the rows, in words.
+  function filterWords(held) {
+    const labels = categoryLabels(app.data());
+    const parts = [
+      held.text.trim() && `Search “${held.text.trim()}”.`,
+      held.categoryId && `Category ${labels.get(held.categoryId) ?? 'missing'} and under.`,
+      held.status && `Mark: ${held.status}.`,
+    ].filter(Boolean);
+    const dates = held.dateFrom && held.dateTo ? `From ${held.dateFrom} to ${held.dateTo}.`
+      : held.dateFrom ? `From ${held.dateFrom}.` : held.dateTo ? `Up to ${held.dateTo}.` : 'All dates.';
+    return [dates, ...(parts.length ? parts : ['No search or filters on text, category or mark.'])];
+  }
+
+  // Every row that passes, not only those on screen.
+  function printView() {
+    const data = app.data();
+    const held = app.filters.get();
+    const labels = categoryLabels(data);
+    const passed = filterRows(data, view.rows, held);
+    const rows = withStatements(data, [...passed.rows].reverse(), true, held).map(({ row, line }) => {
+      if (line) return [line.statementDate, `Statement reconciled on ${today(new Date(line.reconciledAt))}`,
+        '', '', '', '', '', ''];
+      const transfer = row.type === 'transfer';
+      const category = transfer ? [row.category, row.chargeCents > 0
+        && `charge ${money(row.chargeCents)}, ${labels.get(row.chargeCategoryId) ?? 'missing category'}`]
+        .filter(Boolean).join(', ') : row.splits.length > 1
+        ? row.splits.map(s => `${labels.get(s.categoryId) ?? 'missing category'} ${
+          money((row.amountCents < 0 ? 0 - s.amountCents : s.amountCents) || 0)}`).join(', ')
+        : row.category || 'No category';
+      const out = row.amountCents < 0;
+      return [row.date, row.payee || (transfer ? 'a missing account' : '(no payee)'), category, row.memo,
+        out ? money(0 - row.amountCents) : '', out ? '' : money(row.amountCents),
+        row.status === 'unreconciled' ? '' : row.status, money(row.runningCents)];
+    });
+    return {
+      title: `${view.account.name}: register`,
+      notes: [filterWords(held).join(' '), `${passed.shown} of ${passed.total} entries, newest first. `
+        + `${balanceText(view.account.type, view.balanceCents)} now. Printed ${today()}.`],
+      tables: [table('', [['Date', 'date'], 'Payee', 'Category', 'Memo', ['Out', 'num'], ['In', 'num'], ['Mark', 'date'],
+        ['Balance', 'num']], rows)],
+    };
+  }
+
   // ---- rows
   function rowNode(row, labels) {
     if (editing?.id === row.id) return el('li', { class: 'row editing', 'data-id': row.id }, editing.form.node);
@@ -352,25 +490,48 @@ export function registerScreen(app, accountId) {
   function drawRows() {
     const data = app.data();
     const held = app.filters.get();
-    const passed = filterRows(data, view.rows, held);
+    // Over every year at once, to say what passes outside those shown.
+    const found = filterRows(data, view.rows, held);
+    const scoped = view.rows.filter(row => inScope(row.date));
+    const passed = found.rows.filter(row => inScope(row.date));
+    const elsewhere = found.rows.length - passed.length;
     // Newest first.
-    const rows = [...passed.rows].reverse();
+    const rows = [...passed].reverse();
     const shown = rows.slice(0, limit);
-    // An open edit stays, whatever the filters say.
-    if (editing && !shown.some(r => r.id === editing.id)) {
-      shown.unshift(rowsById().get(editing.id) ?? editing.row);
-    }
+    // An open edit stays, whatever the filters or the year say.
+    const stray = editing && !shown.some(r => r.id === editing.id)
+      ? rowsById().get(editing.id) ?? editing.row : null;
     const labels = categoryLabels(data);
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
-    list.replaceChildren(...withStatements(data, shown, rows.length <= limit, held)
-      .map(one => (one.row ? rowNode(one.row, labels) : statementNode(one.line))));
+    const all = rows.length <= limit;
+    const { nodes, headed } = yearNodes(withStatements(data, shown, all, held, inScope), all, held, labels);
+    list.replaceChildren(...(stray ? [rowNode(stray, labels)] : []), ...nodes);
     if (focused?.isConnected) focused.focus({ preventScroll: true });
-    more.hidden = rows.length <= limit;
-    const active = app.filters.isActive() && passed.shown !== passed.total;
-    filterTitle.textContent = `Search and filter${active ? ` (on: ${passed.shown} of ${passed.total} shown)` : ''}`;
+    more.hidden = all;
+    const narrowed = Boolean(held.text.trim() || held.categoryId || held.status || held.dateFrom || held.dateTo);
+    const active = narrowed && passed.length !== scoped.length;
+    filterTitle.textContent = `Search and filter${active ? ` (on: ${passed.length} of ${scoped.length} shown)` : ''}`;
     setupButton.hidden = data.entries.some(r => !r.deletedAt);
-    count.textContent = !passed.total ? 'No entries yet.' : active && !passed.shown ? 'No entry passes the filters.'
-      : rows.length > limit ? `Newest ${limit} of ${rows.length}.` : '';
+    const none = !view.rows.length ? 'No entries yet.' : scope && scope !== 'all' ? `No entries in ${scope}.`
+      : `No entries in ${thisYear()} yet.`;
+    count.textContent = active && !passed.length ? 'No entry passes the filters.' : !scoped.length ? none
+      : !all ? `Newest ${limit} of ${rows.length}.` : '';
+
+    const closedYear = years.closed.find(y => y.year === scope);
+    yearNote.textContent = closedYear ? `${scope}: ${startLabel(view, scope).replace(/^./, c => c.toLowerCase())}, ${
+      balanceText(view.account.type, closedYear.startCents)}; ending balance, 31 December ${scope}, ${
+      balanceText(view.account.type, closedYear.endCents)}.`
+      // Open years whose headings are further down than the rows shown.
+      : [...years.open].filter(([year]) => !scope && !narrowed && !headed.has(year))
+        .map(([year, left]) => `${year}: ${left} left to reconcile.`).join(' ');
+
+    const others = years.closed.map(y => y.year);
+    const outside = scope !== 'all' && narrowed && (scope || others.length);
+    elsewhereSlot.replaceChildren(...(outside ? [el('p', { class: 'note' }, `${scope ? `Only ${scope} is included`
+      : `Earlier years (${others.join(', ')}) are not included`}: ${elsewhere} more ${
+      elsewhere === 1 ? 'passes' : 'pass'} ${scope ? 'in other years' : 'there'}. `,
+    button('Search all years', () => showYear('all'), { class: 'button small' }))] : []));
+
     notice.textContent = '';
     if (touched) {
       if (!rowsById().has(touched.id)) {
@@ -378,16 +539,21 @@ export function registerScreen(app, accountId) {
         const record = liveIds(data, manifest).get('entries').has(touched.id)
           && data.entries.find(r => r.id === touched.id);
         if (record) {
-          const elsewhere = [record.accountId, record.fromAccountId, record.toAccountId].find(Boolean);
-          const account = data.accounts.find(a => a.id === elsewhere);
+          const other = [record.accountId, record.fromAccountId, record.toAccountId].find(Boolean);
+          const account = data.accounts.find(a => a.id === other);
           notice.textContent = `${touched.what} is now in ${account?.name ?? 'another account'}.`;
         }
-      } else if (!passed.rows.some(r => r.id === touched.id)) {
+      } else if (!found.rows.some(r => r.id === touched.id)) {
         notice.textContent = `${touched.what} is hidden by the filters.`;
+      } else if (!passed.some(r => r.id === touched.id)) {
+        const { date } = rowsById().get(touched.id);
+        notice.textContent = scopeOf(date) ? `${touched.what} is in ${scopeOf(date)}, under Previous years.`
+          : `${touched.what} is in the current register.`;
       } else if (!shown.some(r => r.id === touched.id)) {
         notice.textContent = `${touched.what} is further down the list.`;
       }
     }
+    if (reopened) notice.textContent = [reopened, notice.textContent].filter(Boolean).join(' ');
   }
 
   function drawHeader() {
@@ -401,6 +567,8 @@ export function registerScreen(app, accountId) {
       el('div', { class: 'actions' },
         el('a', { href: `#r/${accountId}`, class: 'button small' }, 'Reconcile'),
         account.status !== 'closed' && button('Import bank file', () => app.startImport(accountId), { class: 'button small' }),
+        button('Export CSV', exportCsv, { class: 'button small' }),
+        button('Print', () => app.print(), { class: 'button small' }),
         button('Edit account', () => accountDialog(app, app.data().accounts.find(a => a.id === accountId)),
           { class: 'button small' }),
         account.status === 'closed'
@@ -412,6 +580,18 @@ export function registerScreen(app, accountId) {
           : button('Close account', () => closeDialog(app, { ...account, balanceCents }), { class: 'button small' })));
   }
 
+  // The year on view is no longer closed: back to the register, saying so.
+  function readYears(data) {
+    years = taxYears(view, statementsOf(data, accountId), thisYear());
+    reopened = '';
+    // With nothing closed there is no choice left to leave "All years" by.
+    if (scope === 'all' && !years.closed.length) scope = '';
+    if (!scope || scope === 'all' || years.closed.some(y => y.year === scope)) return;
+    const left = years.open.get(scope);
+    if (left) reopened = `${scope} is back in the register: ${left} left to reconcile.`;
+    scope = '';
+  }
+
   // False if the account is not there.
   function refresh() {
     const data = app.data();
@@ -421,6 +601,8 @@ export function registerScreen(app, accountId) {
     if (checked.data !== data) checked = { data, found: warnings(data) };
     warningSlot.replaceChildren(warningBox(warningLines(data, checked.found, accountId)));
     drawClosed();
+    readYears(data);
+    drawYears();
     if (!filterCategory || !filterSlot.contains(document.activeElement)) drawFilters();
     drawRows();
     return true;
@@ -440,9 +622,11 @@ export function registerScreen(app, accountId) {
       return;
     }
     const row = view && current(id);
-    if (row) await startEdit(row);
+    if (!row) return;
+    if (!inScope(row.date)) showYear(scopeOf(row.date));
+    await startEdit(row);
   }
 
   // `pending`: an open edit holds a change that is only in this page.
-  return { node, refresh, noteAdded, pending, edit };
+  return { node, refresh, noteAdded, pending, edit, printView };
 }

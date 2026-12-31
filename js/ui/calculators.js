@@ -22,8 +22,12 @@ function window_(title, ...body) {
 function tableNodes({ title, note, columns, count, cells }) {
   const body = el('tbody');
   let shown = 0;
-  const said = el('p', { class: 'note', role: 'status' });
-  const more = button('Show more', () => draw());
+  const said = el('p', { class: 'note', role: 'status', tabindex: '-1' });
+  const more = button('Show more', () => {
+    draw();
+    // The button goes with the last rows, and would take the focus with it.
+    if (more.hidden) said.focus();
+  });
   function draw() {
     const to = Math.min(count, shown + PAGE);
     for (let i = shown; i < to; i += 1) {

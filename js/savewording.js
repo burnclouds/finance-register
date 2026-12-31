@@ -1,9 +1,9 @@
 // Words for opening and saving: the line by Quick Save, the review of a merge, and what a save reports. No DOM.
 
-import { describePattern } from './recurring.js';
+import { describePattern, handledIds, liveRules } from './recurring.js';
 import { SKIPPED } from './recurringcommands.js';
 import { notRecordedThen } from './schema.js';
-import { isNewStatement } from './unsaved.js';
+import { isNewStatement, undoLine } from './unsaved.js';
 import { categoryLabels } from './view.js';
 import { FIELD_NAMES, TYPE_NAMES, droppedLines, money } from './wording.js';
 
@@ -25,7 +25,8 @@ export function targetLine(status) {
 export function unsavedText(status) {
   if (status.writing) return 'Saving…';
   if (status.colour !== 'yellow') return '';
-  return status.unsaved ? count(status.unsaved, 'unsaved change') : 'Not yet saved';
+  if (status.unsaved) return count(status.unsaved, 'unsaved change');
+  return status.waiting?.length ? 'A written-over save is waiting' : 'Not yet saved';
 }
 
 export const downloadLine = download => (download && !download.confirmed
@@ -106,7 +107,7 @@ const MORE_NAMES = {
   template: 'details', pattern: 'schedule', reimportedFrom: 'added again from', pairedFrom: 'paired with', answers: 'stands for the repeating item of', bankCategory: 'bank’s category', statementDate: 'statement date', month: 'month', fromCategoryId: 'from category', toCategoryId: 'to category', sameAs: 'same as', enteredBy: 'entered by',
 };
 // The app's own bookkeeping.
-const HIDDEN = /(^|[a-z])UpdatedAt$|[sS]tatusBasis$|^(id|createdAt|updatedAt|deletedAt|notTaken|closedAt|imports|covers|typedAt|toUnset|reconciledAt|entryIds|heldIds|priorIds|excludedIds|endingBalanceCents)$/;
+const HIDDEN = /(^|[a-z])UpdatedAt$|[sS]tatusBasis$|^(id|createdAt|updatedAt|deletedAt|notTaken|closedAt|imports|covers|inAmounts|typedAt|toUnset|reconciledAt|entryIds|heldIds|priorIds|excludedIds|endingBalanceCents)$/;
 
 function valueText(field, value, names) {
   if (value === undefined || value === null || value === '') return 'nothing';
@@ -194,8 +195,10 @@ function warningText(warning, review, names) {
 }
 
 // Problems that would be new: doubled money, a bank transaction twice, a closed account with money.
-export function problemLines({ doubleCounted, duplicateBankIds, closedWithBalance }, names, ...copies) {
+export function problemLines({ doubleCounted, duplicateBankIds, closedWithBalance, overCovered = [] }, names, ...copies) {
   return [
+    ...overCovered.map(one => `The budget for ${names.category(one.categoryId)} in ${one.month} would be ${
+      money(-one.cents)} below zero: more was taken to cover other categories than it had.`),
     ...doubleCounted.map(({ oldId, newId }) => `The same money may be counted twice: ${
       entryText(oldId, names, ...copies)}; and ${entryText(newId, names, ...copies)}.`),
     ...duplicateBankIds.map(one => `One bank transaction would be on more than one record: ${
@@ -217,6 +220,18 @@ const amountText = (field, value, names) => (amountField(field) === 'splits'
   ? (value ?? []).map(([category, cents]) => `${category ? names.category(category) : 'no category'} ${money(cents)}`).join(', ')
     || 'none'
   : valueText(amountField(field), value, names));
+
+// `from` is the copy that had the entry reconciled: 'base' is this device's, 'incoming' the file's.
+function markWeakenedLines(list, review, names) {
+  const file = review.source === 'restore' ? 'the backup' : 'the file';
+  return list.map(one => {
+    const record = [review.data, review.base, review.incoming].map(data => byId(data, 'entries', one.id)).find(Boolean);
+    const side = one.group === 'status' ? '' : ` in ${names.account(record?.[`${one.group}AccountId`])}`;
+    const [was, kept] = one.from === 'base' ? ['on this device', `in ${file}`] : [`in ${file}`, 'on this device'];
+    return `${entryText(one.id, names, review.data, review.base, review.incoming)} was reconciled${side} ${was}, but a `
+      + `later mark ${kept} is kept, so it reads ${one.reads}. Reconcile it again if that is wrong.`;
+  });
+}
 
 function amountLines(list, review, names) {
   const what = one => found(one.collection, one.id, names, review.data, review.base, review.incoming);
@@ -262,6 +277,7 @@ export function reviewSections(review) {
     ['Used by what you ticked, also in the backup, and not ticked',
       (review.bringAlong ?? []).map(one => found(one.collection, one.id, names, review.backup))],
     ['Amounts that are not kept', amountLines(checks.droppedAmounts, review, names)],
+    ['Reconciled marks that are not kept', markWeakenedLines(checks.weakenedMarks ?? [], review, names)],
     ['Converted records that neither copy keeps', checks.lostConversions.map(one => one.ids
       .map(id => entryText(id, names, review.base, review.incoming)).join('; '))],
     ['Will be added again, because the bank sent it after it was deleted', reimportLines(checks.reimports, names)],
@@ -286,7 +302,7 @@ export function reviewIntro(review) {
     lines.push(`Check this before ${review.name} is written. Saving merges the file into your data, then writes both to it.`);
   } else if (review.source === 'drive-version') {
     lines.push(`Saving went over ${review.name}, which someone else had saved. It is kept in Google Drive. Merge it in `
-      + 'here, then press Quick Save to write the file. Until then Quick Save writes nothing.');
+      + 'here, then save again. Until then neither Quick Save nor Save as to Drive writes to Google Drive.');
   } else lines.push('Opening merges the file into the data on this device.');
   if (review.isCopy && review.source !== 'restore') lines.push('This is a saved copy. Quick Save will not write to it.');
   const lost = review.checks.fileLacks?.filter(one => one.deleted).length ?? 0;
@@ -303,9 +319,6 @@ export function reviewIntro(review) {
   }
   const quiet = !['added', 'changed', 'removed', 'restored', 'conflicts'].some(key => review[key].length)
     && !review.checks.reimports.length;
-  if (review.endsUndo) {
-    lines.push('Entries the bank sent again are added in a second step, so Undo will not be able to reverse this.');
-  }
   if (quiet && !lacks && !lost && review.kind !== 'adopt') {
     lines.push(review.source === 'quick-save'
       ? 'The file has changed since it was last read or written, but nothing on this device changes.'
@@ -328,9 +341,16 @@ export function doneLines(result, data) {
   if (result.replacedWith) {
     lines.push(`All data was replaced with ${result.replacedWith}. Quick Save has no file now: use Save as, or Open a file.`);
   }
-  if (result.endedUndo && (result.restoredFrom || result.replacedWith)) lines.push('This cannot be undone with Undo.');
   if (result.copied) lines.push(`Saved a copy to Google Drive: ${result.name}. It changes nothing about saving.`);
-  if (result.merged) lines.push('Merged. Press Quick Save to write the file.');
+  if (result.merged) {
+    lines.push('Merged. Now save: Quick Save, or Save as to Drive again if that is what you were doing.');
+  }
+  if (result.checked) {
+    lines.push(result.kept
+      ? 'Nothing more to merge for now. The written-over save stays listed until Undo can no longer take it out, or a '
+        + 'save to Google Drive is checked.'
+      : 'Nothing from a written-over save is missing here.');
+  }
   if (result.secondFile) lines.push('An earlier try had also made a file in Google Drive. It holds older data.');
   if (result.unchecked) {
     lines.push('Saved. It could not be checked whether someone else’s save was written over; the next Quick Save looks '
@@ -385,6 +405,16 @@ export function lineDetail({ data, saved, pickers }, line) {
   return changes(was ?? {}, now, lookup(saved, data)) || 'Marks or bookkeeping only.';
 }
 
+// Whether the Undo of `line` makes a time of a repeating item wait again. Told by what it would leave: an accept, a
+// conversion or an answer taken back may still be stood for by what was saved.
+function dueAgain(data, saved, line) {
+  const result = undoLine(data, saved, line);
+  if (!result.ok) return false;
+  const left = handledIds(result.data);
+  const rules = liveRules(result.data).filter(rule => rule.active === true);
+  return [...handledIds(data)].some(id => !left.has(id) && rules.some(rule => id.startsWith(`rec:${rule.id}:`)));
+}
+
 // What undoing `line` does, with the lines that go with it.
 export function undoQuestion(listed, line) {
   const { lines, data, saved } = listed;
@@ -392,7 +422,9 @@ export function undoQuestion(listed, line) {
   const members = line.together.map(key => lines.find(one => one.key === key));
   const out = members.map(one => {
     const what = lineRecord(listed, one);
-    if (one.kind === 'added') return `Take out: ${what}. It was added since your last save.`;
+    if (one.kind === 'added') {
+      return `Take out: ${what}. It was added since your last save.`;
+    }
     if (one.kind === 'deleted') {
       // The link a conversion leaves is not an edit of the user's.
       const lost = changes(one.now, { ...one.was, convertedTo: one.now.convertedTo }, names);
@@ -401,13 +433,17 @@ export function undoQuestion(listed, line) {
     }
     return `Put back the saved values of ${what}: ${changes(one.now, one.was ?? {}, names) || 'marks or bookkeeping only'}.`;
   });
+  if (dueAgain(data, saved, line)) out.push('The repeating item will be due again.');
   if (isNewStatement(line)) {
     out.push('The entries it reconciled go back to ticked. Nothing else about them changes.');
   }
   const paired = members.some(one => one.kind === 'added' && one.now?.pairedFrom !== undefined);
   if (paired) out.push('The two entries each of these transfers was made from come back.');
   if (members.length > 1) {
-    out.unshift(paired ? 'These were paired in one step, so they are undone together.' : line.collection.startsWith('budget') ? 'Budget was moved between these, so they are undone together.'
+    out.unshift(members.some(one => one.collection === 'recurringRules')
+      ? 'The account and its repeating transfer were added together, so they are undone together.'
+      : members.some(one => one.collection === 'accounts') ? 'The account and the import that made it are undone together.'
+      : paired ? 'These were paired in one step, so they are undone together.' : line.collection.startsWith('budget') ? 'Budget was moved between these, so they are undone together.'
       : 'These belong to one conversion, so they are undone together.');
   }
   // Converted from a record that was itself added since the save: nothing will stand in its place.
@@ -421,17 +457,22 @@ export function undoQuestion(listed, line) {
   return out;
 }
 
-export const undoFileLines = label => [`${label}?`,
-  'The data on this device goes back to how it was just before. What that brought in is taken out of the register '
+export const undoFileLines = (label, clears = false) => [`${label}?`, clears
+  ? 'This device goes back to having no register. Everything this app keeps in this browser for it goes, anything '
+    + 'half typed included, in this tab or another. No file is changed.'
+  : 'The data on this device goes back to how it was just before. What that brought in is taken out of the register '
     + 'here again. No file is changed.'];
 
 export function undoneLines(result) {
-  if (result.kind === 'adopt') return ['Undone: this device has no register again. No file was changed.'];
+  if (result.kind === 'adopt') return ['Undone: what opening brought in is gone again. No file was changed.'];
   if (result.kind === 'replace') {
-    return ['Undone: the data from before is back. Quick Save has no file now: use Save as, or Open a file.'];
+    return ['Undone: the data from before is back, and so is where Quick Save writes. No file was changed.'];
   }
   if (result.kind !== 'merge') return ['Undone.'];
-  if (result.version) return ['Undone. The next Quick Save will offer that version again.'];
+  if (result.version) {
+    return ['Undone. A written-over save is still waiting: Merge written-over save, or the next Quick Save to Google '
+      + 'Drive, looks at it again.'];
+  }
   return [result.pickers
     ? 'Undone. The file still holds what was merged, so the next Quick Save to it will offer the same changes.'
     : 'Undone. The file still holds what was merged, so opening it again will offer the same changes.'];
@@ -472,7 +513,25 @@ function lossLines({ state, colour, unsaved, target }) {
   return [line, 'Anything half typed or not added, in this tab or another, is discarded.'];
 }
 
-export const leaveLines = (plan, kind) => [LEAVING[kind], ...(kind === 'remove' ? [] : [FOR_GOOD]), ...lossLines(plan)];
+export const leaveLines = (plan, kind) => [LEAVING[kind], ...(kind === 'remove' ? [] : [FOR_GOOD]), ...lossLines(plan),
+  ...heldLines(plan, plan.state === 'ready')];
+
+// Saves in Drive that were written over, or may have been, which this device is about to forget. `merge` says that
+// the button to merge them is there.
+function heldLines({ waiting, unchecked }, merge) {
+  const lines = [];
+  if (waiting?.length) {
+    const which = waiting.map(one => `"${one.name}" saved ${new Date(one.date).toLocaleString()}`).join('; ');
+    lines.push(`Written over in Google Drive and not yet merged: ${which}. This device will forget ${
+      waiting.length === 1 ? 'it' : 'them'}. Google Drive keeps ${waiting.length === 1 ? 'it' : 'them'} under the file’s `
+      + `Manage versions.${merge ? ' To merge first, cancel and choose Merge written-over save.' : ''}`);
+  }
+  if (unchecked) {
+    lines.push('A save to Google Drive has not been checked for having gone over someone else’s. This device will '
+      + 'forget to check. If it did, that save is under the file’s Manage versions.');
+  }
+  return lines;
+}
 
 // Before a file takes the place of the data: what it holds, anything wrong in it, and what goes.
 export function anotherLines(another, plan, changed) {
@@ -495,6 +554,7 @@ export function anotherLines(another, plan, changed) {
       reimportLines(checks.reimports, names).join('; ')}.`,
     FOR_GOOD,
     ...lossLines(plan),
+    ...heldLines(plan, true),
   ].filter(Boolean);
 }
 
@@ -502,6 +562,7 @@ export function anotherLines(another, plan, changed) {
 export function leftLines(result) {
   const lines = [];
   if (!result.ok) lines.push(result.message);
+  else if (result.action === 'undo') lines.push('Undone: this device has no register again. No file was changed.');
   else if (result.action === 'remove') lines.push('Everything this app kept in this browser was removed. No file was touched.');
   if (result.cleared === false) lines.push('Some of what the browser kept for this app could not be cleared.');
   return lines;
@@ -542,6 +603,7 @@ export function replaceIntro(replace) {
     lines.push('The stored data cannot be read, so the app cannot list what will be lost. Download it first: the raw '
       + 'text is the copy of it you will have.');
   }
+  lines.push(...heldLines(replace, true));
   lines.push('Other copies of this register, on other devices or in files, still hold what is removed here and can '
     + 'bring it back when they are merged.');
   lines.push('Quick Save will have no file afterwards: the next save is Save as. No file is changed now.');
@@ -549,9 +611,7 @@ export function replaceIntro(replace) {
     lines.push(`${count(replace.quiet, 'record differs', 'records differ')} only in change times, bookkeeping or what `
       + 'an already deleted record held.');
   }
-  lines.push(replace.checks.reimports.length
-    ? 'Entries the bank sent again are added in a second step, so Undo will not be able to reverse this.'
-    : 'Undo in the File menu can put the data back until it is changed again. It will not bring back where Quick Save writes.');
+  lines.push('Undo in the File menu can put back the data, and where Quick Save writes, until the data is changed again.');
   return lines;
 }
 

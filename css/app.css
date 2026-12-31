@@ -15,6 +15,8 @@
   --save-blue: #1f5fa8;
   --save-yellow: #f2c230;
   --save-ink: #fff;
+  --series-a: #2a78d6;
+  --series-b: #c25e00;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -35,6 +37,8 @@
     --save-blue: #8cbdf5;
     --save-yellow: #f2c230;
     --save-ink: #071a30;
+    --series-a: #3987e5;
+    --series-b: #d95926;
     color-scheme: dark;
   }
 }
@@ -145,6 +149,10 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
   .statement-row .r-amount { grid-column: 3; }
 }
 .row.statement-line { border-style: dashed; }
+.row.start-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; border-style: double; border-width: 4px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.year-head h3 { margin: .5rem 0 0; font-size: 1rem; }
+.years .field { max-width: 14rem; }
+.year-note:empty { display: none; }
 /* Kept at every width: it is the way back to the register. */
 .layout .reconcile .back { display: inline-flex; }
 
@@ -254,6 +262,29 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .history-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .75rem; width: 100%; }
 .history .ranking { margin: 0; padding-left: 1.4rem; }
 
+/* Charts. The second series differs by shape as well as colour: outlined bars, a dashed line with open dots. */
+.chart-box { min-width: 0; max-width: 28rem; margin: .75rem 0 .25rem; padding: .5rem .25rem; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; }
+.chart-box h4 { margin: 0 .35rem .25rem; }
+.chart-box p { margin: .25rem .35rem; }
+.chart { display: block; width: 100%; height: auto; overflow: visible; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .85rem; }
+.legend span { display: flex; align-items: center; gap: .3rem; }
+.swatch { width: 2rem; height: 1rem; }
+.chart .tick { fill: var(--ink-soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .axis { stroke: var(--ink-soft); stroke-width: 1; }
+.chart .mark { cursor: pointer; outline: none; }
+.chart .hit { fill: transparent; }
+.chart .mark:hover .hit, .chart .mark:focus-visible .hit { stroke: var(--focus); stroke-width: 2; }
+.bar.s0 { fill: var(--series-a); }
+.bar.s1 { fill: var(--sheet); stroke: var(--series-b); stroke-width: 1.5; }
+.trend { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.trend.s0 { stroke: var(--series-a); }
+.trend.s1 { stroke: var(--series-b); stroke-dasharray: 5 3; }
+.dot.s0 { fill: var(--series-a); }
+.dot.s1 { fill: var(--sheet); stroke: var(--series-b); stroke-width: 2; }
+.chart-list { padding-left: 1.2rem; }
+
 @media (min-width: 640px) {
   .figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .entry-fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -340,3 +371,38 @@ dialog.calc-dialog { width: min(44rem, calc(100vw - 1rem)); padding-top: 0; over
 .month-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .25rem .5rem; margin: .35rem 0; }
 .month-grid dt { font-size: .8rem; color: var(--ink-soft); }
 .month-grid dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.month-table { width: 100%; max-width: 28rem; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.month-scroll { max-width: 100%; overflow-x: auto; }
+.month-table th, .month-table td { padding: .1rem .2rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+@media (max-width: 420px) { .month-table { font-size: .8rem; } }
+.month-table th:first-child, .month-table td:first-child { text-align: left; }
+.budget .tap { min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-align: left; text-decoration: underline; cursor: pointer; }
+.budget h2:focus { outline: none; }
+.month-entry { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .75rem; }
+
+/* The sheet built for printing (ui/print.js). On screen it is never seen. */
+.print-sheet { display: none; }
+@media print {
+  /* Black on white, whatever the screen is set to. */
+  :root { --ink: #000; --ink-soft: #222; --paper: #fff; --sheet: #fff; --rule: #999; --accent: #000; --on-accent: #fff; --out: #000; --in: #000; color-scheme: light; }
+  body { background: #fff; color: #000; }
+  body.has-print > :not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; font-size: 9pt; }
+  .print-sheet h1 { font-size: 14pt; }
+  .print-sheet h2 { font-size: 11pt; margin: 10pt 0 4pt; break-after: avoid; }
+  .print-sheet table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .print-sheet thead { display: table-header-group; }
+  .print-sheet tr { break-inside: avoid; }
+  .print-sheet th, .print-sheet td { padding: 2pt 3pt; border-bottom: 1px solid #999; text-align: left; vertical-align: top; }
+  .print-sheet th { border-bottom: 2px solid #000; white-space: nowrap; }
+  .print-sheet .num { text-align: right; white-space: nowrap; }
+  .print-sheet .date { white-space: nowrap; }
+  /* A page with no sheet of its own prints without its controls. */
+  .button, .new-entry, .savebar, .filters, .back, .busy { display: none !important; }
+}
+
+/* The account made while importing, and the Bitcoin offer: fields in place, within the screen's width. */
+fieldset.new-account, fieldset.new-bitcoin { min-width: 0; margin: 0.75rem 0; }
+fieldset.new-bitcoin input[type="checkbox"] { flex: none; }
+.new-from p, .new-agrees p { margin: 0.25rem 0; }
