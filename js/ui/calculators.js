@@ -1,3 +1,4 @@
+import { payoffPage } from './payoff.js';
 // The "Calculators" button, the list it opens, and one window for each calculator.
 
 import { CALCULATORS, comparedLoans, MAX_COMPARED, predictorHistory } from '../calculators.js';
@@ -144,11 +145,22 @@ function calculator(app, spec) {
 }
 
 function chooser(app) {
-  const box = window_('Calculators', el('div', { class: 'calc-list' }, CALCULATORS.map(spec => button(spec.title, async () => {
+  const box = window_('Calculators', el('div', { class: 'calc-list' }, [...CALCULATORS, { id: 'payoff', title: 'Debt payoff' }].map(spec => button(spec.title, async () => {
     box.close();
     await app.calculators.ready;
-    calculator(app, spec);
+    if (spec.id === 'payoff') openPayoff(app);
+    else calculator(app, spec);
   }))));
 }
 
 export const calculatorsButton = app => button('Calculators', () => chooser(app), { 'aria-haspopup': 'dialog' });
+
+export async function openPayoff(app) {
+  await app.calculators.ready;
+  const box = window_('Debt payoff');
+  box.classList.toggle('payoff', true);
+  box.append(payoffPage(app, tableNodes, () => {
+    box.close();
+    calculator(app, CALCULATORS.find(spec => spec.id === 'predictor'));
+  }));
+}

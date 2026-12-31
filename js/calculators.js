@@ -473,7 +473,7 @@ export function openCalculatorState({ store, fileId }) {
     }
   }
   return {
-    ready: Promise.all(CALCULATORS.map(one => load(one.id))),
+    ready: Promise.all([...CALCULATORS.map(one => load(one.id)), load('payoff')]),
     get: id => ({ ...held.get(id) }),
     set(id, values) {
       if (retired) return tail;
