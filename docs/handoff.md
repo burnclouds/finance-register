@@ -122,3 +122,8 @@
 
 - [Project set up](handoff/setup-2026-12-27.md): superseded by design handoff (2026-12-28).
 - Slice 9, review fixes (2026-12-30; uncommitted, not re-reviewed): [bank file readers](handoff/slice-9-bankfile-2026-12-30.md), [matching and setup](handoff/slice-9-matching-2026-12-30.md), [schedules and screens](handoff/slice-9-screens-2026-12-30.md), [Drive saving](handoff/slice-9-drive-2026-12-30.md). Findings are in `docs/reviews/`.
+
+### Baby Steps on the debt payoff page, 2026-12-31
+- Starter fund and retirement-pause cost are on `main` (`9b37899`). Minimums and interest run during the starter-fund months; only the extra waits. Full sweep passed (1587); payoff page checked headless at 390 and 1920 px. Static site serves `af6a044af7a8`.
+- Open: setup write messages at phone width; mortgage type (data-format change, owner decision); TSP match figure is typed, not read from pay records; Ramsey wording not checked against his source.
+- Spec: [baby-steps plan](superpowers/plans/baby-steps.md).

@@ -25,6 +25,15 @@ export const select = (name, options, value, attrs = {}) => {
   return node;
 };
 
+export function openDialog(box) {
+  box.showModal();
+  const doc = box.ownerDocument;
+  doc.documentElement.classList.add('dialog-open');
+  box.addEventListener('close', () => {
+    if (!doc.querySelector('dialog[open]')) doc.documentElement.classList.remove('dialog-open');
+  }, { once: true });
+}
+
 // A modal window with a form. `submit` is async: it returns true to close, or keeps the window (and what is typed)
 // open and says why through `say`. Resolves to true if submitted, false if cancelled.
 // `leave`, where given, is asked before the window is closed without submitting; true lets it close.
@@ -78,7 +87,7 @@ export function dialog({ title, body = [], action = 'OK', danger = false, cancel
       resolve(done);
     });
     document.body.append(box);
-    box.showModal();
+    openDialog(box);
     // A question starts on Cancel; a form on its first box.
     // One that asks before closing is long: it starts at its top, with no keyboard raised.
     (leave ? cancelButton : form.querySelector('.dialog-body input, .dialog-body select') ?? cancelButton)

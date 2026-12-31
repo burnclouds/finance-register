@@ -2,7 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = 'd47ccb2bbb43';
+const VERSION = 'd4a723b73d51';
 const FILES = [
   './',
   'css/app.css',
@@ -132,6 +132,8 @@ const FILES = [
   'kit/merge.js',
   'kit/records.js',
   'kit/store.js',
+  'kit/update.js',
+  'kit/updatebox.js',
 ];
 
 // The web address is shared with other apps, so every cache is named for the app and this folder.

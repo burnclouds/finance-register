@@ -8,7 +8,7 @@ import * as commands from '../register.js';
 import { MONEY_TYPES } from '../schema.js';
 import { accountList, filterRows, registerView } from '../view.js';
 import { budgetTransferDialog } from './budgettransfer.js';
-import { button, el } from './dom.js';
+import { button, el, openDialog } from './dom.js';
 import { entryForm } from './entryform.js';
 import { failedLine } from './failed.js';
 import { describeRecord } from './records.js';
@@ -104,7 +104,7 @@ export function newEntry(app) {
     if (!formHasContent(held) || (!held.accountId && !held.lostAccount && !asItIs)) form.setAccount(defaultAccount());
     form.syncAccounts();
     if (!box.isConnected) document.body.append(box);
-    box.showModal();
+    openDialog(box);
     form.redraw();
     if (form.value().accountId) form.focusDate();
     else form.accountControl.focus();

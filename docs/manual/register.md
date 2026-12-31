@@ -184,7 +184,7 @@ The balance is a quantity of Bitcoin, held in satoshis (100,000,000 to one BTC).
 - A Bitcoin account takes no ordinary entry, repeating item or bank file of its own. A payment app's file records its Bitcoin rows here (see [Import](import.md#a-payment-apps-export-cash-app-style)).
 
 ## Adding an entry
-Press **+ New entry**, at the bottom right of the accounts screen and of every account (on the Budget screen the button adds a [budget line](budget.md#categories) instead). A window opens over the page.
+Press **+ New entry**, at the bottom right of the accounts screen and of every account (on the Budget screen the button adds a [budget line](budget.md#categories) instead). A window opens over the page. You can scroll inside the window while the page behind it stays in place.
 
 - **Account** is required. It starts as the account on screen. With none on screen (or a closed one) it is the account you last added to on this device, if that is still open; otherwise choose one. Only open accounts are listed.
 - **Date:** type it, or step a day with − and +. It stays for the next entry.
