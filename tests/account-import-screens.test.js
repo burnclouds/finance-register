@@ -1,3 +1,4 @@
+import { openLastImport } from '../app/js/drafts.js';
 // Adding the account on the import screen, with the small DOM stub. Invented data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -347,4 +348,41 @@ test('from the setup guide the import stays, with the way back; Edit account has
   click(buttonNamed(s.root, 'Edit account'));
   await settle(() => addDialog());
   assert.equal(buttonNamed(addDialog(), INSTEAD), null);
+});
+
+test('a remembered account cannot override matching rows', async () => {
+  const s = await page();
+  await addAccountFrom(s, csv('Invented One'));
+  const first = (await s.data()).accounts[0].id;
+  await change(named('accountId'), 'new');
+  await addAccountFrom(s, csv('Invented Two'));
+  await giveFile(csv('Invented One'), 'again.csv');
+  assert.equal(named('accountId').value, first);
+});
+
+test('a checking statement excludes remembered savings', async () => {
+  const s = await page();
+  await addAccountFrom(s, csv('Invented One'));
+  await giveFile(OFX({ org: 'Invented Bank', type: 'CHECKING' }));
+  assert.equal(named('accountId').value, 'new');
+});
+
+test('changing institution rechecks the remembered account until manually picked', async () => {
+  const s = await page();
+  await addAccountFrom(s, csv('Invented One'));
+  const id = (await s.data()).accounts[0].id;
+  openLastImport({ folder: '/t/' }).set('Other Bank', id);
+  await giveFile(csv('Invented Two'), 'next.csv');
+  const bank = async name => {
+    type(named('institution'), name);
+    named('institution').fire('blur');
+    await settle();
+  };
+  await bank('Third Bank');
+  assert.equal(named('accountId').value, 'new');
+  await bank('Invented Bank');
+  assert.equal(named('accountId').value, id);
+  await change(named('accountId'), 'new');
+  await bank('Other Bank');
+  assert.equal(named('accountId').value, 'new');
 });

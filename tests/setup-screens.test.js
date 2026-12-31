@@ -382,6 +382,8 @@ test('removing the displayed year clears its overrides only after confirmation',
   await press(buttonNamed(s.root, "Remove next year's existing amount"));
   assert.equal(live(await s.data(), 'annualBudgets').length, 1);
   await answer('Remove');
+  const table = s.root.querySelector('.proposal-table');
+  assert.ok(table.children.some(child => !child.open && child.textContent.includes('Existing amounts removed.') && child.tagName !== 'DETAILS'));
   assert.equal(live(await s.data(), 'annualBudgets').length, 0);
   assert.equal(live(await s.data(), 'budgetMonths').length, 0);
 });

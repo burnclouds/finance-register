@@ -469,7 +469,7 @@ test('bank choice covers additions and a manual clear wins', async () => {
   assert.equal((await s.store.getDevice('bank-categories:' + data.fileId))['["dining"]'], id);
 });
 
-test('an open import preference overrides matching rows, a closed one leaves the match in place', async () => {
+test('matching rows take precedence over open and closed import preferences', async () => {
   const s = await page();
   const file = 'OFXHEADER:100\n\n<OFX><BANKMSGSRSV1>' + statement('CHECKING', '000111222333', 'a1', '-3.00')
     + '</BANKMSGSRSV1></OFX>';
@@ -477,16 +477,16 @@ test('an open import preference overrides matching rows, a closed one leaves the
   await submit(s);
   const other = (await s.ok(R.addAccount,
     { name: 'Example Savings', type: 'savings', openingBalanceCents: 0, openingDate: '2025-01-01' })).id;
-  for (const expected of [other, s.account]) {
+  for (const closed of [false, true]) {
+    if (closed) await s.ok(R.closeAccount, { id: other, closedDate: '2026-01-01' });
     const next = await page({ backend: s.backend, seed: false });
     const last = openLastImport({ folder: '/t/' });
     last.set(' Invented Bank ', other);
     await next.go('#import');
     type(named('institution'), 'invented bank');
     await giveFile(file, 'example.ofx');
-    assert.equal(named('accountId').value, expected);
+    assert.equal(named('accountId').value, s.account);
     assert.ok(clearKept('/t/'));
     assert.equal(last.get('invented bank'), '');
-    if (expected === other) await s.ok(R.closeAccount, { id: other, closedDate: '2026-01-01' });
   }
 });

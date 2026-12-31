@@ -1,0 +1,9 @@
+# Fixes from the review of 808bda3 and 35427a0
+
+Found on review of the quality-of-life commit and the last-import fix. Verified by reading the code.
+
+1. (must-fix) app/js/ui/importing.js, autoAccount(): the remembered account overrides the matcher's answer whenever they differ. That drops a row match ("N rows already in this account"), the deliberate blank choice, and a conflicting account type. Fix: apply the remembered account only when the matcher found no account (found.id is empty or 'new') and the remembered account is open and its type agrees with the file's type. Otherwise keep the matcher's answer.
+2. (must-fix) app/js/ui/setup.js, around line 943 and line 981: the feedback slot for a budget line sits inside the editor <details>, which is closed again after every redraw, so the result message is hidden. Fix: place the feedback for a budget line outside any collapsed details, directly under that line's button group, so it stays visible after write() redraws. Check every feedback() call that sits inside a details element and move it out the same way.
+3. (should-fix) app/js/ui/importing.js, settle(): when the institution changes, the previous bank's selected account can stay, and a remembered account is not applied when the institution is typed after the file is chosen. Fix: when the institution changes, recompute the account choice (autoAccount), unless the user has picked an account themselves; and the remembered account is applied on the same path as the matcher.
+
+Not in this fix (report only): the transfers messages placement (setup.js near line 233), the bank panel raw write (setup.js near line 658), message location after a group moves to transfer, and the extra draw in writeBudget clearing ticks. Also the old register:last-import keys are removed only when a register opens.
