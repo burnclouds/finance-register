@@ -58,7 +58,7 @@ export function newAccountFields({ state, changed }) {
   const agrees = el('div', { class: 'new-agrees', role: 'status' });
   // What was typed in the Add account window and has no box here.
   const notCarried = el('p', { class: 'note' });
-  const node = el('fieldset', { class: 'new-account', hidden: true }, el('legend', {}, 'New account'), notCarried,
+  const node = el('fieldset', { class: 'new-account fields', hidden: true }, el('legend', {}, 'New account'), notCarried,
     field('Type', type), field('Name', name), field('Balance typed is', balanceKind),
     el('label', { class: 'field' }, amountLabel, amount),
     el('label', { class: 'field' }, dateLabel, date), from, agrees);
