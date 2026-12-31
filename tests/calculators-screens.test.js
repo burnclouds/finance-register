@@ -513,3 +513,20 @@ test('cancelling Edit account or Close account returns the focus to its button',
   await settle(() => !document.querySelector('dialog'));
   assert.equal(document.activeElement, buttonNamed(root, 'Edit account'));
 });
+
+test('debt payoff reads owed balances and keeps payment inputs locally', async () => {
+  const held = await register();
+  await held.ok(R.addAccount, { name: 'Example Card', type: 'credit', openingBalanceCents: -5000,
+    openingDate: '2020-01-01' });
+  const s = await page(held);
+  click(buttonNamed(s.root, 'Debt payoff'));
+  await settle(() => s.box()?.querySelector('[name=rate]'));
+  assert.match(s.box().textContent, /Example Card/);
+  assert.match(s.box().textContent, /\$50.00/);
+  s.set('rate', '0');
+  s.set('minimum', '25');
+  click(buttonNamed(s.box(), 'Compare plans'));
+  assert.match(s.said(), /Debt-free in month 2/);
+  await settle();
+  assert.equal((await kept(s.store, 'payoff')).values.debts[0].minimum, '25');
+});

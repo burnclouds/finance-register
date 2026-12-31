@@ -506,3 +506,13 @@ dialog.paycheck-dialog { padding: 0 .6rem; scroll-padding-block: 6rem 8rem; }
 .category-what { flex: 1; min-width: 0; }
 .category-what .note { display: block; }
 .category-row input, .category-row > .button { flex: none; }
+
+dialog.payoff { width: min(60rem, calc(100vw - 1rem)); }
+.payoff section { padding-block: .75rem; border-bottom: 1px solid var(--rule); min-width: 0; }
+.pay-fields, .pay-pair { display: grid; gap: .75rem; align-items: start; }
+.pay-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.pay-fields input, .pay-fields .field { width: 100%; min-width: 0; }
+.payoff summary { cursor: pointer; padding-block: .6rem; }
+@media (min-width: 48rem) {
+  .pay-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

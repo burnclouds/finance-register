@@ -36,6 +36,7 @@
     {"id": "saving", "group": "saving", "file": "register.md", "title": "Saving, opening and syncing",
       "sections": ["Saving", "Leaving a register", "Unsaved changes and Undo", "Restore and Replace all data",
         "Offline use and updates", "Google Drive"], "keywords": ["sync", "quick save", "phone"]},
+    {"id": "debt-payoff", "group": "history", "file": "debt-payoff.md"},
     {"id": "undo", "group": "saving", "file": "saving.md"}
   ]
 }
