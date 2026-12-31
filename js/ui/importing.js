@@ -1,3 +1,6 @@
+import { bankPanel } from './bankcategories.js';
+import { importBank, stageBank } from '../bankcategories.js';
+import { canonical } from '../../kit/records.js';
 // Importing a bank file: the file, the institution, the account (which may be a new one), its columns (CSV) or statement
 // (OFX), a preview of every row with its choice, and one Import. The file and the choices are kept for the tab until
 // Import or Cancel.
@@ -61,6 +64,25 @@ export function importScreen(app) {
   let read = null;
   let plan = null;
   let planned = null;
+  let bank = bankPanel(app, drawAll, state.bank);
+  const bankSlot = el('div');
+  let mapped = {};
+  let bankReview;
+
+  function drawBank() {
+    mapped = {};
+    bankSlot.replaceChildren();
+    if (!plan) return;
+    const found = importBank(app.data(), plan, state.choices, bank.input());
+    mapped = found.mapped;
+    bankReview = canonical(found.review);
+    const panel = bank.panel({ rows: found.rows, change: snapshot => {
+      state.bank = snapshot;
+      keep();
+    } });
+    if (panel) bankSlot.append(panel);
+  }
+
   // After an import: what it did.
   let done = null;
   let importing = false;
@@ -131,7 +153,7 @@ export function importScreen(app) {
   const include = el('div');
   let asked = '';
   // What decides the import, and Import itself, come before the rows, of which there may be hundreds.
-  const work = el('div', {}, source, columns, directionSlot, problem, summary, newAccount.bitcoinNode, tools, include, footer, filterNote, list,
+  const work = el('div', {}, source, columns, directionSlot, problem, summary, bankSlot, tools, include, footer, filterNote, list,
     more);
   const node = el('section', { class: 'register importing' }, head, notice, result, work);
 
@@ -237,7 +259,7 @@ export function importScreen(app) {
   const fileField = field('Bank file (CSV, OFX, QFX or QBO)', fileInput);
   const whyAccount = el('p', { class: 'note' });
   const gateNote = el('p', { class: 'note' });
-  source.append(fileField, fileLine, institution.node, field('Account', account), whyAccount, newAccount.node, gateNote);
+  source.append(fileField, fileLine, institution.node, field('Account', account), whyAccount, newAccount.node, newAccount.bitcoinSlot, gateNote);
 
   function drawAccounts() {
     const open = accountList(app.data()).filter(a => MONEY_TYPES.includes(a.type));
@@ -269,6 +291,7 @@ export function importScreen(app) {
     }
     // What was typed for a new account before there was any file stays.
     const first = !file;
+    if (!first) bank = bankPanel(app, drawAll);
     file = found.ok ? keptFile(picked.name, found) : null;
     const { institution: had, typed, accountId, picked: chose, account: held } = state;
     state = { ...blank(), institution: had, typed, ...(chose && { accountId, picked: true }),
@@ -554,8 +577,9 @@ export function importScreen(app) {
   function categoryPart(item) {
     const slot = el('div', { class: 'import-category' });
     const choice = state.choices[item.index];
-    const id = choice?.categoryId !== undefined ? choice.categoryId : item.categoryId;
-    const text = choice?.categoryText ?? (id ? categoryLabels(app.data()).get(id) ?? '' : '');
+    const id = choice?.categoryId !== undefined ? choice.categoryId
+      : Object.hasOwn(mapped, item.index) ? mapped[item.index] : item.categoryId;
+    const text = choice?.categoryText ?? (id ? categoryLabels(app.data()).get(id) ?? bank.input().drafts.find(c => c.id === id)?.name ?? '' : '');
     const wrong = el('div');
     const settle = categoryId => {
       const held = choiceOf(item.index);
@@ -564,6 +588,7 @@ export function importScreen(app) {
       keep();
       matchTyped();
       redrawRow(item);
+      drawBank();
       drawFooter();
       rowNodes.get(item.index)?.querySelector('.category-open')?.focus();
     };
@@ -585,6 +610,7 @@ export function importScreen(app) {
             held.categoryId = categoryId || null;
           }
           sayWrong();
+          drawBank();
           keep();
           drawFooter();
         },
@@ -599,13 +625,14 @@ export function importScreen(app) {
         { class: 'button small category-open' }));
     }
     // A learned or bank-named category is only offered: a row is imported without one unless this is pressed.
-    const suggestion = !text && choice?.categoryId === undefined && suggester(app.data())({ payee: item.row.payee,
+    const suggestion = !Object.hasOwn(mapped, item.index) && !text && choice?.categoryId === undefined && suggester(app.data())({ payee: item.row.payee,
       bankCategory: item.row.bankCategory, direction: item.row.cents > 0 ? 'in' : 'out' });
     if (!suggestion) return slot;
     return el('div', { class: 'fields' }, slot, el('div', { class: 'budget-actions' }, offer(app, suggestion, () => {
       choiceOf(item.index).categoryId = suggestion.categoryId;
       keep();
       redrawRow(item);
+      drawBank();
       drawFooter();
       rowNodes.get(item.index)?.querySelector('.category-open')?.focus();
     })));
@@ -828,6 +855,7 @@ export function importScreen(app) {
   }
 
   function drawSummary() {
+    drawBank();
     if (!plan) {
       summary.replaceChildren(...[heldPart()].filter(Boolean));
       tools.replaceChildren();
@@ -955,7 +983,7 @@ export function importScreen(app) {
     const found = plan && tally(plan.items, state.choices);
     const go = button('Import', run, { class: 'button primary', 'data-action': 'import' });
     const adds = found && found.add > 0;
-    go.disabled = !found || !plan.items.length || found.undecided > 0 || found.badCategory > 0 || !state.institution.trim()
+    go.disabled = bank.blocked() || !found || !plan.items.length || found.undecided > 0 || found.badCategory > 0 || !state.institution.trim()
       || Boolean(accounts.why) || Boolean(turnedWrong) || (state.accountId === 'new' && !adds) || unsaid;
     // A reason about something elsewhere on the page comes with the way to it.
     const undecided = () => {
@@ -1018,6 +1046,7 @@ export function importScreen(app) {
     app.imports.clear();
     file = null;
     state = blank();
+    if (!importing && !bank.retry()) bank = bankPanel(app, drawAll);
     fileKept = true;
     kept = true;
     settled = '';
@@ -1044,10 +1073,20 @@ export function importScreen(app) {
     const name = state.institution.trim();
     // A card's direction is kept with the account: the same columns may be a checking file's, the usual way round.
     const { applies } = direction();
+    drawBank();
+    if (bank.blocked()) {
+      problem.textContent = 'Check the bank categories before importing.';
+      return;
+    }
+    const mapping = structuredClone(bank.input());
+    const choices = chosen(plan.items, state.choices);
+    for (const [index, categoryId] of Object.entries(mapped)) {
+      choices[index] = { ...choices[index], categoryId };
+    }
     const input = {
       ...(applies && { inverted: Boolean(state.profile.invertSign) }),
       plan,
-      choices: chosen(plan.items, state.choices),
+      choices,
       // A column that was not used is not remembered: a smaller file might not show what is wrong with it.
       profile: file.format === 'csv' ? {
         institution: name, header: file.table.header, mapping: { ...state.profile, ...(applies && { invertSign: Boolean(state.invertBase) }),
@@ -1066,11 +1105,26 @@ export function importScreen(app) {
     problem.textContent = '';
     let written;
     try {
-      written = await app.gateway.write(importWithAccounts, input, 'Importing…');
+      const reviewed = bankReview;
+      const original = structuredClone(state.choices);
+      written = await app.gateway.write((data, request, now) => {
+        const fresh = importBank(data, request.plan, original, mapping);
+        if (canonical(fresh.review) !== reviewed) {
+          return { ok: false, code: 'changed', message: 'Bank categories changed. Review the entries again.' };
+        }
+        const staged = stageBank(data, mapping.drafts, now);
+        return staged.ok ? importWithAccounts(staged.data, request, now) : staged;
+      }, input, 'Importing…');
     } finally {
       importing = false;
     }
     if (written.ok) {
+      importing = true;
+      try {
+        await bank.persist();
+      } finally {
+        importing = false;
+      }
       reset();
       done = { ...written, held, institution: name, made: [input.account, input.bitcoin].filter(Boolean).map(one => one.id) };
       plan = null;
@@ -1096,6 +1150,11 @@ export function importScreen(app) {
     const name = data.accounts.find(a => a.id === done.accountId)?.name ?? 'the account';
     const made = data.accounts.filter(a => done.made.includes(a.id)).map(a => a.name);
     result.replaceChildren(
+      ...(bank.retry() ? [el('p', {}, 'Import complete. Device choices still need saving.'),
+        button('Retry saving choices', async () => {
+          await bank.persist(bank.retry());
+          drawDone();
+        })] : []),
       el('p', { class: 'notice' }, `${made.length ? `New ${made.length === 1 ? 'account' : 'accounts'}: ${made.join(', ')}. ` : ''
       }Imported into ${name}. Added: ${done.added}. Matched: ${done.matched}. Skipped: ${done.skipped}.${
         done.carried ? ` ID added to a replacing entry: ${done.carried}.` : ''}${
@@ -1122,6 +1181,7 @@ export function importScreen(app) {
   // The next file is often from the same institution, so its name stays.
   function startNext() {
     const kept = done.institution;
+    bank = bankPanel(app, drawAll);
     done = null;
     drawDone();
     state = { ...blank(), institution: kept };

@@ -26,7 +26,7 @@ export function matchCards({ found, words, item, on, limits, redraw }) {
 
   const side = (id, heading, name) => el('div', { class: 'match-side' }, item(id, heading),
     el('div', { class: 'budget-actions' }, button(words.away, () => on.away(id), { class: 'button small', name }),
-      on.never && button('Never a transfer', () => on.never(id), { class: 'button small', name: `never-${name}` })));
+      on.never && button('Never for this payee', () => on.never(id), { class: 'button small', name: `never-${name}` })));
 
   // The candidates to choose from. `shown` are the two items the card shows: only what differs is said again.
   function choices(options, name, shown, chosen) {
@@ -56,11 +56,14 @@ export function matchCards({ found, words, item, on, limits, redraw }) {
       button(words.refuse, () => on.refuse(one), { class: 'button small', name: `refuse-${i}` })));
 
   const looseRow = (one, i) => card(
+    on.select && el('label', { class: 'check' }, el('input', { type: 'checkbox',
+      onchange: event => on.select(one.id, event.target.checked) }), 'Select'),
     side(one.id, '', `away-l-${i}`),
     one.options.length ? choices(one.options, `loose-${i}`, [one.options[0].a === one.id ? one.id : null,
       one.options[0].b === one.id ? one.id : null], null) : el('p', { class: 'note' }, words.none),
     el('div', { class: 'budget-actions' },
-      button(words.refuse, () => on.setAside(one.id), { class: 'button small', name: `aside-${i}` })));
+      on.categorise && button('Categorise', () => on.categorise(one.id), { class: 'button small' }),
+      button('Not this time', () => on.setAside(one.id), { class: 'button small', name: `aside-${i}` })));
 
   return {
     cards: found.cards.length ? paged('cards', found.cards, cardRow) : [],

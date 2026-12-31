@@ -7,7 +7,10 @@ const FIRST = 20;
 const STEP = 100;
 
 // A list that shows its total, and the rest on request.
-export function section({ title, lines }) {
+export function section({ title, lines, note, summary }) {
+  if (summary) return el('section', { class: 'review-part' },
+    el('h3', {}, title), el('ul', {}, lines.map(line => el('li', {}, line))),
+    summary.map(line => el('p', {}, line)));
   const list = el('ul', {});
   let shown = 0;
   const more = button('', () => show(STEP), { class: 'button small' });
@@ -18,7 +21,10 @@ export function section({ title, lines }) {
     more.hidden = shown >= lines.length;
   }
   show(FIRST);
-  return el('section', { class: 'review-part' }, el('h3', {}, `${title} (${lines.length})`), list, more);
+  const heading = `${title} (${lines.length})`;
+  if (note || /delet/i.test(title)) return el('details', { class: 'review-part' },
+    el('summary', {}, heading), note && el('p', {}, note), list, more);
+  return el('section', { class: 'review-part' }, el('h3', {}, heading), list, more);
 }
 
 // Shows `first`. `done(result)` gets what confirming gave, once the window is gone or was closed meanwhile.

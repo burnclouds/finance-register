@@ -31,6 +31,7 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     show(false);
     work();
   });
+  const help = helpLink('Help', { class: 'button' });
   const items = [
     item('Open a file', open),
     // Without pickers a save is always a new download, which is what Quick Save does.
@@ -85,7 +86,7 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     driveGroup,
     el('div', { class: 'menu-tools', role: 'group', 'aria-label': 'Tools' }, importItem),
     // A link, so that it stays usable while something is being saved.
-    helpLink('Help', { class: 'button' }),
+    help,
     !pickers && el('p', { class: 'note' },
       'Quick Save downloads a dated file. On another device, or after working elsewhere, open the newest file first.'),
     el('p', { class: 'note' },
@@ -112,7 +113,7 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
   shown = { node, show };
   const enableUndo = () => { undoItem.disabled = blocked || !offered; };
   return {
-    node,
+    node, help,
     setDrive,
     disable: off => {
       for (const one of [...items, restoreItem, importItem, ...leaving, ...driveItems]) one.disabled = off;

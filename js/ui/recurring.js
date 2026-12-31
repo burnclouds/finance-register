@@ -7,7 +7,7 @@ import {
   addDays, AHEAD, DAY_NAMES, describePattern, FREQUENCIES, isReconciled, liveRules, MONTH_NAMES, patternProblem, preview,
   queue, referenceProblem, ruleProblem,
 } from '../recurring.js';
-import { acceptItem, answerItem, releaseItem, removeRule, ruleToken, saveRule, skipItem } from '../recurringcommands.js';
+import { acceptItem, answerItem, releaseItem, removeRule, ruleToken, saveRule, skipItem, skipOverdue, undoOverdue } from '../recurringcommands.js';
 import { searchCategories } from '../suggest.js';
 import { accountList, categoryLabels } from '../view.js';
 import { money } from '../wording.js';
@@ -505,7 +505,7 @@ export function recurringScreen(app) {
   ];
 
   const actions = (...buttons) => el('div', { class: 'budget-actions' }, buttons);
-  const itemRow = data => one => {
+  const itemRow = (data, first = new Set()) => one => {
     const { rule } = one;
     const label = `${one.date} ${whatText(data, rule.template)}`;
     return el('li', { class: 'budget-row', 'data-item': `${rule.id}:${one.key}` },
@@ -522,15 +522,46 @@ export function recurringScreen(app) {
           class: `button small${one.match ? '' : ' primary'}`, 'data-action': 'accept',
           'aria-label': `${one.match ? 'Accept anyway' : 'Accept'} ${label}`,
         }),
+        first.has(one) && skipButton(rule),
+        first.has(one) && button('Delete rule', () => remove(app, rule,
+          queue(data, today()).due.filter(item => item.rule.id === rule.id).length, say)),
         button('Skip', () => skip(app, one, say),
           { class: 'button small', 'data-action': 'skip', 'aria-label': `Skip ${label}` })));
   };
 
+  let overdue = [];
+  let lastSkip;
+  const undo = button('Undo overdue skips', async () => {
+    const result = await app.gateway.write(undoOverdue, lastSkip, 'Undoing skips…');
+    if (!result.ok) say(app.gateway.refusal(result));
+    lastSkip = undefined;
+    app.refresh();
+  });
+  function skipButton(rule) {
+    const items = rule ? overdue.filter(one => one.rule.id === rule.id) : overdue;
+    if (!items.length) return null;
+    const shown = items.map(one => [one.rule.id, one.key, ruleToken(one.rule)]);
+    const label = `Skip overdue for ${rule ? 'this rule' : 'all rules'} (${items.length})`;
+    return button(label, async () => {
+      if (!await dialog({
+        title: label + '?', action: 'Skip',
+        body: [el('p', {}, 'Only dates before today will be skipped. Undo this group here before leaving. Entries are kept.')],
+      })) return;
+      const result = await app.gateway.write(skipOverdue, { today: today(), ruleId: rule?.id, shown }, 'Skipping…');
+      if (!result.ok) say(app.gateway.refusal(result));
+      else lastSkip = result.undo;
+      app.refresh();
+    }, { class: 'button small' });
+  }
+
   function refresh() {
     const data = app.data();
     const found = queue(data, today());
+    overdue = found.due.filter(one => one.date < today());
+    const first = new Set(new Map([...found.due].reverse().map(one => [one.rule.id, one])).values());
     slots.due.replaceChildren(el('h3', {}, `Due (${found.due.length})`),
-      ...(found.due.length ? paged('due', found.due, itemRow(data)).filter(Boolean)
+      ...[lastSkip && undo, skipButton()].filter(Boolean),
+      ...(found.due.length ? paged('due', found.due, itemRow(data, first)).filter(Boolean)
         : [el('p', { class: 'note' }, 'Nothing is due.')]));
     slots.upcoming.replaceChildren(el('h3', {}, `Upcoming, to ${addDays(today(), AHEAD)} (${found.upcoming.length})`),
       ...(found.upcoming.length ? paged('upcoming', found.upcoming, itemRow(data)).filter(Boolean)

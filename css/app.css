@@ -109,7 +109,7 @@ input[type=checkbox], input[type=radio] { flex: none; width: 1.25rem; min-height
 .said .button { margin-right: .5rem; }
 .message .actions { margin-block: .75rem; }
 dialog.wide { width: min(40rem, calc(100vw - 1rem)); }
-.review { min-width: 0; }
+.review { min-width: 0; overflow-wrap: anywhere; }
 .review h3 { margin: .5rem 0 .25rem; font-size: 1rem; }
 .review ul { margin: .25rem 0; padding-left: 1.1rem; }
 .review li { margin-block: .2rem; }
@@ -432,6 +432,9 @@ dialog.calc-dialog { width: min(44rem, calc(100vw - 1rem)); padding-top: 0; over
 }
 
 /* The account made while importing, and the Bitcoin offer: fields in place, within the screen's width. */
+.bitcoin-slot:empty { display: none; }
+fieldset.new-bitcoin, .setup-body .problem { overflow-wrap: anywhere; }
+.setup-body .actions button { max-width: 100%; white-space: normal; }
 fieldset.new-account, fieldset.new-bitcoin { min-width: 0; margin: 0.75rem 0; }
 fieldset.new-bitcoin input[type="checkbox"] { flex: none; }
 fieldset.include-question { min-width: 0; margin: 0.75rem 0; overflow-wrap: anywhere; }
@@ -502,3 +505,46 @@ dialog.paycheck-dialog { padding: 0 .6rem; scroll-padding-block: 6rem 8rem; }
 .category-what { flex: 1; min-width: 0; }
 .category-what .note { display: block; }
 .category-row input, .category-row > .button { flex: none; }
+
+.bank-map, .bank-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.bank-map :is(select, input, button, .field) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.bank-map select { width: 100%; }
+.bank-label { display: block; width: 100%; text-align: left; padding: .4rem .5rem; margin-block: .2rem; }
+.bank-label > * { display: block; overflow-wrap: anywhere; }
+.bank-label span { font-size: .875rem; }
+dialog.bank-map { max-width: min(30rem, 94vw); box-sizing: border-box; }
+.bank-map summary { cursor: pointer; padding-block: .4rem; }
+
+.proposal-table, .proposal-table > details, .proposal-table summary {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.proposal-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem;
+  padding: .35rem 0;
+  border-bottom: 1px solid currentColor;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.proposal-row > :first-child { grid-column: 1 / -1; }
+.proposal-row > span + span { text-align: right; }
+.proposal-heading { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.proposal-heading > :first-child { grid-column: 1; }
+.proposal-heading > :last-child { grid-column: 3 / -1; }
+.proposal-row small { margin-left: .5rem; }
+.proposal-child summary .proposal-row > :first-child { padding-left: .8rem; }
+.proposal-table summary { cursor: pointer; list-style: none; }
+.proposal-table summary .proposal-row > :first-child { text-decoration: underline; }

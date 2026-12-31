@@ -202,6 +202,7 @@ export function startApp({ root, store, env, folder, save = download }) {
     const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup', '#match', '#payees', '#paychecks', '#categories'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
       ? env.location.hash : accountId());
     const mine = app = {
+      store,
       fileId: data.fileId,
       // Its register has gone: what finishes late records nothing.
       retire() {
@@ -366,9 +367,8 @@ export function startApp({ root, store, env, folder, save = download }) {
     const repairs = (loaded.warnings ?? []).filter(w => !notRecordedThen(w)).map(w => (w.type === 'missingCollection'
       ? `The stored data was missing its list of ${w.collection}; it reads as empty.` : w.message ?? w.type));
     const keeping = keepingNotice(env.navigator?.storage);
-    const { buttons, bar } = ui.controls(calculatorsButton(mine));
-    const help = helpLink('?', { class: 'button help-link', 'aria-label': 'Help on this screen' });
-    root.replaceChildren(head(help, buttons), update, bar, keeping, marks, ui.said, failed.node, mine.entry.button, main);
+    const { buttons, bar, help } = ui.controls(calculatorsButton(mine));
+    root.replaceChildren(head(buttons), update, bar, keeping, marks, ui.said, failed.node, mine.entry.button, main);
     tell(repairs);
     mine.refresh();
     return ui.start();

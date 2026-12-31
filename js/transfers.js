@@ -5,7 +5,7 @@ import { effectiveMark, liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { board } from './matching.js';
 import { neverTransfer } from './nottransfers.js';
-import { ends, possiblePair } from './setup.js';
+import { ends, merchantPayment, possiblePair, reward } from './setup.js';
 import { PAIR_DAYS, manifest, normalizePayee, possibleDoubles } from './schema.js';
 import { registerView } from './view.js';
 
@@ -68,7 +68,7 @@ function evidence(out, into, context) {
 export function transferBoard(data, { year, picks = {}, refused = [], dismissed = [] } = {}) {
   const live = liveIds(data, manifest);
   const never = neverTransfer(data);
-  const all = ends(data, live).filter(r => !never(r));
+  const all = ends(data, live).filter(r => !never(r) && !reward(r));
   const usable = all.filter(r => !reconciled(r))
     .sort((a, b) => compare(a.date, b.date) || compare(a.createdAt, b.createdAt) || compare(a.id, b.id));
   const inYear = r => year === undefined || r.date.startsWith(`${year}-`);
@@ -97,7 +97,7 @@ export function transferBoard(data, { year, picks = {}, refused = [], dismissed 
   // Looks like a transfer and has no candidate at all. A one-word account name is too common a word to go by.
   const looks = r => TRANSFER_WORD.test(textOf(r)) || [...accounts].some(([id, name]) => id !== r.accountId
     && words(name).length > 1 && ` ${words(textOf(r)).join(' ')} `.includes(` ${words(normalizePayee(name)).join(' ')} `));
-  const lonely = usable.filter(r => !paired.has(r.id) && inYear(r) && looks(r)).map(r => r.id);
+  const lonely = usable.filter(r => !paired.has(r.id) && inYear(r) && !merchantPayment(r) && looks(r)).map(r => r.id);
   const found = board({ candidates, picks, refused: new Set(refused), dismissed: new Set(dismissed), lonely });
   for (const card of found.cards) Object.assign(card, { reasons: card.candidate.reasons, cautions: card.candidate.cautions });
 

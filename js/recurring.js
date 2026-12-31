@@ -285,6 +285,9 @@ function offer(data, items) {
   for (const { item, record } of pairs) {
     if (item.match || taken.has(record.id)) continue;
     item.match = record;
+    item.fulfilled = record.imports?.length && record.date === item.date
+      && record.type === 'entry' && record.amountCents === item.rule.template.amountCents
+      && normalizePayee(record.payee) === normalizePayee(item.rule.template.payee);
     taken.add(record.id);
   }
   for (const { item, record } of pairs) item.match ??= record;
@@ -325,7 +328,8 @@ export function queue(data, today) {
     return [{ key: record.answers.slice(-10), date: record.date, rule, record, twice }];
   }).sort((a, b) => Number(b.twice) - Number(a.twice) || -order(a, b));
   offer(data, [...items, ...skipped]);
-  return { due: items.filter(one => one.date <= today), upcoming: items.filter(one => one.date > today), skipped, answered };
+  const waiting = items.filter(item => !item.fulfilled);
+  return { due: waiting.filter(one => one.date <= today), upcoming: waiting.filter(one => one.date > today), skipped, answered };
 }
 
 // The next few dates from `from`, for a preview.
