@@ -11,6 +11,7 @@ import { categoryBox } from './category.js';
 import { button, dialog, el } from './dom.js';
 import { undoNotes } from './matching.js';
 import { offer } from './suggestions.js';
+import { transferWindow } from './transferto.js';
 
 const many = (count, one, more = `${one}s`) => `${count} ${count === 1 ? one : more}`;
 const entries = count => many(count, 'entry', 'entries');
@@ -140,15 +141,25 @@ export function bulkBar(app, { picked, shown, selectShown, clear, done = () => {
     done(text);
     all.focus();
   }, { class: 'button small primary' });
+  const move = button('Transfer…', async () => {
+    said.textContent = '';
+    const text = await transferWindow(app, picked());
+    if (!text) return;
+    clear();
+    update();
+    said.textContent = text;
+    done(text);
+    all.focus();
+  }, { class: 'button small', name: 'bulk-transfer' });
   const node = el('div', { class: 'bulk-bar', role: 'group', 'aria-label': 'Ticked entries' },
-    count, el('div', { class: 'actions' }, all, set, none, ...extra), said);
+    count, el('div', { class: 'actions' }, all, set, move, none, ...extra), said);
 
   function update() {
     const ids = picked();
     const on = new Set(shown());
     const unseen = ids.filter(id => !on.has(id)).length;
     count.textContent = ids.length ? `${entries(ids.length)} ticked${unseen ? `, ${unseen} not shown` : ''}` : '';
-    count.hidden = none.hidden = set.hidden = !ids.length;
+    count.hidden = none.hidden = set.hidden = move.hidden = !ids.length;
     all.disabled = !on.size;
   }
   update();

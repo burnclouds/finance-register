@@ -11,6 +11,7 @@ import { openUpdates } from '../update.js';
 import { markLines } from '../wording.js';
 import { accountsPane } from './accounts.js';
 import { budgetScreen } from './budget.js';
+import { categoriesScreen } from './categories.js';
 import { payeesScreen } from './payees.js';
 import { paycheckDialog } from './paycheckform.js';
 import { paychecksScreen } from './paychecks.js';
@@ -195,7 +196,7 @@ export function startApp({ root, store, env, folder, save = download }) {
     const accountId = () => (/^#[ar]\//.test(env.location.hash) ? env.location.hash.slice(3) : '');
     // Which screen is beside the accounts: an account's ID, its reconciling ('#r/ID'), the budget, recurring, the bank import,
     // history, the budget setup, transfer matching, or ''.
-    const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup', '#match', '#payees', '#paychecks'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
+    const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup', '#match', '#payees', '#paychecks', '#categories'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
       ? env.location.hash : accountId());
     const mine = app = {
       fileId: data.fileId,
@@ -306,7 +307,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       if (app !== mine) return;
       const id = screenKey();
       if (id && !held.has(id)) {
-        held.set(id, id === '#payees' ? payeesScreen(mine) : id === '#paychecks' ? paychecksScreen(mine) : id === '#budget' ? budgetScreen(mine) : id === '#history' ? historyScreen(mine)
+        held.set(id, id === '#categories' ? categoriesScreen(mine) : id === '#payees' ? payeesScreen(mine) : id === '#paychecks' ? paychecksScreen(mine) : id === '#budget' ? budgetScreen(mine) : id === '#history' ? historyScreen(mine)
           : id === '#recurring' ? recurringScreen(mine)
           : id === '#import' ? importScreen(mine) : id === '#setup' ? setupScreen(mine)
           : id === '#match' ? matchingScreen(mine)

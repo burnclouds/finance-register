@@ -1,5 +1,6 @@
 // A record in a few words, and the warnings over the whole data.
 
+import { isBudgetTransfer } from '../budgettransfer.js';
 import { formatSats } from '../btc.js';
 import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
@@ -11,7 +12,7 @@ export function describeRecord(data, id) {
   const account = accountId => data.accounts.find(a => a.id === accountId)?.name ?? 'a missing account';
   const what = record.type === 'transfer'
     ? `transfer ${account(record.fromAccountId)} to ${account(record.toAccountId)}`
-    : `${record.payee || '(no payee)'} in ${account(record.accountId)}`;
+    : `${record.payee || (isBudgetTransfer(record) ? 'Budget transfer' : '(no payee)')} in ${account(record.accountId)}`;
   return `${record.date} ${what} ${money(record.amountCents)}`;
 }
 

@@ -504,13 +504,13 @@ export function entryForm(app, {
   const actions = el('div', { class: 'actions' },
     el('button', { type: 'submit', class: 'button primary' }, editing ? 'Update' : 'Add entry'),
     editing && button('Cancel', () => onCancel()),
-    editing && button(transferRow ? 'Make it an ordinary entry…' : 'Make it a transfer…', () => {
+    editing && onConvert && button(transferRow ? 'Make it an ordinary entry…' : 'Make it a transfer…', () => {
       const pending = editCommand(initial, form, row);
       if (pending.ok && pending.unchanged) onConvert();
       else problem.textContent = 'Update or cancel your other changes first.';
     }),
     editing && onNever && button('Never a transfer', () => onNever(), { class: 'button' }),
-    editing && button('Delete', () => onDelete(), { class: 'button danger' }));
+    editing && onDelete && button('Delete', () => onDelete(), { class: 'button danger' }));
 
   parts.append(...[accountField, dateField, openingNote, payeeSlot, categorySlot, suggestSlot, field('Memo', memo, 'memo'),
     field('Outflow', outflow, 'amount'), field('Inflow', inflow, 'amount'), pill, splitsBox, chargeSlot, actions].filter(Boolean));
