@@ -15,7 +15,7 @@ const now = () => new Date(clock += 1000);
 const thisMonth = today().slice(0, 7);
 const thisYear = Number(thisMonth.slice(0, 4));
 
-async function page() {
+async function page(hash = '#budget', matchMedia) {
   const store = openStore({ manifest: S.manifest, backend: memoryBackend(), now });
   assert.ok((await store.create(S.createRegister({ fileId: 'file-1' }))).ok);
   const ok = async (command, input) => {
@@ -32,17 +32,45 @@ async function page() {
     const memory = new Map();
     return { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v), removeItem: k => memory.delete(k) };
   };
-  globalThis.location = { hash: '#budget', pathname: '/t/', search: '' };
+  globalThis.location = { hash, pathname: '/t/', search: '' };
   globalThis.localStorage = storage();
   globalThis.sessionStorage = storage();
   const root = document.createElement('div');
   document.body.append(root);
-  const env = { location: globalThis.location, history: { replaceState() {} }, scrollTo() {} };
+  const env = { matchMedia, location: globalThis.location, history: { replaceState() {} }, scrollTo() {} };
   await startApp({ root, store, env, folder: '/t/', save: () => {} }).started;
   await settle();
   const data = async () => (await store.load()).data;
   return { root, data, env, food, account, ok };
 }
+
+test('an empty address shows Budget only in the two-column layout', async () => {
+  let resize;
+  const wide = {
+    matches: true,
+    addEventListener(type, listener) {
+      assert.equal(type, 'change');
+      resize = listener;
+    }
+  };
+  const { root, env, food, account } = await page('', query => {
+    assert.equal(query, '(min-width: 900px)');
+    return wide;
+  });
+  assert.ok(row({ root }, food));
+  assert.equal(env.location.hash, '');
+  env.location.hash = '#a/' + account;
+  env.onhashchange();
+  assert.equal(row({ root }, food), undefined);
+  env.location.hash = '';
+  env.onhashchange();
+  assert.ok(row({ root }, food));
+  wide.matches = false;
+  resize();
+  assert.equal(root.querySelector('.layout').classList.contains('has-register'), false);
+  assert.equal(row({ root }, food), undefined);
+  assert.equal(env.location.hash, '');
+});
 
 const row = (s, id) => s.root.querySelectorAll('.budget-row').find(r => r.getAttribute('data-id') === id);
 const figuresOf = node => Object.fromEntries(node.querySelector('.figures').querySelectorAll('.figure')

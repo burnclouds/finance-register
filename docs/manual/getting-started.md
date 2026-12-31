@@ -2,6 +2,8 @@
 
 The app keeps a register for each of your accounts, and a budget by category. It works offline, and what you enter stays in this browser until you save it to a file.
 
+With a register open and no screen selected, windows at least 900 pixels wide show Budget beside the accounts. On smaller screens, choose an account or a screen from the accounts list.
+
 ## How to start a register
 On the first screen choose one of these:
 

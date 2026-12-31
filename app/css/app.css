@@ -327,7 +327,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
   .r-label { font-size: .75rem; font-weight: 400; color: var(--ink-soft); }
 }
 @media (min-width: 900px) {
-  .layout, .layout.has-register { grid-template-columns: 17rem minmax(0, 1fr); }
+  .layout, .layout.has-register { grid-template-columns: 20rem minmax(0, 1fr); }
   .layout.has-register > .accounts, .layout > .place { display: block; }
   .layout:not(.has-register) > .place { display: block; }
   .back { display: none; }
