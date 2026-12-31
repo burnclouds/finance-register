@@ -33,7 +33,7 @@ Exact `codex exec -m` values. This is the only place they are written. Both answ
 Escalate when a task fails twice or touches money arithmetic, data safety, security or privacy. Record a model change in the task's handoff.
 
 ## Running Codex
-- **Only through `tools/codex-run.sh <worktree> <model> <medium|high> <prompt file> <report file>`.** Whatever Codex reads is sent to OpenAI, and its own sandbox limits writing, not reading: it can read any file on the computer. The wrapper hides the home folder and `/tmp`, leaving the worktree, the repository's `.git` (read only) and what Codex needs to run. Never call `codex exec` directly on this project.
+- **Only through `tools/codex-run.sh <worktree> <model> <medium|high> <prompt file> <report file>`.** Whatever Codex reads is sent to OpenAI, and its own sandbox limits writing, not reading. The wrapper shows it only the system, its own program, the worktree and the repository's `.git` (read only), with its own Codex home holding just the login. It can still read that login. Never call `codex exec` directly on this project.
 - The worktree is under `.claude/worktrees/` and holds no `private/`.
 - Keep prompt and report files in the session scratch folder. Prompts use invented data only and say: do not commit or push.
 - One Codex run per worktree at a time.
