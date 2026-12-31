@@ -1,0 +1,41 @@
+{
+  "groups": [
+    {"id": "start", "title": "Getting started"},
+    {"id": "accounts", "title": "Accounts and register"},
+    {"id": "importing", "title": "Importing"},
+    {"id": "transfers", "title": "Transfers"},
+    {"id": "budget", "title": "Categories and budget"},
+    {"id": "paychecks", "title": "Paychecks"},
+    {"id": "recurring", "title": "Repeating entries"},
+    {"id": "reconcile", "title": "Reconciling"},
+    {"id": "history", "title": "History and calculators"},
+    {"id": "saving", "title": "Saving, syncing and undo"}
+  ],
+  "topics": [
+    {"id": "getting-started", "group": "start", "file": "getting-started.md", "keywords": ["begin", "new", "first"]},
+    {"id": "your-entries", "group": "start", "file": "register.md", "title": "Where your entries are kept",
+      "sections": ["Where your entries are", "Start"], "keywords": ["privacy", "backup"]},
+    {"id": "accounts", "group": "accounts", "file": "register.md", "title": "Accounts",
+      "sections": ["Accounts", "Retirement and investment accounts", "Bitcoin accounts"]},
+    {"id": "register", "group": "accounts", "file": "register.md", "title": "Entries in the register", "rest": true,
+      "sections": ["Adding an entry", "Changing and deleting", "Paychecks, and never a transfer", "Suggested categories",
+        "Setting one category on many entries", "Years", "Finding entries", "Export CSV", "Print", "Warnings",
+        "Large registers"]},
+    {"id": "import", "group": "importing", "file": "import.md", "keywords": ["csv", "ofx", "qfx", "qbo", "download"]},
+    {"id": "transfers", "group": "transfers", "file": "transfers.md",
+      "keywords": ["atm", "withdrawal", "cash", "petty cash", "card payment"]},
+    {"id": "budget", "group": "budget", "file": "budget.md", "keywords": ["category", "envelope"]},
+    {"id": "budget-moves", "group": "budget", "file": "budget-moves.md",
+      "keywords": ["budgetary transfer", "reallocate", "accounting", "next year"]},
+    {"id": "budget-setup", "group": "budget", "file": "budget-setup.md"},
+    {"id": "paychecks", "group": "paychecks", "file": "paychecks.md", "keywords": ["salary", "pay stub", "tax"]},
+    {"id": "recurring", "group": "recurring", "file": "recurring.md", "keywords": ["repeat", "subscription", "bill"]},
+    {"id": "reconcile", "group": "reconcile", "file": "reconcile.md", "keywords": ["statement", "balance"]},
+    {"id": "history", "group": "history", "file": "history.md", "keywords": ["chart", "trend"]},
+    {"id": "calculators", "group": "history", "file": "calculators.md", "keywords": ["loan", "savings"]},
+    {"id": "saving", "group": "saving", "file": "register.md", "title": "Saving, opening and syncing",
+      "sections": ["Saving", "Leaving a register", "Unsaved changes and Undo", "Restore and Replace all data",
+        "Offline use and updates", "Google Drive"], "keywords": ["sync", "quick save", "phone"]},
+    {"id": "undo", "group": "saving", "file": "saving.md"}
+  ]
+}

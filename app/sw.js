@@ -3,14 +3,20 @@
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
 <<<<<<< HEAD
-const VERSION = 'b5fe83c48979';
+<<<<<<< HEAD
+const VERSION = '6a43e3bf193b';
 =======
 const VERSION = '436483f5020b';
 >>>>>>> worktree-agent-aaa700370d5d0ce77
+=======
+const VERSION = '9f25d430147e';
+>>>>>>> worktree-agent-a2dd7952130f472b1
 const FILES = [
   './',
   'css/app.css',
+  'css/help.css',
   'favicon.svg',
+  'help.html',
   'index.html',
   'js/balance.js',
   'js/bankfile.js',
@@ -32,6 +38,9 @@ const FILES = [
   'js/files.js',
   'js/filters.js',
   'js/forms.js',
+  'js/help.js',
+  'js/helpdata.js',
+  'js/helplinks.js',
   'js/history.js',
   'js/importaccount.js',
   'js/importing.js',
@@ -84,6 +93,7 @@ const FILES = [
   'js/ui/entrywindow.js',
   'js/ui/failed.js',
   'js/ui/gateway.js',
+  'js/ui/helplink.js',
   'js/ui/history.js',
   'js/ui/importing.js',
   'js/ui/keeping.js',
@@ -121,6 +131,8 @@ const FILES = [
   'js/wording.js',
   'kit/backends.js',
   'kit/envelopes.js',
+  'kit/helptext.js',
+  'kit/helpview.js',
   'kit/merge.js',
   'kit/records.js',
   'kit/store.js',

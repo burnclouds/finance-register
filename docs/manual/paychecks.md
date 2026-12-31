@@ -4,7 +4,7 @@ A paycheck records your gross pay and where it went: taxes, deductions, TSP or 4
 
 **Update every device before you next save the file.** An older copy of the app refuses the new format.
 
-## Adding one
+## How to add a paycheck
 Press **Paychecks** above the list of accounts, then **+ Add paycheck**. **Enter a paycheck** in the New entry window opens the same window.
 
 - The window starts from that employer's last paycheck, with the next pay date. Change what differs. The first one starts with common rows.
@@ -15,7 +15,7 @@ Press **Paychecks** above the list of accounts, then **+ Add paycheck**. **Enter
 - **HSA**: with an HSA account, add it as a deposit. Without one, add a before-tax row and tick **Counts to HSA limit**.
 - **Base pay** marks the earnings the employer match is measured on. Set the match (5% unless changed) and how often you are paid below the rows.
 
-## Changing and deleting
+## How to change or delete a paycheck
 **Open** on the Paychecks screen, **Paycheck, date** on a register row, or **Edit** from history and the budget chart. A deposit the bank has not confirmed, added by the paycheck, can be changed here; any other is changed in the register. Deleting lists first which entries go and which stay. Deleting one of its entries in the register asks first.
 
 ## Paychecks screen

@@ -2,7 +2,7 @@
 
 There are two kinds of Undo. Neither changes a file: save afterwards with **Quick Save**.
 
-## One change: the list of unsaved changes
+## How to undo one change
 Press the yellow count beside **Quick Save**. Each change not yet in the saved file is listed, with an **Undo** where it can be undone. Undo needs a file that **Quick Save** writes to.
 
 **Undone means as if never done.**
@@ -18,7 +18,7 @@ Particular cases:
 - A cover you added is removed, and both categories are as before.
 - A changed schedule cannot be undone while an unsaved entry stands for a date only the new schedule has. Undo that entry first; the message names its date.
 
-## The last open or merge: File, Undo
+## How to undo the last open or merge
 **Undo** in the **File** menu puts the data back as it was just before the last **Open a file**, Quick Save merge, restore or **Replace all data**, until the data is changed again. Bank entries added again in the same step go too.
 
 - After undoing a merge, the file still holds what was merged, so the next save or opening offers it again.

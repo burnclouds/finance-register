@@ -2,7 +2,7 @@
 
 Press **Budget** above the list of accounts. It shows one month at a time; **‹ Previous** and **Next ›** move between months. It opens on the current month.
 
-## What is shown
+## How to read the budget
 For each expense category:
 
 | Figure | Means |
@@ -14,28 +14,28 @@ For each expense category:
 
 Subcategories are set in from their parent.
 
-## Parents and subcategories
+## How parents and subcategories add up
 Every category, parent or subcategory, has its own budget, its own spending and its own **Carry over**. A parent's own line is for spending put directly in it, and can serve as a buffer or for incidentals.
 
 A parent also shows a line **with subcategories**: its own line and everything under it, added column by column. The totals count every line once.
 
 Income categories are apart and show **Expected** and **Received**.
 
-## One line by month
+## How to see one line month by month
 Press **By month** on a category, or **By month, with subcategories** on a parent's total. It shows the twelve months of a year as a chart and a table: **Budgeted** (**Expected** for income), **Spent** (**Received**) and **Difference**. The figures are those of the Budget screen, month by month, covers included. Carried-over amounts are not counted. **‹ Previous** and **Next ›** change the year.
 
 Press a month (in the table, or its bar) to see its entries, with **Edit** on each. **‹ Year chart** goes back to the year and **‹ Budget** to the budget.
 
 A gap in the chart means no amount is set, or the month is still to come. **\*** marks the month not finished.
 
-## Export and print
+## How to export or print the budget
 In **Year review**:
 - **Export year (CSV)**: budgeted or expected, spent or received, and difference for each category, with totals. Money in no category is listed apart and is not in the totals, as on screen. Parent totals "with subcategories" are left out, so that a column adds up once.
 - **Export by month (CSV)**: each category's own money in each month of the year, spending and income apart, with totals. Money in no category is included.
 
 **Print**, at the top, prints what is on show: the month, the year review, the by-month table or a month's entries. Use your browser's print window to save it as a PDF. [About CSV files](register.md#export-csv).
 
-## Setting an amount
+## How to set an amount
 Press **Set amount** (or **Change amount**) and choose what it is for.
 
 - **One month only.** That month's amount. It takes the place of the yearly share for that month. The window shows what it would come to in twelve months. Empty the box to remove it, which brings the yearly share back. The box holds the amount **before covers**.
@@ -68,7 +68,16 @@ The window says what uses the line, and asks:
 
 **Unsaved changes** undoes the whole deletion at once. An entry you edit again after deleting keeps its own Undo. If another device had put an entry in the deleted line, merging brings the line back with that entry; delete it again.
 
-## Payees
+### How to merge two categories
+There is no separate merge button: deleting one category into another does it.
+
+1. On the **Budget** screen press **Delete** on the category you no longer want.
+2. Under **Move these to** choose the category to keep. It must be of the same kind, expense or income.
+3. Under **Its budget amounts** choose to add them to the new line.
+
+Its entries and the rest go to the category you kept. **Unsaved changes** undoes the whole merge at once.
+
+## How to name and categorise payees
 Press **Payees** on the Budget screen for every payee, with its number of entries and total. **Search** looks in the names and in the text the bank wrote, so a check number or a part of a reference finds it. **Show entries** lists a payee's entries. Transfers and entries with no payee are not listed.
 
 ### Giving several one name and category
@@ -92,7 +101,7 @@ A group's remembered category is not changed by this, so later imports still get
 - Saving payees is not one Undo: each entry and name has its own line under **Unsaved changes**.
 - **Edit group** takes texts or rules out, or removes the group. Entries and their categories stay as they are.
 
-## What counts
+## What counts as spending
 - Spending is the categories of your entries, by the date of each entry, plus transfer charges. A split counts each part in its own category.
 - The amount of a transfer never counts.
 - A refund (money in, in an expense category) reduces what was spent.
@@ -101,15 +110,15 @@ A group's remembered category is not changed by this, so later imports still get
 - Money in a category that no longer exists is shown as **Missing category**, and one that was deleted but is still used is marked **Deleted**.
 - Accounts of every kind count, closed ones too.
 
-## Take-home and Gross
+## How to switch between take-home and gross
 Once there is a paycheck, **Take-home** and **Gross** show under the month. Take-home (the default) counts what reaches your accounts. Gross counts gross pay as income and taxes and deductions as spending. Switching changes nothing that is stored. A pay date and its deposit in different months can make the two differ for a month.
 
 On the first switch to Gross you are offered, as separate choices, to budget your deposit's income category in Take-home only, and to add categories such as Federal tax. **Edit** on a line has **Budget counts in**. A line of the other reading shows what was spent, with no amounts to set.
 
-## Saved
+## How to track money saved
 Money into savings, HSA, TSP, 401(k), IRA and investment accounts is not spending. **Saved** shows what was put in this month; **Set planned** gives an account a monthly amount.
 
-## Carry over
+## How to carry over what is left
 Tick **Carry over** on an expense category. Each month then starts with everything budgeted less everything spent, on that line alone, in all earlier months, counting from the first month that has a budget for it (for a yearly amount, January of that year). Overspending is carried as a negative amount. A later month with no budget still counts what was spent. Spending before the first budget is not carried. Without the tick, nothing carries. Income never carries. A parent's **with subcategories** line adds what each line carries.
 
 With **Carry over** on, changing a yearly amount also changes what the earlier months of that year carry forward.
@@ -130,6 +139,8 @@ How it differs:
 A $0.00 row in a bank file (some banks list card checks that way) may be offered as a match for a budget transfer. Choose **Add as new** or skip it.
 
 ## Covering an overspent line
+
+## How to cover an overspent line
 An overspent expense line has **Cover**. Choose any other expense category to take the money from, including a different top category. The amount starts at the shortfall. Covering is optional: a parent's total may still be in the black, and you can leave a line overspent and rebalance later.
 
 A cover lowers what is budgeted for the source that month and raises the overspent line by the same amount, so the total budgeted does not change. The amounts you set stay as they are: the cover is kept as its own record and counted on top. Other months are not changed, though with **Carry over** what later months carry in follows. A source can give no more than it has budgeted this month, and no more than it has left; **Cannot be used** lists the others and why.
@@ -140,7 +151,7 @@ A cover made before this version of the app is inside the month amounts already.
 
 If two devices each cover from the same category before syncing, both covers count. The category can then show below zero. Take one of the covers back.
 
-## Year review
+## How to review a year and set the next
 Press **Year review** to see how a year went, and **Back to months** to return. It opens on the year of the month on show, or the year before if that month is January to June; **‹ Previous** and **Next ›** change the year.
 
 For each line, and for each parent with its subcategories:
@@ -169,7 +180,7 @@ It copies the amounts you set, without covers. A month with a cover from an earl
 
 If the new year already has amounts for a line, the list shows them. **Keep the month amounts** (chosen at first) writes over no month amount; a yearly amount you chose does replace the one there, as listed. **Replace them** leaves the year holding only what you chose, removing other month amounts and, for a month-by-month copy, the yearly amount. Each change can be undone under **Unsaved changes**.
 
-## Saving and Undo
+## Saving and undoing budget changes
 Budget changes are saved, merged and listed under **Unsaved changes** like entries, and each can be undone. A **Cover** shows as one line, and undoing it restores both categories. Each cleared month amount has its own line, so undoing a yearly amount does not by itself bring back the months cleared with it.
 
 ## The Categories screen

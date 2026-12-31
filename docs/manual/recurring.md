@@ -2,7 +2,7 @@
 
 **Recurring** (under Accounts) holds your repeating entries and transfers. **Nothing is added by itself**: you accept each one. Until then it does not count in balances or the budget.
 
-## Add a rule
+## How to add a repeating item
 
 Press **Add rule**, or **Repeat** on a row in a register. **Repeat** starts at the next monthly date from today, so the entry you started from is not due again.
 
@@ -23,7 +23,7 @@ A day a month does not have falls on its last day. If two dates of one rule land
 
 A rule made with **Repeat** from a split entry keeps its splits; each category and amount can be changed. Splits cannot be added or removed in this window.
 
-## Due and Upcoming
+## How to accept or skip what is due
 
 **Due** holds today and anything overdue. **Upcoming** holds the next 30 days.
 
@@ -52,7 +52,7 @@ What you skipped is listed here with **Bring back**. An accepted entry that you 
 
 A skip is not listed among unsaved changes, but the file still needs saving.
 
-## Change or remove a rule
+## How to change or remove a repeating item
 
 - Changing the payee, amount, account or category affects what has not been accepted yet.
 - To change the schedule, first accept or skip what is due. The new schedule applies from today (or after the last one already dealt with), or a later date you give. Giving a later date is a change even if nothing else differs, so it can be used to pause a rule. While a rule is paused, the window shows the date it resumes; empty the box to resume it now. Past dates are never created again. Upcoming dates of the old schedule are replaced. If some old upcoming dates fall before the new schedule starts (because of a later date, or because a date after them is already dealt with), they are listed and you are asked first.
