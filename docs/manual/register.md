@@ -97,7 +97,7 @@ The **Undo** item in the **File** menu reverses the last open, Quick Save merge,
 - Other copies on other devices or in files still hold what is removed here, and can bring it back when they are merged.
 
 ## Offline use and updates
-The app works offline after its first visit. When a new version of the app has been put on the server and loaded, **Update ready** appears above the screen. Nothing reloads by itself: press **Update ready** when you are ready, and the page reloads with your typed entry kept. The button refuses, and says why, while something is being opened or saved, a window is open, an edit has changes, or the browser cannot keep your typed entries. Another open tab shows **Reload** instead. A tab left open looks for a new version only when a page of the app is next loaded.
+The app works offline after its first visit. When a new version of the app has been put on the server and loaded, **Update ready** appears above the screen. Nothing reloads by itself: press **Update ready** when you are ready, and the page reloads with your typed entry kept. The button refuses, and says why, while something is being opened or saved, a window is open, an edit has changes, or the browser cannot keep your typed entries. Another open tab shows **Reload** instead. A tab left open looks for a new version when a page of the app is next loaded, or when you tap the version line ([Check for a new version](saving.md#check-for-a-new-version)).
 
 ## Google Drive
 Google Drive can hold the register in place of a file on this device. **It is untried with real Google.** It has only been run against a stand-in, so expect surprises at the first sign-in.

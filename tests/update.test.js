@@ -340,3 +340,123 @@ test('an open window stops the reload that would close it', async () => {
   assert.equal(t.done.reloads, 0);
   assert.match(t.notice(), /Close the open window/);
 });
+
+// ---------------------------------------------------------------- checking when asked
+
+// `server` is what the next check finds: null (nothing new), 'new', 'broken' or 'down'.
+function checking({ server = null, waiting = null, online = true, controlled = true } = {}) {
+  const made = { sw: container({ waiting }), done: { reloads: 0 } };
+  if (!controlled) made.sw.controller = null;
+  const { registration } = made.sw;
+  const at = { server, online, checks: 0, found: null };
+  registration.update = async () => {
+    at.checks += 1;
+    if (at.server === 'down') throw new TypeError('Failed to fetch');
+    if (!at.server) return registration;
+    const next = worker('installing');
+    at.found = next;
+    registration.installing = next;
+    registration.fire('updatefound');
+    const good = at.server === 'new';
+    setTimeout(() => {
+      registration.installing = null;
+      if (good) registration.waiting = next;
+      next.to(good ? 'installed' : 'redundant');
+    }, 10);
+    return registration;
+  };
+  const updates = openUpdates({
+    serviceWorker: made.sw, reload: () => { made.done.reloads += 1; }, blocked: () => '',
+    online: () => at.online,
+  });
+  const seen = [];
+  updates.onChange(() => { if (seen.at(-1) !== updates.checked()) seen.push(updates.checked()); });
+  return { ...made, at, updates, seen };
+}
+
+test('a check asks the server, says it is checking, and then that this is the latest', async () => {
+  const { at, updates, seen } = checking();
+  await tick();
+  assert.equal(updates.checked(), '');
+  await updates.check();
+  assert.equal(at.checks, 1);
+  assert.deepEqual(seen, ['checking', 'latest']);
+});
+
+test('a check that finds a new version waits for it to install, then it is ready', async () => {
+  const { at, done, updates, seen } = checking({ server: 'new' });
+  await tick();
+  await updates.check();
+  assert.deepEqual(seen, ['checking', 'installing', 'found']);
+  assert.equal(updates.state().kind, 'ready');
+  assert.deepEqual(at.found.posted, []);
+  assert.equal(done.reloads, 0);
+});
+
+test('a new version that fails to install is not called the latest', async () => {
+  const { updates, seen } = checking({ server: 'broken' });
+  await tick();
+  await updates.check();
+  assert.deepEqual(seen, ['checking', 'installing', 'install-failed']);
+  assert.equal(updates.state().kind, '');
+});
+
+test('one already waiting is reported, and a newer broken one leaves it usable', async () => {
+  const waiting = worker('installed');
+  const { at, updates } = checking({ waiting });
+  await tick();
+  await updates.check();
+  assert.equal(updates.checked(), 'found');
+  at.server = 'broken';
+  await updates.check();
+  assert.equal(updates.checked(), 'install-failed');
+  assert.equal(updates.state().kind, 'ready');
+});
+
+test('offline and a failed check are said, and a later check can succeed', async () => {
+  const { at, updates } = checking({ server: 'down', online: false });
+  await tick();
+  await updates.check();
+  assert.equal(updates.checked(), 'offline');
+  at.online = true;
+  await updates.check();
+  assert.equal(updates.checked(), 'failed');
+  at.server = null;
+  await updates.check();
+  assert.equal(updates.checked(), 'latest');
+});
+
+test('without a service worker, a check says it cannot be made', async () => {
+  const updates = openUpdates({ serviceWorker: undefined, reload: () => {}, blocked: () => '' });
+  await updates.check();
+  assert.equal(updates.checked(), 'unavailable');
+});
+
+test('a worker that would not register is tried again by a check', async () => {
+  const sw = container({ fails: true });
+  const updates = openUpdates({ serviceWorker: sw, reload: () => {}, blocked: () => '', online: () => true });
+  await tick();
+  await updates.check();
+  assert.equal(sw.asked.length, 2);
+  assert.equal(updates.checked(), 'failed');
+});
+
+test('a new version already in use is not checked past', async () => {
+  const { sw, at, updates } = checking();
+  await tick();
+  sw.fire('controllerchange');
+  await updates.check();
+  assert.equal(updates.checked(), 'found');
+  assert.equal(at.checks, 0);
+});
+
+test('a page no worker controls learns that the one it checked for is in use', async () => {
+  const { at, updates } = checking({ server: 'new', controlled: false });
+  await tick();
+  const done = updates.check();
+  await tick();
+  at.found.to('installed');
+  at.found.to('activated');
+  await done;
+  assert.equal(updates.state().kind, 'elsewhere');
+});

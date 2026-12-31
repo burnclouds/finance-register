@@ -31,3 +31,16 @@ The last line of the **File** menu reads like "Version 0.0.1.3fa8df43269d". The 
 - **0.0.1** is the app's version. It stays there until the app is public.
 - The part after it is the **build**. It changes whenever any file of the app changes, so it tells you which copy this device is running. Quote it when reporting a fault.
 - After an update is put on the server, the old build is shown until you choose to take the new one.
+
+### Check for a new version
+Tap the version line (or move to it and press Enter). The app asks the server now, and says below the line what happened:
+
+| It says | What it means |
+|---|---|
+| **Checking for a new version…** / **Downloading it…** | Wait. |
+| **This is the latest version.** | The server answered and had nothing newer. |
+| **A new version is ready.** | Press **Update ready**. It refuses under the same rules as the button at the top of the screen ([Offline use and updates](register.md#offline-use-and-updates)). |
+| **A new version of the app is now in use.** | This page is the old one. Press **Reload**. |
+| **…could not be downloaded whole.** | The server’s files are incomplete or changing. You keep what you have; try again later. |
+| **You are offline** / **The check failed** | Nothing was learned about the server. |
+| **No check can be made** | There is no offline copy here (a plain http address, or a browser that does not allow one). Reload the page. |

@@ -15,7 +15,7 @@ import { unsavedDialog } from './unsaved.js';
 
 // `reload()` shows the data as stored now, on whichever screen it calls for. `data()` gives it, or null. `left()` builds
 // the screens afresh, the register on them having gone. `download` hands a file to the browser.
-export function createSaveUI({ saving, env, reload, data, left, download, importFile }) {
+export function createSaveUI({ saving, env, reload, data, left, download, importFile, version }) {
   // What the last open or save has to say. It outlasts the screens being built again.
   const said = el('div', { class: 'warnings said', role: 'status', hidden: true });
   // An action that goes with what is said, such as after a refusal.
@@ -306,7 +306,7 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
     const save = button('Quick Save', quickSave, { class: 'button save', disabled: true });
     const menu = fileMenu({
       pickers: hasPickers(env), open, saveAs: () => saveAs(), saveCopy, undo: undoLast,
-      restore: restoring.restore, replace: restoring.replace, importFile,
+      restore: restoring.restore, replace: restoring.replace, importFile, version,
       leave: kind => leaving.begin(kind),
       drive: { open: driveOpen, saveAs: () => driveSaveAs(), saveCopy: driveCopy, goes: setGoes },
     });

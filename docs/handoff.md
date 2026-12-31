@@ -81,6 +81,7 @@
 
 - Slice 9, merge, undo and file format (2026-12-30; built, uncommitted, not reviewed): [kit 0.5.0](handoff/slice-9-kit-2026-12-30.md), [format and budget](handoff/slice-9-format-2026-12-30.md), [Undo and saving](handoff/slice-9-undo-2026-12-30.md). Next: review and browser check.
 - [Slice 14](handoff/slice-14-2026-12-30.md), Bitcoin, retirement and investment accounts, default names, preview balances (2026-12-30; built, uncommitted, not reviewed). Next: review.
+- [Tap the version to check for an update](handoff/version-check-2026-12-30.md) (2026-12-30; built, uncommitted, not reviewed). Next: review.
 - [Version and build line](handoff/version-line-2026-12-30.md) (2026-12-30; built, uncommitted, not reviewed). Next: review.
 
 ## Closed
