@@ -31,7 +31,7 @@ const rateProblem = (bps, label) => {
 const first = (...problems) => problems.find(Boolean) ?? null;
 
 // balance × APR / 12, exactly, rounded half up to the cent.
-const loanInterest = (balance, bps) => Number(
+export const loanInterest = (balance, bps) => Number(
   (BigInt(balance) * BigInt(Math.round(bps * 1000)) + 60_000_000n) / 120_000_000n);
 
 // The formula's payment to the nearest cent, at least a cent more than the first month's interest.
