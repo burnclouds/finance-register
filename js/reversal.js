@@ -9,6 +9,7 @@ import { editRecord, effectiveMark, liveIds, setMark, unionOrder } from '../kit/
 import { canonical, compare, nextTime } from '../kit/records.js';
 import { balanceThrough, entryEffects, fromCurrent } from './balance.js';
 import { cardLook } from './carddirection.js';
+import { isBudgetTransfer } from './budgettransfer.js';
 import { paycheckIndex } from './paychecks.js';
 import { payeeGroupKey } from './payees.js';
 import { newProblems } from './review.js';
@@ -24,6 +25,7 @@ const reconciled = record => effectiveMark(record, spec, 'status') === 'reconcil
 
 // The record with its money, its CSV facts for `accountId`, or both turned. A reconciled mark stays.
 export function turnedRecord(record, accountId, { fact, money }, now, changes = {}) {
+  if (isBudgetTransfer(record)) return record;
   const held = reconciled(record);
   const next = editRecord(record, {
     ...changes,

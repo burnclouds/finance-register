@@ -29,6 +29,7 @@
 
 import { editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { canonical, compare } from '../kit/records.js';
+import { isBudgetTransfer } from './budgettransfer.js';
 import { paycheckIndex } from './paychecks.js';
 import { newProblems } from './review.js';
 import {
@@ -308,6 +309,7 @@ export function planImport(data, accountId, rows) {
   // Deleted entries were not turned with the rest, so a row like one of them has the other sign now.
   const lastTurned = records.filter(isLive).map(turnedAt).filter(Boolean).sort().at(-1);
   for (const record of records) {
+    if (isBudgetTransfer(record)) continue;
     const side = sideIn(record, accountId);
     if (side === undefined) continue;
     const cents = effect(record, side);

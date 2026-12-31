@@ -2,15 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-<<<<<<< HEAD
-<<<<<<< HEAD
-const VERSION = '6a43e3bf193b';
-=======
-const VERSION = '436483f5020b';
->>>>>>> worktree-agent-aaa700370d5d0ce77
-=======
-const VERSION = '9f25d430147e';
->>>>>>> worktree-agent-a2dd7952130f472b1
+const VERSION = '8e8c20ed8ae0';
 const FILES = [
   './',
   'css/app.css',
