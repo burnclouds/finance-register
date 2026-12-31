@@ -11,7 +11,7 @@
 import { asSaved, editRecord, liveIds, unionOrder } from '../kit/merge.js';
 import { canonical, compare } from '../kit/records.js';
 import { addDays } from './recurring.js';
-import { manifest, satsOn } from './schema.js';
+import { manifest, satsOn, turnedSince } from './schema.js';
 
 const safe = sum => (Number.isSafeInteger(Number(sum)) ? Number(sum) : null);
 const total = (start, rows) => safe(rows.reduce((sum, row) => sum + BigInt(row.cents), BigInt(start)));
@@ -104,8 +104,10 @@ export function importShift(account, rows, answer) {
   };
 }
 
-const pinsOf = record => (record.imports ?? []).flatMap(note => (note.pins ?? [])
-  .map(pin => ({ ...pin, importId: note.id, recordId: record.id })));
+// The cents as the row moves the account now, where its money in and out were turned round since.
+const pinsOf = record => (record.imports ?? []).flatMap(note => (note.pins ?? []).map(pin => ({
+  ...pin, cents: turnedSince(record, note).money * pin.cents || 0, importId: note.id, recordId: record.id,
+})));
 const pinKey = pin => canonical([pin.recordId, pin.importId, pin.accountId]);
 
 // Writes the move of one account and, with `importId`, notes it on the new rows `added` it was made for.

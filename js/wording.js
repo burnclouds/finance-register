@@ -26,6 +26,7 @@ export const FIELD_NAMES = {
   openingCostUnknown: 'opening dollar cost not given', priceCents: 'price per Bitcoin', priceDate: 'date of the price',
   iraKind: 'kind of IRA', sats: 'quantity of Bitcoin', fromSats: 'quantity of Bitcoin sold',
   toSats: 'quantity of Bitcoin bought', flow: 'kind of balance record',
+  csvReversed: 'bank’s CSV read with money in and out turned round',
   creditLimitCents: 'credit limit', targetCents: 'target', plannedSavingCents: 'planned saving', spendByDate: 'spend-by date',
   taxTreatment: 'traditional or Roth', aprBps: 'interest rate', apyBps: 'yield',
   termMonths: 'term', statementCloseDay: 'statement closing day', dueDay: 'due day', closedDate: 'closing date',

@@ -7,8 +7,10 @@ import { DATE_FORMATS, MAX_BYTES, mapRows, readBankFile } from '../bankfile.js';
 import { fileRank, findProfile, planImport } from '../importing.js';
 import { balanceThrough, importQuestion, importShift, satsThrough } from '../balance.js';
 import { formatSats } from '../btc.js';
+import { bothWays, csvDirection, turnedRows } from '../carddirection.js';
 import { bitcoinAccount, importWithAccounts, matchAccount, typeFromFile } from '../importaccount.js';
 import { statementsOf } from '../reconcile.js';
+import { reversible } from '../reversal.js';
 import {
   CLASS_WORDS, actionOf, chosen, classWords, dateChoices, itemFlags, itemMark, keptFile, moneyWords, paycheckNotes, sampleRows, startingProfile,
   rowMoney, runningBalances, tally, usableColumns, withColumn,
@@ -23,6 +25,7 @@ import { categoryBox, categoryFlag, typedMatch } from './category.js';
 import { offer } from './suggestions.js';
 import { newAccountFields } from './newaccount.js';
 import { combo } from './combo.js';
+import { reverseDialog } from './reverse.js';
 import { button, dialog, el, field, select } from './dom.js';
 import { warningBox, warningLines } from './records.js';
 
@@ -44,9 +47,14 @@ export function importScreen(app) {
   const blank = () => ({
     institution: '', typed: false, accountId: '', picked: false, why: '', statement: null, profile: null, remembered: false,
     choices: {}, seen: [], account: {}, bitcoin: {}, include: {},
+    // Invert as the columns were remembered with, and whether the user set it for this file and account.
+    // `invertKeep`: they said that what is in the account is right, though the file looks the other way.
+    invertBase: false, invertPicked: false, invertKeep: false,
   });
   let file = app.imports.file();
   let state = { ...blank(), ...app.imports.state() };
+  // Kept by the version before this one, which did not note it.
+  if (app.imports.state()?.invertBase === undefined) state.invertBase = Boolean(state.profile?.invertSign);
   let fileKept = true;
   let kept = true;
   // The rows of the file as chosen: {ok, rows, held, reason}; and the plan over the data it was made from.
@@ -76,6 +84,9 @@ export function importScreen(app) {
   const newAccount = newAccountFields({
     state: () => state,
     changed: rows => {
+      // The type chosen for a new account says whether its file is judged as a card's.
+      if (direct()) startOver();
+      else drawDirection();
       if (rows) {
         // A row recorded as a transfer has no category.
         for (const item of plan?.items ?? []) {
@@ -105,6 +116,8 @@ export function importScreen(app) {
   const source = el('div', { class: 'import-source' });
   const fileLine = el('div');
   const columns = el('div');
+  // Which way round a card's file has money in and out.
+  const directionSlot = el('div', { class: 'import-direction', role: 'status' });
   const summary = el('div');
   const tools = el('div');
   const list = el('ol', { class: 'rows import-rows' });
@@ -118,7 +131,7 @@ export function importScreen(app) {
   const include = el('div');
   let asked = '';
   // What decides the import, and Import itself, come before the rows, of which there may be hundreds.
-  const work = el('div', {}, source, columns, problem, summary, newAccount.bitcoinNode, tools, include, footer, filterNote, list,
+  const work = el('div', {}, source, columns, directionSlot, problem, summary, newAccount.bitcoinNode, tools, include, footer, filterNote, list,
     more);
   const node = el('section', { class: 'register importing' }, head, notice, result, work);
 
@@ -135,7 +148,7 @@ export function importScreen(app) {
     const start = file?.format === 'csv' && state.institution.trim()
       && startingProfile(app.data(), state.institution, file.table);
     if (start?.remembered) {
-      Object.assign(state, start);
+      begin(start);
       startOver();
     } else if (autoAccount()) startOver();
     else drawGate();
@@ -148,13 +161,46 @@ export function importScreen(app) {
     const statement = file?.format === 'ofx' ? file.statements[state.statement] : null;
     const found = matchAccount(app.data(), {
       institution: state.institution, type: state.account.type ?? typeFromFile(statement?.accountType),
-      rows: rows?.ok ? rows.rows : [],
+      rows: rows?.ok ? rows.rows : [], turned: rows?.ok && file.format === 'csv' && state.profile.amountCol ? turnedRows(rows.rows) : [],
     });
     state.why = found.why;
     if (found.id === state.accountId) return false;
     state.accountId = found.id;
+    state.invertPicked = state.invertKeep = false;
     state.choices = {};
     state.seen = [];
+    return true;
+  }
+
+  // The columns to start from, with what they were remembered with kept apart from what this account needs.
+  function begin(start) {
+    Object.assign(state, start, { invertBase: start.profile.invertSign, invertPicked: false, invertKeep: false });
+  }
+
+  // How the file stands to the account it is for; `applies` false for all but a CSV of one amount column into a card or loan.
+  // Asked at every key typed for a new account, so it is worked out once for what it rests on.
+  let judged = { data: null, file: null, key: '', found: null };
+  function direction() {
+    const data = app.data();
+    const chosen = data.accounts.find(a => a.id === state.accountId);
+    const type = chosen?.type ?? (state.accountId === 'new' ? state.account.type : undefined);
+    const key = JSON.stringify([state.accountId, type, state.invertBase, { ...state.profile, invertSign: null }]);
+    if (judged.data !== data || judged.file !== file || judged.key !== key) {
+      judged = { data, file, key, found: csvDirection(data, {
+        account: chosen, type, both: file?.format === 'csv' ? bothWays(file.table, state.profile) : null,
+        remembered: Boolean(state.invertBase),
+      }) };
+    }
+    return judged.found;
+  }
+
+  // Turns Invert on or off by the file and the account, unless the user has. True if that changed it.
+  function direct() {
+    if (file?.format !== 'csv' || !state.profile?.amountCol || state.invertPicked) return false;
+    const { invert } = direction();
+    if (Boolean(state.profile.invertSign) === invert) return false;
+    state.profile = { ...state.profile, invertSign: invert };
+    state.invertKeep = false;
     return true;
   }
 
@@ -183,6 +229,7 @@ export function importScreen(app) {
     state.accountId = account.value;
     state.picked = account.value !== '';
     state.why = '';
+    state.invertPicked = state.invertKeep = false;
     notice.textContent = '';
     startOver();
   });
@@ -234,7 +281,7 @@ export function importScreen(app) {
       state.institution = said;
       institution.set(said);
     }
-    if (file?.format === 'csv') Object.assign(state, startingProfile(app.data(), state.institution, file.table));
+    if (file?.format === 'csv') begin(startingProfile(app.data(), state.institution, file.table));
     settled = state.institution;
     autoAccount();
     startOver();
@@ -251,6 +298,7 @@ export function importScreen(app) {
 
   // The rows or the account changed: earlier choices are about something else.
   function startOver() {
+    direct();
     state.choices = {};
     state.seen = [];
     state.include = {};
@@ -307,8 +355,88 @@ export function importScreen(app) {
     fileLine.replaceChildren(...lines);
   }
 
+  // Why the file cannot go in this way round, or ''.
+  let turnedWrong = '';
+  // Says which way a card's file is read and why, and where that looks wrong.
+  let drawnFor = null;
+  function setInvert(on) {
+    state.profile = { ...state.profile, invertSign: on };
+    autoAccount();
+    // After it, as another account would forget the choice. What would be chosen anyway goes on following the account.
+    const { applies, invert } = direction();
+    state.invertPicked = !applies || invert !== on;
+    startOver();
+  }
+  function drawDirection() {
+    const judgement = direction();
+    const { applies, look, held, count } = judgement;
+    const drawing = [judgement, Boolean(state.profile?.invertSign), state.invertKeep];
+    if (drawnFor && drawing.every((one, i) => one === drawnFor[i])) return;
+    drawnFor = drawing;
+    turnedWrong = '';
+    directionSlot.replaceChildren();
+    if (!applies) return;
+    const on = Boolean(state.profile.invertSign);
+    const shows = on ? 'turned' : 'plain';
+    const chosen = app.data().accounts.find(a => a.id === state.accountId);
+    const other = button(on ? 'Turn Invert off' : 'Turn Invert on', () => {
+      setInvert(!on);
+      directionSlot.querySelector('button')?.focus();
+    }, { class: 'button small' });
+    const reverse = chosen && chosen.type === 'credit' && button(`Turn round what is in ${chosen.name}`, async () => {
+      await reverseDialog(app, chosen.id);
+    }, { class: 'button small' });
+    const inFile = look === 'reversed' ? 'In this file purchases are positive and card payments negative, the wrong way round for a card.'
+      : look === 'standard' ? 'In this file purchases are negative and card payments positive, which is the usual way.' : '';
+    const say = (cls, words, ...actions) => el('div', { class: cls }, el('p', {}, words),
+      el('div', { class: 'budget-actions' }, actions.filter(Boolean)));
+    const lines = [];
+    if (held && held !== shows) {
+      turnedWrong = 'This file is being read the other way round from what is in the account.';
+      lines.push(say('warnings', `${plural(count, 'row')} of this file ${count === 1 ? 'is' : 'are'} already in ${chosen.name} `
+        + 'with money in and out the other way round. Imported like this, they would be there twice.', other));
+    } else if (held && look && (look === 'reversed') !== on) {
+      turnedWrong = `Money in and out are the wrong way round in ${chosen.name}. Turn them round first.`;
+      lines.push(say('warnings', `${inFile} ${plural(count, 'row')} of it ${count === 1 ? 'is' : 'are'} already in ${chosen.name} `
+        + `the wrong way round. Turn round what is there first; this file will then be read with Invert ${on ? 'off' : 'on'}.`, reverse));
+      // A file judged wrongly must not shut the account.
+      if (state.invertKeep) turnedWrong = '';
+      lines.push(el('label', { class: 'check' }, keepBox(), 'What is in the account is right: import this file the same way'));
+    } else if (look && (look === 'reversed') !== on) {
+      lines.push(say('warnings', `${inFile} Invert is ${on ? 'on' : 'off'}, so purchases would come in as money in. Check the rows.`, other));
+    } else if (on) {
+      lines.push(say('notice', `Invert is on: money in and out are turned round. ${inFile || (chosen?.csvReversed
+        ? 'This account’s files were read that way before.' : 'That is how these rows were read before.')} Check the rows below.`, other));
+    } else if (!look && chosen?.csvReversed) {
+      lines.push(say('warnings', 'Invert is off, though this account’s files were read with it on before. Check the rows.', other));
+    }
+    // Rows there that this file does not list.
+    if (!held && look && chosen && !turnedWrong
+      && reversible(app.data(), chosen.id)?.batches.some(b => b.source === 'csv' && b.look === 'reversed')) {
+      // Rows from before the app gave them IDs are not known again either, so they may be in this file too.
+      if (!state.invertKeep) turnedWrong = `The entries already in ${chosen.name} look the wrong way round. Turn them round first.`;
+      lines.push(say('warnings', `The entries already in ${chosen.name} look the wrong way round: purchases are money in. Any that are `
+        + 'also in this file would be there twice. Turn them round first.', reverse),
+      el('label', { class: 'check' }, keepBox(), 'Import this file anyway'));
+    }
+    directionSlot.replaceChildren(...lines);
+  }
+  function keepBox() {
+    const box = el('input', { type: 'checkbox', name: 'invertKeep' });
+    box.checked = Boolean(state.invertKeep);
+    box.addEventListener('change', () => {
+      state.invertKeep = box.checked;
+      drawDirection();
+      drawFooter();
+      keep();
+      directionSlot.querySelector('[name=invertKeep]')?.focus();
+    });
+    return box;
+  }
+
   const columnsBox = el('details', { class: 'filters' });
   function drawColumns() {
+    drawDirection();
     if (file?.format !== 'csv' || !state.profile) {
       columns.replaceChildren();
       return;
@@ -333,7 +461,10 @@ export function importScreen(app) {
     format.addEventListener('change', () => change({ ...state.profile, dateFormat: format.value || null }, 'dateFormat'));
     const invert = el('input', { type: 'checkbox', name: 'invertSign' });
     invert.checked = Boolean(profile.invertSign);
-    invert.addEventListener('change', () => change({ ...state.profile, invertSign: invert.checked }, 'invertSign'));
+    invert.addEventListener('change', () => {
+      setInvert(invert.checked);
+      columnsBox.querySelector('[name=invertSign]')?.focus();
+    });
     const rows = read?.ok ? sampleRows(read.rows) : [];
     columnsBox.replaceChildren(...[
       el('summary', {}, state.remembered ? 'Columns (as remembered)' : 'Columns (check these)'),
@@ -825,7 +956,7 @@ export function importScreen(app) {
     const go = button('Import', run, { class: 'button primary', 'data-action': 'import' });
     const adds = found && found.add > 0;
     go.disabled = !found || !plan.items.length || found.undecided > 0 || found.badCategory > 0 || !state.institution.trim()
-      || Boolean(accounts.why) || (state.accountId === 'new' && !adds) || unsaid;
+      || Boolean(accounts.why) || Boolean(turnedWrong) || (state.accountId === 'new' && !adds) || unsaid;
     // A reason about something elsewhere on the page comes with the way to it.
     const undecided = () => {
       const item = plan.items.find(one => actionOf(one, state.choices[one.index]) === null);
@@ -840,13 +971,15 @@ export function importScreen(app) {
     };
     const why = !file || !plan ? ''
       : !plan.items.length ? 'No rows can be imported.'
+        : turnedWrong ? turnedWrong
         : found.undecided ? `${plural(found.undecided, 'row still needs', 'rows still need')} a choice.`
           : found.badCategory ? `${plural(found.badCategory, 'row has', 'rows have')} a typed category that doesn’t match any of your categories.`
             : !state.institution.trim() ? 'Enter the institution.'
               : state.accountId === 'new' && !adds ? 'No row is being added, so there is no account to make.'
                 : accounts.why || (unsaid ? 'Say whether the balance already includes the earlier rows.' : '');
-    const showUnmatched = !found?.undecided && found?.badCategory > 0;
+    const showUnmatched = !turnedWrong && !found?.undecided && found?.badCategory > 0;
     const to = !why || !plan?.items.length ? null
+      : turnedWrong ? () => directionSlot.querySelector('button')?.focus()
       : found.undecided ? undecided
         : found.badCategory ? () => {
           onlyUnmatched = true;
@@ -867,6 +1000,7 @@ export function importScreen(app) {
 
   function drawAll() {
     problem.textContent = '';
+    direct();
     replan();
     matchTyped();
     drawAccounts();
@@ -908,12 +1042,16 @@ export function importScreen(app) {
   async function run() {
     if (importing || !plan) return;
     const name = state.institution.trim();
+    // A card's direction is kept with the account: the same columns may be a checking file's, the usual way round.
+    const { applies } = direction();
     const input = {
+      ...(applies && { inverted: Boolean(state.profile.invertSign) }),
       plan,
       choices: chosen(plan.items, state.choices),
       // A column that was not used is not remembered: a smaller file might not show what is wrong with it.
       profile: file.format === 'csv' ? {
-        institution: name, header: file.table.header, mapping: { ...state.profile, ...(read.ignoredIds && { idCol: undefined }) },
+        institution: name, header: file.table.header, mapping: { ...state.profile, ...(applies && { invertSign: Boolean(state.invertBase) }),
+          ...(read.ignoredIds && { idCol: undefined }) },
       } : { institution: name },
       importId: crypto.randomUUID(),
       account: accounts.account ?? undefined,
@@ -1055,10 +1193,16 @@ export function importScreen(app) {
       // Another write: the choices that still apply stay, and only rows that differ are drawn again.
       const before = plan;
       problem.textContent = '';
+      // The account may have been turned round.
+      if (direct()) {
+        startOver();
+        return true;
+      }
       const changed = replan();
       matchTyped();
       drawAccounts();
       drawFile();
+      drawDirection();
       if (read && !read.ok) problem.textContent = read.reason;
       drawSummary();
       const same = before && plan && before.items.length === plan.items.length && !onlyUndecided && !onlyUnmatched;
