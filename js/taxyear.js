@@ -29,7 +29,7 @@ export function taxYears(view, lines, thisYear) {
     const year = yearOf(row.date);
     if (year >= thisYear) continue;
     earlier.add(year);
-    if (row.status !== 'reconciled') left.set(year, (left.get(year) ?? 0) + 1);
+    if (row.status !== 'reconciled' && !row.budgetTransfer) left.set(year, (left.get(year) ?? 0) + 1);
   }
   // A year holding only a statement line can still be reached.
   for (const line of lines) if (yearOf(line.statementDate) < thisYear) earlier.add(yearOf(line.statementDate));

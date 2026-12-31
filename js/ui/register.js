@@ -22,6 +22,7 @@ import {
   updateValueDialog,
 } from './balances.js';
 import { categoryBox } from './category.js';
+import { budgetTransferDialog } from './budgettransfer.js';
 import { rowPicker } from './bulkcategory.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { entryForm } from './entryform.js';
@@ -180,6 +181,11 @@ export function registerScreen(app, accountId) {
 
   async function startEdit(row) {
     if (row.flow || row.isCoin) return editRecordOf(row);
+    if (row.budgetTransfer) {
+      const said = await budgetTransferDialog(app, { record: app.data().entries.find(r => r.id === row.id) });
+      if (said) notice.textContent = said;
+      return undefined;
+    }
     if (pending() && !await dialog({
       title: 'Discard the changes to the other entry?', action: 'Discard them', danger: true,
     })) return;
@@ -508,7 +514,7 @@ export function registerScreen(app, accountId) {
       if (line) return [line.statementDate, `Statement reconciled on ${today(new Date(line.reconciledAt))}`,
         '', '', '', '', '', '', ...(isCoin() ? [''] : [])];
       const transfer = row.type === 'transfer';
-      const category = transfer ? [row.category, row.chargeCents > 0
+      const category = row.budgetTransfer ? row.category : transfer ? [row.category, row.chargeCents > 0
         && `charge ${money(row.chargeCents)}, ${labels.get(row.chargeCategoryId) ?? 'missing category'}`]
         .filter(Boolean).join(', ') : row.splits.length > 1
         ? row.splits.map(s => `${labels.get(s.categoryId) ?? 'missing category'} ${
@@ -535,7 +541,7 @@ export function registerScreen(app, accountId) {
     const transfer = row.type === 'transfer';
     // The other account of a transfer is its payee; Out or In says which way it went.
     const payee = transfer ? row.payee || 'a missing account' : row.named || row.payee;
-    const category = transfer ? row.category : row.splits.length > 1
+    const category = transfer || row.budgetTransfer ? row.category : row.splits.length > 1
       // In the direction of the row, as they are typed.
       ? row.splits.map(s => `${labels.get(s.categoryId) ?? 'missing category'} ${
         money((row.amountCents < 0 ? 0 - s.amountCents : s.amountCents) || 0)}`).join(', ')
@@ -559,7 +565,7 @@ export function registerScreen(app, accountId) {
           row.status === 'reconciled' ? '✓✓ reconciled' : '✓ cleared'),
         row.beforeOpening && el('span', { class: 'badge warn' }, 'before the opening date')),
       el('span', { class: `r-amount ${out ? 'out' : 'in'}` },
-        el('span', { class: 'r-label' }, out ? 'Out ' : 'In '), said(out ? 0 - moved : moved)),
+        el('span', { class: 'r-label' }, row.budgetTransfer ? '' : out ? 'Out ' : 'In '), said(out ? 0 - moved : moved)),
       el('span', { class: 'r-balance' }, el('span', { class: 'r-label' }, isInvestment() ? 'Value ' : 'Balance '),
         said(isCoin() ? row.runningSats : row.runningCents)),
       el('div', { class: 'r-actions' },
@@ -572,7 +578,7 @@ export function registerScreen(app, accountId) {
         row.status === 'reconciled' && button('Unreconcile', () => unreconcile(row),
           { class: 'button small', 'aria-label': `Unreconcile ${row.date} ${payee}` }),
         button('Edit', () => startEdit(row), { class: 'button small', 'data-action': 'edit', 'aria-label': `Edit ${row.date} ${payee}` }),
-        !row.flow && !row.isCoin && !isCoin() && button('Repeat', () => ruleDialog(app, { entry: app.data().entries.find(r => r.id === row.id) }),
+        !row.flow && !row.isCoin && !row.budgetTransfer && !isCoin() && button('Repeat', () => ruleDialog(app, { entry: app.data().entries.find(r => r.id === row.id) }),
           { class: 'button small', 'data-action': 'repeat', 'aria-label': `Repeat ${row.date} ${payee}` }),
         button('Delete', () => remove(row), { class: 'button small danger', 'aria-label': `Delete ${row.date} ${payee}` })));
   }

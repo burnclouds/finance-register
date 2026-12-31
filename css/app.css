@@ -154,6 +154,8 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .category-flag .button { max-width: 100%; }
 .suggested-item { min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--rule); }
 .suggested-item details { padding-left: 1.75rem; }
+.suggested-item .import-category { padding-left: 1.75rem; }
+.suggested-item details li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; }
 .statement-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .25rem .75rem; margin: .5rem 0; padding: .5rem .65rem; border: 2px solid var(--rule); border-radius: 8px; background: var(--sheet); overflow-wrap: anywhere; }
 .statement-totals dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .statement-rows .row { display: block; }
@@ -483,3 +485,14 @@ dialog.paycheck-dialog { padding: 0 .6rem; scroll-padding-block: 6rem 8rem; }
 .r-date.check { gap: .25rem; white-space: nowrap; }
 @media (min-width: 640px) { .r-date.check { flex-direction: column; align-items: flex-start; justify-content: center; } }
 .pick-entries { list-style: none; padding-left: 0; }
+
+.category-list { list-style: none; margin: 0; padding: 0; }
+.category-list .category-list { padding-left: 1rem; }
+.category-list li { margin: 0.4rem 0; overflow-wrap: anywhere; }
+.category-row, .category-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.category-row .link { background: none; border: 0; padding: 0.3rem 0; font: inherit; font-weight: 600; color: inherit;
+  text-decoration: underline; cursor: pointer; text-align: left; }
+.category-row { flex-wrap: nowrap; }
+.category-what { flex: 1; min-width: 0; }
+.category-what .note { display: block; }
+.category-row input, .category-row > .button { flex: none; }
