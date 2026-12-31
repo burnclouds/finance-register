@@ -14,7 +14,7 @@ import { formatCents } from './money.js';
 import { entryEffects, fromCurrent, inSats } from './balance.js';
 import { reconcileView, tickedShown } from './reconcile.js';
 import { budgetOverrides, budgetView, coverSources, isMonth } from './budget.js';
-import { isReservedCategoryName, nameKey } from './view.js';
+import { categoryTwin, isReservedCategoryName, nameKey, pathKey, placeCategory } from './view.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
 const done = (data, id, more) => ({ ok: true, data, id, ...more });
@@ -283,22 +283,39 @@ export function reopenAccount(data, { id }, now) {
 
 // ---------------------------------------------------------------- categories
 
-// With `parentId` this is a subcategory, of its parent's kind.
+const liveCategories = data => {
+  const live = liveIds(data, manifest).get('categories');
+  return data.categories.filter(c => live.has(c.id));
+};
+const reserved = () => refused('reserved-name', '“Transfer” is kept for money moved between your accounts, so no '
+  + 'category can have that name. To record a transfer, choose the other account as the payee.');
+const repeated = (categories, parentId) => refused('repeats-parent', `“${categories.find(c => c.id === parentId).name.trim()}” `
+  + 'is the category this goes inside. Give the part under it a name of its own.');
+const twice = other => refused('duplicate-name', `There is already a category called "${other.name.trim()}" there.`,
+  { targetId: other.id });
+
+// With `parentId`, or a name written "Parent: Child", this is a subcategory, of its parent's kind.
 export function addCategory(data, input, now) {
-  if (isReservedCategoryName(input.name)) {
-    return refused('reserved-name', '“Transfer” is kept for money moved between your accounts, so no category can have '
-      + 'that name. To record a transfer, choose the other account as the payee.');
-  }
+  const categories = liveCategories(data);
   const fields = pick(input, ['name', 'kind', 'rollover']);
-  if (!blank(input.parentId)) {
-    const parent = liveRecord(data, 'categories', input.parentId);
-    if (!parent) return refused('missing-category', 'That category is not there.', { targetId: input.parentId });
+  const chosen = blank(input.parentId) ? '' : input.parentId;
+  if (chosen) {
+    const parent = liveRecord(data, 'categories', chosen);
+    if (!parent) return refused('missing-category', 'That category is not there.', { targetId: chosen });
     if (fields.kind !== undefined && fields.kind !== parent.kind) {
       return refused('invalid', 'A subcategory is of the same kind as its parent.');
     }
-    Object.assign(fields, { parentId: parent.id, kind: parent.kind });
   }
-  return takenName(data, 'categories', fields) ?? made(data, 'categories', () => makeCategory(fields, now));
+  const place = typeof fields.name === 'string' ? placeCategory(categories, { name: fields.name, parentId: chosen })
+    : { name: fields.name, parentId: chosen };
+  if (isReservedCategoryName(place.name)) return reserved();
+  if (place.repeats) return repeated(categories, place.parentId);
+  fields.name = place.name;
+  if (place.parentId) {
+    Object.assign(fields, { parentId: place.parentId, kind: categories.find(c => c.id === place.parentId).kind });
+  }
+  const twin = typeof place.name === 'string' && categoryTwin(categories, place);
+  return twin ? twice(twin) : made(data, 'categories', () => makeCategory(fields, now));
 }
 
 // Only what differs is changed. A name is checked only where it changes, so that one a file or a merge left can
@@ -306,19 +323,49 @@ export function addCategory(data, input, now) {
 export function editCategory(data, input, now) {
   const old = liveRecord(data, 'categories', input.id);
   if (!old) return refused('not-found', 'That category is not there.');
+  const categories = liveCategories(data);
   const fields = pick(input, ['name', 'rollover', 'archived']);
-  if (typeof fields.name === 'string') fields.name = fields.name.trim();
-  const changes = Object.fromEntries(Object.entries(fields)
-    .filter(([key, value]) => (key === 'name' ? value !== old.name : value !== (old[key] ?? false))));
-  if (changes.name !== undefined && nameKey(changes.name) !== nameKey(old.name)) {
-    if (isReservedCategoryName(changes.name)) {
-      return refused('reserved-name', '“Transfer” is kept for money moved between your accounts, so no category can '
-        + 'have that name.');
+  if (typeof fields.name === 'string' && fields.name.trim() !== old.name) {
+    const place = placeCategory(categories, { name: fields.name, parentId: old.parentId, id: old.id });
+    if (place.repeats) return repeated(categories, place.parentId);
+    fields.name = place.name;
+    if (place.parentId !== (old.parentId || '')) {
+      if (categories.find(c => c.id === place.parentId).kind !== old.kind) {
+        return refused('invalid', 'A subcategory is of the same kind as its parent.');
+      }
+      fields.parentId = place.parentId;
     }
-    const taken = takenName(data, 'categories', { name: changes.name, parentId: old.parentId, id: old.id });
-    if (taken) return taken;
+  } else if (typeof fields.name === 'string') fields.name = fields.name.trim();
+  const changes = Object.fromEntries(Object.entries(fields)
+    .filter(([key, value]) => (key === 'name' || key === 'parentId' ? value !== old[key] : value !== (old[key] ?? false))));
+  const renamed = changes.name !== undefined && nameKey(changes.name) !== nameKey(old.name);
+  if (renamed && isReservedCategoryName(changes.name)) return reserved();
+  if (renamed || changes.parentId !== undefined) {
+    const twin = categoryTwin(categories,
+      { name: fields.name ?? old.name, parentId: fields.parentId ?? old.parentId ?? '', id: old.id });
+    if (twin) return twice(twin);
+  }
+  if (renamed) {
+    // A subcategory that would come to repeat the new name, and does not repeat the old one.
+    const repeats = (child, name) => `${pathKey(child.name)}:`.startsWith(`${pathKey(name)}:`);
+    const child = categories.find(c => c.parentId === old.id && repeats(c, changes.name) && !repeats(c, old.name));
+    if (child) {
+      return refused('invalid', `The subcategory “${child.name.trim()}” would then repeat “${changes.name}”. `
+        + 'Rename the subcategory first.');
+    }
   }
   return edited(data, 'categories', old, changes, now);
+}
+
+// A new budget line with its first amount, in one change. `scope` is 'month' (that month only), 'monthly' (that much
+// every month of the year) or 'yearly'; `cents` null is no amount.
+export function addBudgetLine(data, { category, cents = null, scope, month, year }, now) {
+  const line = addCategory(data, category, now);
+  if (!line.ok || cents === null) return line;
+  const set = scope === 'month' ? setMonthBudget(line.data, { month, categoryId: line.id, cents }, now)
+    : setYearBudget(line.data,
+      { year, categoryId: line.id, cents: scope === 'monthly' ? cents * 12 : cents, clear: false }, now);
+  return set.ok ? { ...set, id: line.id } : set;
 }
 
 // ---------------------------------------------------------------- budgets

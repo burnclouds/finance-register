@@ -47,7 +47,7 @@ export async function editCategoryDialog(app, id) {
     body: [field('Name', name), field('Inside', parent), el('label', { class: 'check' }, archived, 'Archived'),
       el('p', { class: 'note' }, 'An archived category is not offered for new entries. Its money and history stay.'),
       el('div', { class: 'actions' },
-        button('Add subcategory', leave(() => newCategory(app, '', record.kind, id)), { class: 'button small' }),
+        button('Add subcategory', leave(() => newCategory(app, '', record.kind, id, { reuse: false })), { class: 'button small' }),
         button('Delete…', leave(() => deleteCategoryDialog(app, id)), { class: 'button small danger' }))],
     submit: async say => {
       if (!name.value.trim()) {

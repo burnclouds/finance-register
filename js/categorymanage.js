@@ -10,7 +10,7 @@ import { liveAliases } from './payeenames.js';
 import {
   annualBudgetId, budgetMonthId, makeAnnualBudget, makeBudgetMonth, manifest,
 } from './schema.js';
-import { nameKey } from './view.js';
+import { categoryTwin, isReservedCategoryName, pathKey, withoutParent } from './view.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
 const spec = name => manifest.collections[name];
@@ -118,9 +118,6 @@ function moveBudgets(data, found, id, to, amounts, now) {
   return next;
 }
 
-const sibling = (data, live, category, parentId) => liveOf(data, 'categories', live)
-  .find(c => c.id !== category.id && (c.parentId || '') === (parentId || '') && nameKey(c.name) === nameKey(category.name));
-
 // Under another category of the same kind, or to the top with `parentId` ''.
 export function moveCategory(data, { id, parentId }, now) {
   const live = liveIds(data, manifest);
@@ -138,10 +135,23 @@ export function moveCategory(data, { id, parentId }, now) {
     }
   }
   if ((category.parentId || '') === (parentId || '')) return { ok: true, data, id };
-  const twin = sibling(data, live, category, parentId);
+  // A name that starts with the new parent's loses that part.
+  const categories = [...all.values()];
+  const name = parentId ? withoutParent(categories, category.name, parentId) : category.name;
+  const parent = parentId ? all.get(parentId) : null;
+  if (parent && ['', pathKey(parent.name)].includes(pathKey(name))) {
+    return refused('repeats-parent', `“${category.name.trim()}” would repeat “${parent.name.trim()}” there. `
+      + 'Give it another name.');
+  }
+  if (isReservedCategoryName(name) && !isReservedCategoryName(category.name)) {
+    return refused('reserved-name', `“${category.name.trim()}” would be called “Transfer” there, which is kept for money `
+      + 'moved between your accounts. Give it another name.');
+  }
+  const twin = categoryTwin(categories, { name, parentId, id });
   if (twin) return refused('duplicate-name', `There is already a category called "${twin.name.trim()}" there.`);
   return { ok: true, id, data: replace(data, 'categories',
-    editRecord(category, { parentId: parentId || undefined }, spec('categories'), now)) };
+    editRecord(category, { parentId: parentId || undefined, ...(name !== category.name.trim() && parent && { name }) },
+      spec('categories'), now)) };
 }
 
 // {id, to, childrenTo, amounts: 'add' | 'drop', seen}. `to` takes the entries, splits, charges, repeating items and
@@ -248,7 +258,7 @@ export function changeCategory(data, { id, parentId, ...changes }, now) {
   let first = place(data);
   if (first.ok) return rename(first.data);
   // The new name may be what makes room for it there.
-  if (first.code !== 'duplicate-name' || changes.name === undefined) return first;
+  if (!['duplicate-name', 'repeats-parent'].includes(first.code) || changes.name === undefined) return first;
   first = rename(data);
   return first.ok ? place(first.data) : first;
 }

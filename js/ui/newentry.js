@@ -16,7 +16,10 @@ export function newEntry(app) {
   let form = null;
   const failure = el('p', { class: 'problem entry-failed', role: 'alert' });
   const added = el('p', { class: 'notice', role: 'status' });
-  const opener = button('+ New entry', () => open(), { class: 'button primary new-entry', 'aria-haspopup': 'dialog' });
+  // On the Budget screen the same button adds a budget line instead.
+  const onBudget = () => app.hash?.() === '#budget';
+  const opener = button('+ New entry', () => (onBudget() ? app.addLine() : open()),
+    { class: 'button primary new-entry', 'aria-haspopup': 'dialog' });
   const box = el('dialog', { class: 'entry-dialog', 'aria-labelledby': 'entry-title' },
     el('div', { class: 'entry-head' }, el('h2', { id: 'entry-title' }, 'New entry'), button('Close', () => box.close())),
     failure, added);
@@ -106,7 +109,8 @@ export function newEntry(app) {
     keepTyped: () => !form || app.drafts.keep(NEW_ENTRY, form.value()),
     refresh() {
       // It would cover the cards of the setup and matching screens.
-      opener.hidden = !openAccounts().length || ['#setup', '#match', '#payees'].includes(app.hash?.());
+      opener.textContent = onBudget() ? '+ New budget line' : '+ New entry';
+      opener.hidden = !onBudget() && (!openAccounts().length || ['#setup', '#match', '#payees'].includes(app.hash?.()));
       form?.syncAccounts();
     },
     // The screens are going.

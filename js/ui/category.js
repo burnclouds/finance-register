@@ -3,36 +3,60 @@
 import { addCategory } from '../register.js';
 import { resolveName } from '../forms.js';
 import { searchCategories } from '../suggest.js';
+import { categoryLabels, placeCategory } from '../view.js';
 import { combo } from './combo.js';
 import { dialog, el, field, input, select } from './dom.js';
 
-export async function newCategory(app, typed, kindFirst = 'expense', parentFirst = '') {
+// {id, label} of the category made, or with `reuse` of the one already there, or null. `line` makes it the window for
+// a budget line: {fields, build(category) → {command, input} or {reason}}.
+export async function newCategory(app, typed, kindFirst = 'expense', parentFirst = '', { reuse = true, line } = {}) {
   const parents = searchCategories(app.data(), '');
+  // "Parent: Child" is shown as where it will go.
+  const place = !parentFirst && typed.trim()
+    ? placeCategory(searchCategories(app.data(), ''), { name: typed }) : null;
+  const under = place && !place.repeats && parents.some(c => c.id === place.parentId) ? place : null;
   const name = input('name');
-  name.value = typed.trim();
-  const parent = select('parentId', [['', 'None'], ...parents.map(c => [c.id, c.label])], parentFirst);
+  name.value = under ? under.name : typed.trim();
+  const parent = select('parentId', [['', 'None'], ...parents.map(c => [c.id, c.label])],
+    under?.parentId ?? parentFirst);
   const kind = select('kind', [['expense', 'Expense'], ['income', 'Income']], kindFirst);
   const kindField = field('Kind', kind);
-  kindField.hidden = parentFirst !== '';
+  kindField.hidden = Boolean(under?.parentId ?? parentFirst);
   parent.addEventListener('change', () => { kindField.hidden = parent.value !== ''; });
+  const labelOf = (data, id) => ({ id, label: categoryLabels(data).get(id) });
   let made = null;
   await dialog({
-    title: 'New category', action: 'Add category',
-    body: [field('Name', name), field('Inside', parent), kindField],
+    title: line ? 'New budget line' : 'New category', action: line ? 'Add budget line' : 'Add category',
+    body: [field('Name', name), field('Inside', parent), kindField, ...(line?.fields ?? [])],
     submit: async say => {
       if (!name.value.trim()) {
         say('Enter a name.');
         return false;
       }
-      const result = await app.gateway.write(addCategory,
-        { name: name.value.trim(), ...(parent.value ? { parentId: parent.value } : { kind: kind.value }) },
-        'Adding the category…');
-      if (!result.ok) {
-        say(app.gateway.refusal(result));
+      const category = { name: name.value.trim(),
+        ...(parent.value ? { parentId: parent.value } : { kind: kind.value }) };
+      const asked = line ? line.build(category) : { command: addCategory, input: category };
+      if (asked.reason) {
+        say(asked.reason);
         return false;
       }
-      made = { id: result.id, label: searchCategories(result.data, '').find(c => c.id === result.id).label };
-      return true;
+      const result = await app.gateway.write(asked.command, asked.input, 'Adding the category…');
+      if (result.ok) {
+        made = labelOf(result.data, result.id);
+        return true;
+      }
+      if (reuse && result.code === 'duplicate-name') {
+        await app.reload();
+        const there = app.data().categories.find(c => c.id === result.targetId);
+        if (there && !there.archived) {
+          made = labelOf(app.data(), there.id);
+          return true;
+        }
+        say(`${app.gateway.refusal(result)} It is archived: bring it back with Edit on the Budget screen.`);
+        return false;
+      }
+      say(app.gateway.refusal(result));
+      return false;
     },
   });
   return made;
