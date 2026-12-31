@@ -1,6 +1,6 @@
 import { accountList, GROUPS } from '../view.js';
 import { formatCents, parseCents } from '../money.js';
-import { lostMatch, payoff, starterFund } from '../payoff.js';
+import { lostMatch, payoff, payoffSeries, starterFund } from '../payoff.js';
 import { button, el, field, input } from './dom.js';
 
 function amount(value) {
@@ -150,11 +150,19 @@ export function payoffPage(app, tableNodes, emergency) {
           schedule);
         return node;
       }
+      const snow = payoff(values, 'snowball', extra, bonuses, delay);
+      const avalanche = payoff(values, 'avalanche', extra, bonuses, delay);
       results.append(el('p', {}, shortfall ? 'Starter fund shortfall: ' + formatCents(shortfall)
-        + (delay === null ? '.' : '. Fund full in month ' + delay + '.') : 'Starter fund: met'),
+        + (delay === null ? '.' : '. Fund full in month ' + delay + '.') : 'Starter fund: met'));
+      if (!snow.reason && !avalanche.reason) {
+        const opening = values.reduce((sum, debt) => sum + debt.balance, 0);
+        if (!Number.isSafeInteger(opening)) throw Error('Opening debt total is too large to chart safely.');
+        results.append(balanceChart(payoffSeries(snow.rows, avalanche.rows, opening)));
+      }
+      results.append(
       el('div', { class: 'pay-pair' },
-        card('Snowball', payoff(values, 'snowball', extra, bonuses, delay)),
-        card('Avalanche', payoff(values, 'avalanche', extra, bonuses, delay))),
+        card('Snowball', snow),
+        card('Avalanche', avalanche)),
       card('Minimum payments only', base, false));
     } catch (error) {
       results.textContent = error.message;
@@ -171,4 +179,60 @@ export function payoffPage(app, tableNodes, emergency) {
       ['Use the snowball to clear debts except your home.', 'Save 3 to 6 months of expenses.',
         'Save for retirement.', 'Plan for children’s education.', 'Pay off your home.', 'Build wealth and give.']
         .map(step => el('li', {}, step))));
+}
+
+function svgNode(tag, attributes, label) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
+  if (label !== undefined) node.textContent = label;
+  return node;
+}
+
+function balanceChart(series) {
+  const [snow] = series;
+  const ends = series.map(points => points.at(-1).month);
+  const months = Math.max(...ends);
+  const summary = `Total owed by month. Snowball is debt-free in month ${ends[0]}. Avalanche in month ${ends[1]}.`;
+  const svg = svgNode('svg', { role: 'img', 'aria-label': summary, width: '100%',
+    style: 'font-size: 12px' });
+  // Four equal steps in whole dollars, using the next 1, 2 or 5 times a power of ten.
+  const opening = BigInt(snow[0].owed);
+  let unit = 100n;
+  while (unit * 40n < opening) unit *= 10n;
+  const step = [1n, 2n, 5n, 10n].find(n => n * unit * 4n >= opening) * unit;
+  const left = 12 + String(step * 4n / 100n).length * 8;
+  const right = 176;
+  const x = month => left + (right - left) * month / months;
+  const y = owed => 140 - 128 * owed / Number(step * 4n);
+  function label(px, py, content, anchor, fill = 'var(--ink-soft)') {
+    svg.append(svgNode('text', { x: px, y: py, 'text-anchor': anchor, fill }, content));
+  }
+  for (let i = 0; i <= 4; i++) {
+    const py = 140 - i * 32;
+    svg.append(svgNode('line', { x1: left, x2: right, y1: py, y2: py, stroke: 'var(--rule)' }));
+    label(left - 4, py + 4, '$' + String(BigInt(i) * step / 100n), 'end');
+  }
+  // Stagger annual ticks across rows on long schedules.
+  const lanes = Math.ceil(36 / (x(12) - left));
+  svg.setAttribute('viewBox', `0 0 320 ${150 + 14 * lanes}`);
+  for (let month = 12; month <= months; month += 12) {
+    label(x(month), 155 + 14 * ((month / 12) % lanes), String(month), 'end');
+  }
+  series.forEach((points, index) => {
+    const d = points.map(({ month, owed }) => (month ? 'L' : 'M') + x(month) + ' ' + y(owed)).join(' ');
+    svg.append(svgNode('path', { d, fill: 'none', stroke: index ? 'var(--series-b)' : 'var(--series-a)',
+      'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', ...(index ? { 'stroke-dasharray': '6 4' } : {}) }));
+    const end = ends[index];
+    const name = index ? 'Avalanche' : 'Snowball';
+    label(right + 6, y(points.at(-1).owed) + (index ? 9 : -9), name + ' · month ' + end,
+      'start', 'var(--ink)');
+  });
+  // Both plans share a month target. A finished plan has no further balance points.
+  for (let month = 0; month <= months; month++) {
+    const rect = svgNode('rect', { x: x(month) - 12, y: 0, width: 24, height: 141, fill: 'transparent' });
+    const amounts = series.map(points => points[month] ? formatCents(points[month].owed) : 'paid off');
+    rect.append(svgNode('title', {}, `Month ${month}: Snowball ${amounts[0]}, Avalanche ${amounts[1]}`));
+    svg.append(rect);
+  }
+  return el('figure', { style: 'margin: 0; max-width: min(36rem, 576px)' }, svg, el('figcaption', {}, summary));
 }
