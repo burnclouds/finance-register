@@ -62,8 +62,16 @@ function index(data) {
     if (!votes.has(bank)) votes.set(bank, new Map());
     votes.get(bank).set(payee, record.splits[0].categoryId);
   }
+  const shared = new Map();
+  for (const { record, payee } of records) {
+    const id = record.splits?.[0]?.categoryId;
+    if (record.splits?.length !== 1 || !usable.has(id)) continue;
+    const label = record.bankCategory.trim().replace(/\s+/gu, ' ').toLowerCase();
+    if (!shared.has(label)) shared.set(label, new Map());
+    shared.get(label).set(payee, id);
+  }
   const made = {
-    categories, usable, name, records, votes, chosen, byName: new Map(), labels: categoryLabels(data), own: latestSplits(data),
+    shared, categories, usable, name, records, votes, chosen, byName: new Map(), labels: categoryLabels(data), own: latestSplits(data),
   };
   read.set(data, made);
   return made;
@@ -157,4 +165,25 @@ export function batches(items) {
     found.get(categoryId).items.push(item);
   }
   return [...found.values()].sort((a, b) => b.items.length - a.items.length);
+}
+
+export function bankDefaults(data) {
+  const { shared, categories, labels } = index(data);
+  const result = new Map();
+  for (const [label, votes] of shared) {
+    const counts = new Map();
+    for (const id of votes.values()) counts.set(id, (counts.get(id) ?? 0) + 1);
+    for (const [id, count] of counts) {
+      if (count * 3 >= votes.size * 2) result.set(label, { id, source: 'Register payees' });
+    }
+  }
+  const aliases = new Map([['fast food', 'dining out'], ['restaurants', 'dining out'],
+    ['gas', 'fuel'], ['gas stations', 'fuel']]);
+  return (label, kind) => {
+    const learned = result.get(label);
+    if (learned) return learned;
+    const matches = categories.filter(c => c.kind === kind &&
+      [c.name, labels.get(c.id)].some(name => name.trim().toLowerCase() === (aliases.get(label) ?? label)));
+    return matches.length === 1 ? { id: matches[0].id, source: 'Name match' } : {};
+  };
 }

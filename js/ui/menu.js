@@ -31,6 +31,7 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     show(false);
     work();
   });
+  const help = helpLink('Help', { class: 'button' });
   const items = [
     item('Open a file', open),
     // Without pickers a save is always a new download, which is what Quick Save does.

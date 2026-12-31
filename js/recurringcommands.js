@@ -277,3 +277,34 @@ export function releaseItem(data, { entryId, occurrence }, now) {
   }
   return done(withRecord(data, 'entries', editRecord(old, { answers: undefined }, spec('entries'), now)), entryId);
 }
+
+export function skipOverdue(data, { today, ruleId, shown }, now) {
+  const items = queue(data, today).due.filter(one => one.date < today && (!ruleId || one.rule.id === ruleId));
+  const current = items.map(one => [one.rule.id, one.key, ruleToken(one.rule)]);
+  if (!items.length || canonical(current) !== canonical(shown)) return refused('changed-elsewhere', MOVED);
+  // Move the lower bound, preserving the anchor, weekend shifts and finite occurrence count.
+  const changes = new Map();
+  for (const { rule, keys } of items) changes.set(rule.id, keys.at(-1));
+  const before = [];
+  const recurringRules = data.recurringRules.map(rule => {
+    const last = changes.get(rule.id);
+    if (!last) return rule;
+    const used = (rule.pattern.used ?? 0) + occurrences(rule.pattern, last).length;
+    const pattern = { ...rule.pattern, from: addDays(last, 1), used };
+    const updated = putRecord(rule, { pattern }, spec('recurringRules'), now);
+    before.push({ id: rule.id, pattern: rule.pattern, shown: ruleToken(updated) });
+    return updated;
+  });
+  return { ok: true, data: { ...data, recurringRules }, undo: { before } };
+}
+
+export function undoOverdue(data, { before }, now) {
+  const wanted = new Map(before.map(one => [one.id, one]));
+  for (const { id, shown } of before) {
+    const rule = liveRule(data, id);
+    if (!rule || ruleToken(rule) !== shown) return refused('changed-elsewhere', MOVED);
+  }
+  const recurringRules = data.recurringRules.map(rule => wanted.has(rule.id)
+    ? putRecord(rule, { pattern: wanted.get(rule.id).pattern }, spec('recurringRules'), now) : rule);
+  return { ok: true, data: { ...data, recurringRules } };
+}

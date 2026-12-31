@@ -6,7 +6,7 @@ import { effectiveMark, liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { neverTransfer } from './nottransfers.js';
 import { manifest, normalizePayee } from './schema.js';
-import { ends, possiblePair } from './setup.js';
+import { ends, merchantPayment, possiblePair, reward } from './setup.js';
 
 const spec = manifest.collections.entries;
 const words = text => normalizePayee(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -50,7 +50,7 @@ export function looksLikeCardPayment(data) {
   const never = neverTransfer(data, live);
   return records => records.length > 0
     && records.every(r => r.amountCents < 0 && !onCard.has(r.accountId) && !never(r))
-    && records.some(r => bankSays(r.bankCategory) || textSays(`${r.payee ?? ''} ${r.memo ?? ''}`, names));
+    && records.some(r => !reward(r) && !merchantPayment(r) && (bankSays(r.bankCategory) || textSays(`${r.payee ?? ''} ${r.memo ?? ''}`, names)));
 }
 
 // Whether any card account has an entry.
