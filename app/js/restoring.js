@@ -9,7 +9,7 @@ import { newProblems, withReimports } from './review.js';
 import {
   createRegister, deletedBankIds, manifest, missingReferences, notReAdded, reimports,
 } from './schema.js';
-import { DIRTY_SINCE, DOWNLOAD, filesValue, OPENED, readFiles, SAVED_DOWNLOAD, UNDO_FROM } from './target.js';
+import { DIRTY_SINCE, DOWNLOAD, filesValue, OPENED, readFiles, SAVED_DOWNLOAD } from './target.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
 const cancelled = () => refused('cancelled', '');
@@ -72,7 +72,7 @@ export function replaceLists(review) {
 
 export function openRestoring({
   store, env, now, locked, busy, guarded, enqueue, named, preview, behind, knownFile, markKnown, unread, wrap,
-  noteUndo, addPending, download,
+  reAdding, download, heldSaves,
   // The target and the clock held in memory are dropped, and other tabs told.
   reset, changed,
 }) {
@@ -138,19 +138,15 @@ export function openRestoring({
       include: () => guarded(() => locked(() => reviewRestore(name, text, backup, [...selections, ...kit.bringAlong]))),
     };
     source.confirm = reviewed => guarded(() => locked(() => busy(async () => {
-      const applied = await enqueue(() => store.applyMerge(reviewed));
+      const again = reAdding();
+      const applied = await enqueue(() => store.applyMerge(reviewed, { edit: again.edit, label: { from: 'restore' } }));
       if (!applied.ok) {
         return applied.code === 'changed' ? reviewRestore(name, text, backup, selections, { changed: true }) : applied;
       }
-      if (applied.written) await noteUndo({ from: 'restore' });
-      let dataChanged = applied.written;
-      const pending = await addPending();
-      if (!pending.ok) return { ...pending, dataChanged };
-      dataChanged ||= pending.reimported.length > 0;
       const after = (await store.load()).data;
       return {
-        ok: true, stage: 'done', dataChanged, restoredFrom: name, written: applied.written,
-        reimported: pending.reimported, endedUndo: pending.endedUndo, notices: newProblems(reviewed.base, after),
+        ok: true, stage: 'done', dataChanged: applied.written, restoredFrom: name, written: applied.written,
+        reimported: again.list, notices: newProblems(reviewed.base, after),
       };
     })));
     return { ok: true, stage: 'review', review: wrap(kit, null, source), ...more };
@@ -172,6 +168,8 @@ export function openRestoring({
     if (review.current && review.current.fileId !== review.incoming.fileId) {
       return refusal(refused('different-file', ''), name, text, handle, 'nothing was replaced');
     }
+    // Every known file is forgotten by this, and with it what Drive still holds.
+    const saves = heldSaves(await readFiles(store));
     const lists = replaceLists(review);
     const same = review.base && !review.currentOnly.length && !review.differing.length && !review.incomingOnly.length
       && !review.unknown.length;
@@ -182,6 +180,8 @@ export function openRestoring({
     const final = withReimports(incoming, list);
     const replace = {
       name,
+      waiting: saves.waiting,
+      unchecked: saves.unchecked,
       unreadable: review.unreadable,
       base: review.base,
       incoming,
@@ -220,25 +220,26 @@ export function openRestoring({
           }
         }
         return busy(async () => {
-          const { goes } = await readFiles(store);
+          const files = await readFiles(store);
+          if (heldSaves(files).held !== saves.held) return stale();
+          const { goes } = files;
+          const again = reAdding();
           const done = await enqueue(() => store.replace(review, {
             backup: mark,
+            edit: again.edit,
+            label: { from: 'replace' },
             // No target and no download record: the next save is Save as, and nothing old counts as saved.
             device: {
               ...filesValue({ current: null, known: [], ...(goes === 'drive' && { goes }) }),
               [DOWNLOAD]: undefined, [SAVED_DOWNLOAD]: undefined, [OPENED]: undefined, [DIRTY_SINCE]: undefined,
-              [UNDO_FROM]: undefined,
             },
           }));
           if (!done.ok) return done.code === 'changed' || done.code === 'backup-required' ? stale() : done;
           reset();
           changed();
-          const pending = await addPending();
-          if (!pending.ok) return { ...pending, dataChanged: true };
           return {
-            ok: true, stage: 'done', dataChanged: true, replacedWith: name, reimported: pending.reimported,
-            endedUndo: pending.endedUndo,
-            notices: pending.reimported.length ? newProblems(incoming, (await store.load()).data) : null,
+            ok: true, stage: 'done', dataChanged: true, replacedWith: name, reimported: again.list,
+            notices: again.list.length ? newProblems(incoming, (await store.load()).data) : null,
           };
         });
       })),

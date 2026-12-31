@@ -27,6 +27,8 @@ export function openLeaving({
   left,
   // Sign-in or permission for a handle, asked in the click, and the sign-in forgotten.
   permit, forgetDrive,
+  // What Drive still holds of saves written over, which leaving forgets (saving.js).
+  heldSaves,
 }) {
   // The register is another one from here on, whatever else fails.
   function swapped(target) {
@@ -44,11 +46,11 @@ export function openLeaving({
 
   // Puts `text` in place of the data, if that is still `mark`. `into` is the file Quick Save will write ({name,
   // handle}), {} for a file without a handle, or null for neither. Call under the lock.
-  async function swap(mark, text, into) {
+  async function swap(mark, held, text, into) {
     if (typeof mark !== 'string') {
       return refused('cannot-swap', 'The stored data cannot be replaced. Remove data from this device first.');
     }
-    if ((await store.exportText()).text !== mark) return stale();
+    if ((await store.exportText()).text !== mark || await moved(held)) return stale();
     const review = await store.previewReplace(text);
     if (!review.ok) return review;
     const { fileId } = review.incoming;
@@ -69,6 +71,9 @@ export function openLeaving({
     if (!done.ok) return done.code === 'changed' || done.code === 'backup-required' ? stale() : done;
     return swapped(target);
   }
+
+  // Whether a save was found written over, or left unchecked, since the question.
+  const moved = async held => heldSaves(await readFiles(store)).held !== held;
 
   // What the user is asked about before a file takes the place of the data. Call under the lock.
   async function look(mark, name, text, handle) {
@@ -93,6 +98,7 @@ export function openLeaving({
       const marked = await markKnown(known, { ok: true });
       if (!marked.ok) return marked;
     }
+    const now = await status();
     const live = liveIds(incoming, manifest);
     const copy = Boolean(review.copy);
     const another = {
@@ -103,14 +109,14 @@ export function openLeaving({
       becomesTarget: Boolean(handle) && !copy,
       incoming,
       // What is known now of where the data is, after any mark above.
-      now: await status(),
+      now,
       warnings: review.warnings.filter(w => w.copy === 'incoming'),
       checks: {
         ...newProblems(createRegister(), incoming),
         missingReferences: missingReferences(incoming),
         reimports: reimports(incoming),
       },
-      confirm: () => confirm(mark, name, text, handle, copy),
+      confirm: () => confirm(mark, now.held, name, text, handle, copy),
       cancel: cancelled,
     };
     return { ok: true, stage: 'another', another };
@@ -118,12 +124,12 @@ export function openLeaving({
 
   // The file can change while the question waits, so it is read again. That is not yet a write: a second question
   // asked from here must not take it for one.
-  const confirm = (mark, name, text, handle, copy) => {
+  const confirm = (mark, held, name, text, handle, copy) => {
     // A Drive file is read again: the sign-in may have run out while the question waited.
     const signed = handle?.driveId ? permit(handle) : null;
-    return guarded(async () => (signed && await signed) || reread(mark, name, text, handle, copy));
+    return guarded(async () => (signed && await signed) || reread(mark, held, name, text, handle, copy));
   };
-  const reread = (mark, name, text, handle, copy) => locked(async () => {
+  const reread = (mark, held, name, text, handle, copy) => locked(async () => {
     if (handle) {
       let current;
       try {
@@ -137,7 +143,7 @@ export function openLeaving({
       }
     }
     // Without a file handle there is nowhere to save to: the text is only kept, to tell what is not unsaved.
-    return busy(() => swap(mark, text, handle ? (copy ? null : { name, handle }) : {}));
+    return busy(() => swap(mark, held, text, handle ? (copy ? null : { name, handle }) : {}));
   });
 
   // What Drive says when a file cannot be read, ahead of what that means.
@@ -164,7 +170,9 @@ export function openLeaving({
       colour: now.colour,
       unsaved: now.unsaved,
       target: now.target,
-      startNew: () => guarded(() => locked(() => busy(() => swap(mark, serialize(createRegister()), null)))),
+      waiting: now.waiting,
+      unchecked: now.unchecked,
+      startNew: () => guarded(() => locked(() => busy(() => swap(mark, now.held, serialize(createRegister()), null)))),
       // The picker is asked first, while the click still counts.
       chooseAnother() {
         if (!hasPickers(env)) return Promise.resolve(refused('no-pickers', 'Choose the file with the file box instead.'));
@@ -178,6 +186,7 @@ export function openLeaving({
       anotherFrom: ({ name, text, handle }) => guarded(() => (handle
         ? lookAt(mark, handle) : locked(() => look(mark, name, text, null)))),
       remove: () => guarded(() => locked(() => busy(async () => {
+        if (await moved(now.held)) return stale();
         const done = await enqueue(() => store.deleteDatabase({ backup: mark }));
         if (!done.ok) return done.code === 'backup-required' ? stale() : done;
         reset(null);

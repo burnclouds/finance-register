@@ -157,6 +157,7 @@ export const document = {
   body: null,
   activeElement: null,
   createElement: tag => new Node(tag),
+  createElementNS: (namespace, tag) => new Node(tag),
   addEventListener(type, listener, capture = false) { this.listeners.push({ type, listener, capture }); },
   querySelector(selector) { return this.body.querySelector(selector); },
   querySelectorAll(selector) { return this.body.querySelectorAll(selector); },

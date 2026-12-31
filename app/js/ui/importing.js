@@ -1,9 +1,11 @@
-// Importing a bank file: the institution and account, the file, its columns (CSV) or statement (OFX), a preview of
-// every row with its choice, and one Import. The file and the choices are kept for the tab until Import or Cancel.
+// Importing a bank file: the file, the institution, the account (which may be a new one), its columns (CSV) or statement
+// (OFX), a preview of every row with its choice, and one Import. The file and the choices are kept for the tab until
+// Import or Cancel.
 // Rows are redrawn one at a time, so that a category box in use stays.
 
 import { DATE_FORMATS, MAX_BYTES, mapRows, readBankFile } from '../bankfile.js';
-import { applyImport, planImport } from '../importing.js';
+import { findProfile, planImport } from '../importing.js';
+import { bitcoinAccount, importWithAccounts, matchAccount, typeFromFile } from '../importaccount.js';
 import {
   CLASS_WORDS, actionOf, chosen, dateChoices, itemFlags, itemMark, keptFile, moneyWords, sampleRows, startingProfile,
   tally, usableColumns, withColumn,
@@ -11,8 +13,10 @@ import {
 import { resolveName } from '../forms.js';
 import { searchCategories } from '../suggest.js';
 import { accountList, categoryLabels } from '../view.js';
+import { makeAccount } from '../schema.js';
 import { TYPE_NAMES, money } from '../wording.js';
 import { categoryBox } from './category.js';
+import { newAccountFields } from './newaccount.js';
 import { combo } from './combo.js';
 import { button, dialog, el, field, select } from './dom.js';
 import { warningBox, warningLines } from './records.js';
@@ -22,7 +26,7 @@ const UNDO_NOTE = 'One Undo in the list of unsaved changes takes back the whole 
   + 'writes to: there is none in a register never saved, or where Quick Save only downloads.';
 const COLUMNS = [['dateCol', 'Date'], ['payeeCol', 'Payee'], ['memoCol', 'Memo'], ['amountCol', 'Amount (one column)'],
   ['outflowCol', 'Money out column'], ['inflowCol', 'Money in column'], ['idCol', 'Bank ID'], ['statusCol', 'Status'],
-  ['categoryCol', 'Category']];
+  ['categoryCol', 'Category'], ['balanceCol', 'Balance after each row']];
 const ACTION_WORDS = { match: 'Match', add: 'Add as new', skip: 'Skip' };
 const FILE_TYPES = { CHECKING: 'Checking', SAVINGS: 'Savings', CREDITCARD: 'Credit card', CREDITLINE: 'Credit line', MONEYMRKT: 'Money market' };
 
@@ -30,7 +34,12 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const where = held => (held.line !== undefined ? `Line ${held.line}` : `Transaction ${held.index}`);
 
 export function importScreen(app) {
-  const blank = () => ({ institution: '', accountId: '', statement: null, profile: null, remembered: false, choices: {}, seen: [] });
+  // `typed`: the institution was typed or picked for this file. `picked`: so was the account (`accountId` 'new' is one
+  // to be made). Otherwise both follow the file.
+  const blank = () => ({
+    institution: '', typed: false, accountId: '', picked: false, why: '', statement: null, profile: null, remembered: false,
+    choices: {}, seen: [], account: {}, bitcoin: {},
+  });
   let file = app.imports.file();
   let state = { ...blank(), ...app.imports.state() };
   let fileKept = true;
@@ -43,13 +52,34 @@ export function importScreen(app) {
   let done = null;
   let importing = false;
   let limit = PAGE;
+  let heldLimit = PAGE;
   let onlyUndecided = false;
   const rowNodes = new Map();
+  // What the new-account fields came to: the accounts to make with the import.
+  let accounts = { why: '' };
 
   const keep = () => {
     kept = app.imports.setState(state) && fileKept;
   };
 
+  const newAccount = newAccountFields({
+    state: () => state,
+    changed: rows => {
+      if (rows) {
+        // A row recorded as a transfer has no category.
+        for (const item of plan?.items ?? []) {
+          const choice = item.row.bitcoin && state.choices[item.index];
+          if (choice) {
+            delete choice.categoryId;
+            delete choice.categoryText;
+          }
+        }
+        drawList();
+      }
+      keep();
+      drawFooter();
+    },
+  });
   const head = el('div', { class: 'register-head' }, el('a', { href: '#', class: 'back' }, '‹ Accounts'),
     el('div', { class: 'title' }, el('h2', {}, 'Import bank file')));
   const notice = el('p', { class: 'notice', role: 'status' });
@@ -66,7 +96,8 @@ export function importScreen(app) {
   });
   const footer = el('div', { class: 'import-end' });
   const result = el('div');
-  const work = el('div', {}, source, fileLine, columns, problem, summary, tools, list, more, footer);
+  const work = el('div', {}, source, columns, problem, summary, newAccount.bitcoinNode, tools, list, more,
+    footer);
   const node = el('section', { class: 'register importing' }, head, notice, result, work);
 
   // ---- where it goes
@@ -74,52 +105,53 @@ export function importScreen(app) {
   const institutions = () => [...new Set((app.data().importProfiles ?? []).filter(p => !p.deletedAt).map(p => p.institution))]
     .sort((a, b) => a.localeCompare(b));
 
-  async function newInstitution(typed) {
-    const name = el('input', { type: 'text', name: 'institutionName', autocomplete: 'off' });
-    name.value = typed.trim();
-    const made = await dialog({
-      title: 'New institution', action: 'Use this name', body: [field('Name', name)],
-      submit: say => {
-        if (name.value.trim()) return true;
-        say('Enter a name.');
-        return false;
-      },
-    });
-    return made ? name.value.trim() : null;
-  }
-
   // The name is settled: the columns remembered for it, if any, replace those on show.
   let settled = state.institution;
   function settle() {
     if (settled === state.institution) return;
     settled = state.institution;
-    if (file?.format !== 'csv' || !state.institution.trim()) return;
-    const start = startingProfile(app.data(), state.institution, file.table);
-    if (!start.remembered) return;
-    Object.assign(state, start);
-    startOver();
+    const start = file?.format === 'csv' && state.institution.trim()
+      && startingProfile(app.data(), state.institution, file.table);
+    if (start?.remembered) {
+      Object.assign(state, start);
+      startOver();
+    } else if (autoAccount()) startOver();
+    else drawGate();
+  }
+
+  // Chooses the account the file seems to be for, unless the user has chosen. True if that changed it.
+  function autoAccount() {
+    if (state.picked) return false;
+    const rows = readRows();
+    const statement = file?.format === 'ofx' ? file.statements[state.statement] : null;
+    const found = matchAccount(app.data(), {
+      institution: state.institution, type: state.account.type ?? typeFromFile(statement?.accountType),
+      rows: rows?.ok ? rows.rows : [],
+    });
+    state.why = found.why;
+    if (found.id === state.accountId) return false;
+    state.accountId = found.id;
+    state.choices = {};
+    state.seen = [];
+    return true;
   }
 
   const institution = combo({
     name: 'institution', label: 'Institution', value: state.institution,
-    options: typed => [
-      ...institutions().filter(name => name.toLowerCase().includes(typed.trim().toLowerCase())).map(label => ({ label })),
-      { label: 'New…', action: true },
-    ],
+    options: typed => institutions().filter(name => name.toLowerCase().includes(typed.trim().toLowerCase()))
+      .map(label => ({ label })),
     onType: typed => {
       state.institution = typed;
+      state.typed = true;
       keep();
       drawGate();
     },
-    onPick: async item => {
-      const name = item.action ? await newInstitution(institution.text.value) : item.label;
-      if (name) {
-        institution.set(name);
-        state.institution = name;
-        keep();
-        settle();
-        drawGate();
-      }
+    onPick: item => {
+      institution.set(item.label);
+      state.institution = item.label;
+      state.typed = true;
+      settle();
+      keep();
     },
     onLeave: settle,
   });
@@ -127,25 +159,30 @@ export function importScreen(app) {
   const account = select('accountId', [], '');
   account.addEventListener('change', () => {
     state.accountId = account.value;
+    state.picked = account.value !== '';
+    state.why = '';
     notice.textContent = '';
     startOver();
   });
   const fileInput = el('input', { type: 'file', name: 'bankFile', accept: '.csv,.ofx,.qfx,.qbo,.CSV,.OFX,.QFX,.QBO,.txt,text/csv', class: 'file-input' });
   const fileField = field('Bank file (CSV, OFX, QFX or QBO)', fileInput);
+  const whyAccount = el('p', { class: 'note' });
   const gateNote = el('p', { class: 'note' });
-  source.append(institution.node, field('Account', account), fileField, gateNote);
+  source.append(fileField, fileLine, institution.node, field('Account', account), whyAccount, newAccount.node, gateNote);
 
   function drawAccounts() {
     const open = accountList(app.data());
-    account.replaceChildren(el('option', { value: '' }, open.length ? 'Choose…' : 'Add an account first'),
-      ...open.map(a => el('option', { value: a.id }, `${a.name} (${TYPE_NAMES[a.type]})`)));
+    account.replaceChildren(...(open.length ? [el('option', { value: '' }, 'Choose…')] : []),
+      ...open.map(a => el('option', { value: a.id }, `${a.name} (${TYPE_NAMES[a.type]})`)),
+      el('option', { value: 'new' }, 'New account'));
     account.value = state.accountId;
+    whyAccount.textContent = state.why;
   }
 
   function drawGate() {
-    const ready = Boolean(state.institution.trim() && state.accountId);
-    fileInput.disabled = !ready;
-    gateNote.textContent = ready ? '' : 'Choose the institution and the account first.';
+    gateNote.textContent = !file ? 'Choose the bank’s file first.'
+      : !state.institution.trim() ? 'Enter the institution: the bank or company the file is from.'
+        : !state.accountId ? 'Choose the account.' : '';
     drawFooter();
   }
 
@@ -162,21 +199,37 @@ export function importScreen(app) {
       found = { ok: false, reason: 'That file could not be read.' };
     }
     file = found.ok ? keptFile(picked.name, found) : null;
-    state = { ...blank(), institution: state.institution, accountId: state.accountId };
+    const { institution: had, typed, accountId, picked: chose } = state;
+    state = { ...blank(), institution: had, typed, ...(chose && { accountId, picked: true }) };
     fileKept = app.imports.setFile(file);
     if (file?.format === 'ofx' && file.statements.length === 1) state.statement = 0;
+    // What the file says of its institution replaces one carried over from the last file, not one typed for this.
+    const said = !typed && file && institutionOf(file);
+    if (said) {
+      state.institution = said;
+      institution.set(said);
+    }
     if (file?.format === 'csv') Object.assign(state, startingProfile(app.data(), state.institution, file.table));
     settled = state.institution;
+    autoAccount();
     startOver();
     if (!found.ok) problem.textContent = `Nothing was read. ${found.reason}`;
     else if (!fileKept) notice.textContent = 'This browser cannot keep the preview over a reload. Finish it before leaving the page.';
   });
+
+  // An OFX file names it; a CSV layout remembered for one institution alone is taken to be that one's.
+  function institutionOf(found) {
+    if (found.format === 'ofx') return found.statements[0]?.org ?? '';
+    const known = institutions().filter(name => findProfile(app.data(), name, found.table.header));
+    return known.length === 1 ? known[0] : '';
+  }
 
   // The rows or the account changed: earlier choices are about something else.
   function startOver() {
     state.choices = {};
     state.seen = [];
     limit = PAGE;
+    heldLimit = PAGE;
     onlyUndecided = false;
     drawAll();
     keep();
@@ -210,6 +263,8 @@ export function importScreen(app) {
           `${statementWords(s)}: ${plural(s.rows.length + s.held.length, 'row')}`])], String(state.statement ?? ''));
         pick.addEventListener('change', () => {
           state.statement = pick.value === '' ? null : Number(pick.value);
+          state.account = {};
+          autoAccount();
           startOver();
         });
         lines.push(field('This file holds several statements. Which one?', pick));
@@ -217,8 +272,9 @@ export function importScreen(app) {
       const statement = file.statements[state.statement];
       if (statement) {
         const chosenAccount = app.data().accounts.find(a => a.id === state.accountId);
-        lines.push(el('p', { class: 'file-account' }, `The file is for: ${statementWords(statement)}. Importing into: ${
-          chosenAccount ? `${chosenAccount.name} (${TYPE_NAMES[chosenAccount.type]})` : 'no account chosen'}.`));
+        const into = state.accountId === 'new' ? 'a new account'
+          : chosenAccount ? `${chosenAccount.name} (${TYPE_NAMES[chosenAccount.type]})` : 'no account chosen';
+        lines.push(el('p', { class: 'file-account' }, `The file is for: ${statementWords(statement)}. Importing into: ${into}.`));
       }
     }
     fileLine.replaceChildren(...lines);
@@ -235,6 +291,7 @@ export function importScreen(app) {
     const names = usableColumns(table.header);
     const change = (next, name) => {
       state.profile = next;
+      autoAccount();
       startOver();
       columnsBox.querySelector(`[name=${name}]`)?.focus();
     };
@@ -272,15 +329,26 @@ export function importScreen(app) {
   function replan() {
     planned = app.data();
     plan = null;
-    if (state.accountId && !accountList(planned).some(a => a.id === state.accountId)) {
+    if (state.accountId && state.accountId !== 'new' && !accountList(planned).some(a => a.id === state.accountId)) {
       state.accountId = '';
+      state.picked = false;
       state.choices = {};
       state.seen = [];
       notice.textContent = 'That account is closed or gone. Choose another; the file is still here.';
     }
     read = readRows();
     if (!read?.ok || !state.accountId) return [];
-    const found = planImport(planned, state.accountId, read.rows);
+    let over = planned;
+    let into = state.accountId;
+    if (into === 'new') {
+      // Stands in for the account to be made, under the ID it will have, so that the rows can be looked at first.
+      into = state.account.id ??= crypto.randomUUID();
+      const standIn = makeAccount({
+        name: `new ${into}`, type: 'checking', openingBalanceCents: 0, openingDate: '1900-01-01',
+      }, new Date(), into);
+      over = { ...planned, accounts: [...planned.accounts, standIn] };
+    }
+    const found = planImport(over, into, read.rows);
     if (!found.ok) {
       problem.textContent = found.message;
       return [];
@@ -381,7 +449,7 @@ export function importScreen(app) {
     };
     if (item.choices.length === 1) return el('p', { class: 'note' }, 'Will be skipped.');
     // Nothing to weigh: a row that is added unless unticked, or a pending one left out unless ticked.
-    if (item.default === 'add' || item.row.pending) {
+    if (item.default === 'add' || item.row.pending || item.row.elsewhere) {
       const box = el('input', { type: 'checkbox', name: `row-${item.index}` });
       box.checked = action === 'add';
       box.addEventListener('change', () => set(box.checked ? 'add' : 'skip'));
@@ -412,9 +480,12 @@ export function importScreen(app) {
         item.target && el('div', { class: 'import-target' },
           el('span', { class: 'note' }, 'In the register: '), targetWords(item)),
         choicePart(item),
-        action === 'add' && categoryPart(item),
+        action === 'add' && (asTransfer(row) ? el('p', { class: 'note' }, 'A transfer: not spending or income.')
+          : categoryPart(item)),
       ].filter(Boolean));
   }
+
+  const asTransfer = row => row.bitcoin && !state.bitcoin.off && state.institution.trim();
 
   function redrawRow(item, focus) {
     const li = rowNodes.get(item.index);
@@ -440,8 +511,11 @@ export function importScreen(app) {
     more.textContent = `Show more (${shown.length - limit} not shown)`;
   }
 
+  // Rows that the buttons for all rows leave to be chosen one by one.
+  const onItsOwn = item => item.class === 'repeating' || item.class === 'reused-id';
+
   function bulk(action) {
-    for (const item of plan.items.filter(one => one.class !== 'repeating')) {
+    for (const item of plan.items.filter(one => !onItsOwn(one))) {
       if (actionOf(item, state.choices[item.index]) === null && item.choices.includes(action)) choiceOf(item.index).action = action;
     }
     keep();
@@ -455,9 +529,13 @@ export function importScreen(app) {
     if (!held.length) return null;
     return el('div', { class: 'warnings held' },
       el('p', {}, el('strong', {}, `${plural(held.length, 'row')} held back. ${held.length === 1 ? 'It' : 'They'} will not be imported.`)),
-      el('ul', {}, held.map(one => el('li', {}, `${where(one)}: ${one.reason} `,
+      el('ul', {}, held.slice(0, heldLimit).map(one => el('li', {}, `${where(one)}: ${one.reason} `,
         el('span', { class: 'note' }, one.cells ? one.cells.join(' | ')
-          : [one.dateText, one.payee, one.memo, one.amountText].filter(Boolean).join(' | '))))));
+          : [one.dateText, one.payee, one.memo, one.amountText].filter(Boolean).join(' | '))))),
+      ...(held.length > heldLimit ? [button(`Show more held rows (${held.length - heldLimit} not shown)`, () => {
+        heldLimit += PAGE;
+        drawSummary();
+      }, { class: 'button small' })] : []));
   }
 
   function drawSummary() {
@@ -485,23 +563,30 @@ export function importScreen(app) {
       drawList();
     });
     tools.replaceChildren(...[
-      open.some(item => item.class !== 'repeating' && item.choices.includes('match')) && button('Match all suggested', () => bulk('match'), { class: 'button small' }),
-      open.some(item => item.class !== 'repeating' && item.choices.includes('add')) && button('Add all as new', () => bulk('add'), { class: 'button small' }),
+      open.some(item => !onItsOwn(item) && item.choices.includes('match')) && button('Match all suggested', () => bulk('match'), { class: 'button small' }),
+      open.some(item => !onItsOwn(item) && item.choices.includes('add')) && button('Add all as new', () => bulk('add'), { class: 'button small' }),
       (open.length || onlyUndecided) && el('label', { class: 'check' }, only, `Show only undecided (${open.length})`),
     ].filter(Boolean));
     tools.setAttribute('class', 'actions');
   }
 
   function drawFooter() {
-    const cancel = (file || state.institution || state.accountId) && button('Cancel import', cancelImport);
+    const cancel = (file || state.institution || state.picked) && button('Cancel import', cancelImport);
+    accounts = newAccount.draw({
+      data: app.data(), plan, read,
+      statement: file?.format === 'ofx' ? file.statements[state.statement] : null,
+    });
     const found = plan && tally(plan.items, state.choices);
     const go = button('Import', run, { class: 'button primary', 'data-action': 'import' });
-    go.disabled = !found || !plan.items.length || found.undecided > 0 || found.badCategory > 0 || !state.institution.trim();
+    const adds = found && found.add > 0;
+    go.disabled = !found || !plan.items.length || found.undecided > 0 || found.badCategory > 0 || !state.institution.trim()
+      || Boolean(accounts.why) || (state.accountId === 'new' && !adds);
     const why = !file || !plan ? ''
       : !plan.items.length ? 'No rows can be imported.'
         : found.undecided ? `${plural(found.undecided, 'row still needs', 'rows still need')} a choice.`
           : found.badCategory ? `${plural(found.badCategory, 'row has', 'rows have')} category text that names no category.`
-            : !state.institution.trim() ? 'Enter the institution.' : '';
+            : !state.institution.trim() ? 'Enter the institution.'
+              : state.accountId === 'new' && !adds ? 'No row is being added, so there is no account to make.' : accounts.why;
     footer.replaceChildren(...[why && el('p', { class: 'problem why' }, why),
       file && el('p', { class: 'note' }, UNDO_NOTE),
       el('div', { class: 'actions' }, file && go, cancel)].filter(Boolean));
@@ -528,7 +613,9 @@ export function importScreen(app) {
     fileKept = true;
     kept = true;
     settled = '';
+    autoAccount();
     limit = PAGE;
+    heldLimit = PAGE;
     onlyUndecided = false;
     institution.set('');
   }
@@ -543,9 +630,6 @@ export function importScreen(app) {
     drawAll();
   }
 
-  const command = (data, input, now) => applyImport(data, input.plan, input.choices, now,
-    { profile: input.profile, importId: input.importId });
-
   async function run() {
     if (importing || !plan) return;
     const name = state.institution.trim();
@@ -557,27 +641,29 @@ export function importScreen(app) {
         institution: name, header: file.table.header, mapping: { ...state.profile, ...(read.ignoredIds && { idCol: undefined }) },
       } : { institution: name },
       importId: crypto.randomUUID(),
+      account: accounts.account ?? undefined,
+      bitcoin: accounts.bitcoin,
+      transferTo: accounts.transferTo,
     };
-    const accountId = state.accountId;
     const held = read.held.length;
     importing = true;
     notice.textContent = '';
     problem.textContent = '';
     let written;
     try {
-      written = await app.gateway.write(command, input, 'Importing…');
+      written = await app.gateway.write(importWithAccounts, input, 'Importing…');
     } finally {
       importing = false;
     }
     if (written.ok) {
       reset();
-      done = { ...written, accountId, held };
+      done = { ...written, held, institution: name, made: [input.account, input.bitcoin].filter(Boolean).map(one => one.id) };
       plan = null;
       drawDone();
       return;
     }
     // The screen's data is behind: read it again, so that what no longer applies is dropped.
-    if (['changed', 'bad-category', 'bad-account', 'closed-account'].includes(written.code)) {
+    if (['changed', 'bad-category', 'bad-account', 'closed-account', 'duplicate-name'].includes(written.code)) {
       await app.reload();
       notice.textContent = `Nothing was written. ${notice.textContent || 'The register has changed since the preview. Look at the rows again.'}`;
       return;
@@ -593,8 +679,10 @@ export function importScreen(app) {
     }
     const data = app.data();
     const name = data.accounts.find(a => a.id === done.accountId)?.name ?? 'the account';
+    const made = data.accounts.filter(a => done.made.includes(a.id)).map(a => a.name);
     result.replaceChildren(
-      el('p', { class: 'notice' }, `Imported into ${name}. Added: ${done.added}. Matched: ${done.matched}. Skipped: ${done.skipped}.${
+      el('p', { class: 'notice' }, `${made.length ? `New ${made.length === 1 ? 'account' : 'accounts'}: ${made.join(', ')}. ` : ''
+      }Imported into ${name}. Added: ${done.added}. Matched: ${done.matched}. Skipped: ${done.skipped}.${
         done.carried ? ` ID added to a replacing entry: ${done.carried}.` : ''}${
         done.amountsChanged ? ` Amounts changed to the bank’s: ${done.amountsChanged}.` : ''}${
         done.held ? ` Held back and not imported: ${done.held}.` : ''}`),
@@ -605,10 +693,21 @@ export function importScreen(app) {
       el('p', { class: 'note' }, UNDO_NOTE),
       el('div', { class: 'actions' }, el('a', { href: `#a/${done.accountId}`, class: 'button primary' }, 'Open the register'),
         button('Import another file', () => {
-          done = null;
-          drawDone();
+          startNext();
           drawAll();
+          keep();
         })));
+  }
+
+  // The next file is often from the same institution, so its name stays.
+  function startNext() {
+    const kept = done.institution;
+    done = null;
+    drawDone();
+    state = { ...blank(), institution: kept };
+    institution.set(kept);
+    settled = kept;
+    autoAccount();
   }
 
   // A button that asked for an import, maybe naming the account.
@@ -617,8 +716,7 @@ export function importScreen(app) {
     if (!asked) return false;
     app.importAsked = null;
     if (done) {
-      done = null;
-      drawDone();
+      startNext();
       // Everything is drawn afresh: nothing of the file just imported may stay.
       planned = null;
     }
@@ -629,6 +727,8 @@ export function importScreen(app) {
       notice.textContent = `An import into ${name} is under way. Import or cancel it first.`;
     } else {
       state.accountId = accountId;
+      state.picked = true;
+      state.why = '';
       state.choices = {};
       state.seen = [];
       keep();
@@ -641,6 +741,8 @@ export function importScreen(app) {
     if (importing) return true;
     const asked = take();
     if (done) return true;
+    // With nothing chosen and nothing to choose from, New account is what there is.
+    if (!state.picked && !state.accountId) autoAccount();
     if (planned === null) {
       drawAll();
       keep();

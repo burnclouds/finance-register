@@ -7,7 +7,7 @@ There are five steps. Move between them with the numbered buttons; skip any, and
 **Undo.** There is Undo only when the register has a saved file for **Quick Save** to compare with. Each step says whether there will be. If not, save the register to a file first. A Quick Save empties the list of unsaved changes, and with it the Undo.
 
 ## 1. Import
-Choose the year to learn from; it starts on the latest year with entries. Each account shows how many entries it has in that year and from which date to which. Press **Import a file** for an account, and **Back to budget setup** when you are done. **Add account** adds one that is missing.
+Choose the year to learn from; it starts on the latest year with entries. Each account shows how many entries it has in that year and from which date to which. Press **Import a file** for an account, and **Back to budget setup** when you are done. **Import a bank file** can make an account that is missing as it imports ([Importing](import.md)); **Add account** adds one by hand.
 
 ## 2. Transfers
 Money moved between your own accounts is listed as pairs: out of one, into another, within a few days. Tick the right ones and press the **Make … transfers** button. You are told first what a transfer cannot hold (a payee or a category), and it is left behind. Pairs that could go more than one way, or that have a category, start unticked. Reconciled entries are not paired. A loan payment with a charge is for the register. One Undo takes back the pairs made together; undo them before undoing the import they came from.
@@ -21,7 +21,7 @@ Subscriptions, bills and regular income found in your history, with how often, h
 A charge that comes once a year shows only once in one year of history, so it is not found here.
 
 ## 5. The proposed budget
-Each category shows what was spent or received, month by month. A category paid in most months gets a monthly amount; others a yearly one. You can switch, change the amount or **Leave this out**.
+Each category shows what was spent or received, month by month. A category paid in at least two thirds of the months on record, and in at least three, gets a monthly amount; others a yearly one. So rent paid in each of six months is offered monthly. You can switch, change the amount or **Leave this out**.
 
 - With less than a full year, choose whether to scale up or use what was there.
 - A category where one month dominates is pointed out. If it is a yearly bill, check the amount.

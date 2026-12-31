@@ -1,0 +1,755 @@
+{
+  "app": "finance-register",
+  "fileId": "fixture-tree",
+  "schemaVersion": 1,
+  "kitVersion": "0.4.0",
+  "accounts": [
+    {
+      "id": "aef978d6-d055-4b6d-b7cf-cebce35bcb96",
+      "createdAt": "2026-01-05T00:02:00.000Z",
+      "name": "Example Savings",
+      "type": "checking",
+      "updatedAt": "2026-01-05T00:02:00.000Z",
+      "openingBalanceCents": 100000,
+      "openingDate": "2026-01-01",
+      "openingUpdatedAt": "2026-01-05T00:02:00.000Z",
+      "status": "active",
+      "statusUpdatedAt": "2026-01-05T00:02:00.000Z"
+    },
+    {
+      "id": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "createdAt": "2026-01-05T00:01:00.000Z",
+      "name": "Example Checking",
+      "type": "checking",
+      "updatedAt": "2026-01-05T00:01:00.000Z",
+      "openingBalanceCents": 500000,
+      "openingDate": "2026-01-01",
+      "openingUpdatedAt": "2026-01-05T00:01:00.000Z",
+      "status": "active",
+      "statusUpdatedAt": "2026-01-05T00:01:00.000Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "647359a0-23ae-4c70-9dcc-f5667826d527",
+      "createdAt": "2026-01-05T00:10:00.000Z",
+      "kind": "income",
+      "rollover": false,
+      "archived": false,
+      "name": "Sample Pay",
+      "updatedAt": "2026-01-05T00:10:00.000Z"
+    },
+    {
+      "id": "8c3b3de4-b9c3-4cc2-8f0a-0a61ca1607ad",
+      "createdAt": "2026-01-05T00:07:00.000Z",
+      "kind": "expense",
+      "rollover": false,
+      "archived": true,
+      "name": "Sample Old",
+      "updatedAt": "2026-01-05T00:37:00.000Z"
+    },
+    {
+      "id": "92c5aeef-6702-4061-bfa1-0baecc522856",
+      "createdAt": "2026-01-05T00:03:00.000Z",
+      "kind": "expense",
+      "rollover": true,
+      "archived": false,
+      "name": "Sample Provisions",
+      "updatedAt": "2026-01-05T00:59:01.000Z"
+    },
+    {
+      "id": "939a2efe-22bd-4d17-9d8f-8e570bf83d7a",
+      "createdAt": "2026-01-05T00:09:00.000Z",
+      "kind": "expense",
+      "rollover": true,
+      "archived": false,
+      "name": "Sample Empty",
+      "updatedAt": "2026-01-05T00:09:00.000Z"
+    },
+    {
+      "id": "b130a74b-7078-4df1-8e9e-922d5ed723d9",
+      "createdAt": "2026-01-05T00:06:00.000Z",
+      "kind": "expense",
+      "rollover": true,
+      "archived": false,
+      "name": "Sample Hobby",
+      "updatedAt": "2026-01-05T00:06:00.000Z"
+    },
+    {
+      "id": "b69588cd-5df4-4e65-b5f0-6cb9fe317425",
+      "createdAt": "2026-01-05T00:08:00.000Z",
+      "kind": "expense",
+      "rollover": false,
+      "archived": false,
+      "name": "Sample Gone Again",
+      "updatedAt": "2026-01-05T00:38:00.000Z",
+      "deletedAt": "2026-01-05T00:39:00.000Z"
+    },
+    {
+      "id": "dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "createdAt": "2026-01-05T00:04:00.000Z",
+      "kind": "expense",
+      "rollover": true,
+      "archived": false,
+      "name": "Sample Dining",
+      "updatedAt": "2026-01-05T01:03:01.000Z"
+    },
+    {
+      "id": "e85a14f5-8c42-48f9-a1e8-28aa57359200",
+      "createdAt": "2026-01-05T00:05:00.000Z",
+      "kind": "expense",
+      "rollover": true,
+      "archived": true,
+      "name": "Sample Fun",
+      "updatedAt": "2026-01-05T01:04:01.000Z"
+    }
+  ],
+  "annualBudgets": [
+    {
+      "id": "ab:2026:dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "createdAt": "2026-01-05T00:14:00.000Z",
+      "remainderMonth": 3,
+      "annualCents": 120007,
+      "updatedAt": "2026-01-05T00:14:00.000Z"
+    }
+  ],
+  "budgetMonths": [
+    {
+      "id": "bm:2026-01:647359a0-23ae-4c70-9dcc-f5667826d527",
+      "createdAt": "2026-01-05T00:18:00.000Z",
+      "budgetedCents": 300000,
+      "updatedAt": "2026-01-05T00:18:00.000Z"
+    },
+    {
+      "id": "bm:2026-01:8c3b3de4-b9c3-4cc2-8f0a-0a61ca1607ad",
+      "createdAt": "2026-01-05T00:17:00.000Z",
+      "budgetedCents": 3000,
+      "updatedAt": "2026-01-05T00:17:00.000Z"
+    },
+    {
+      "id": "bm:2026-01:92c5aeef-6702-4061-bfa1-0baecc522856",
+      "createdAt": "2026-01-05T00:11:00.000Z",
+      "budgetedCents": 45000,
+      "covers": [
+        "96d69cec-4f88-46ce-90ac-d9d3afa02e2a"
+      ],
+      "updatedAt": "2026-01-05T00:26:00.000Z"
+    },
+    {
+      "id": "bm:2026-01:dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "createdAt": "2026-01-05T00:26:00.000Z",
+      "budgetedCents": 5000,
+      "covers": [
+        "96d69cec-4f88-46ce-90ac-d9d3afa02e2a"
+      ],
+      "updatedAt": "2026-01-05T00:26:00.000Z"
+    },
+    {
+      "id": "bm:2026-02:647359a0-23ae-4c70-9dcc-f5667826d527",
+      "createdAt": "2026-01-05T00:19:00.000Z",
+      "budgetedCents": 300000,
+      "updatedAt": "2026-01-05T00:19:00.000Z"
+    },
+    {
+      "id": "bm:2026-02:92c5aeef-6702-4061-bfa1-0baecc522856",
+      "createdAt": "2026-01-05T00:12:00.000Z",
+      "budgetedCents": 39900,
+      "covers": [
+        "4e2b2ae0-68df-4961-b439-4bd0aa57d58a"
+      ],
+      "updatedAt": "2026-01-05T00:32:00.000Z"
+    },
+    {
+      "id": "bm:2026-02:939a2efe-22bd-4d17-9d8f-8e570bf83d7a",
+      "createdAt": "2026-01-05T00:32:00.000Z",
+      "budgetedCents": 100,
+      "covers": [
+        "4e2b2ae0-68df-4961-b439-4bd0aa57d58a"
+      ],
+      "updatedAt": "2026-01-05T00:32:00.000Z",
+      "deletedAt": "2026-01-05T00:33:00.000Z"
+    },
+    {
+      "id": "bm:2026-02:dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "createdAt": "2026-01-05T00:29:00.000Z",
+      "budgetedCents": 6000,
+      "covers": [
+        "6550eafc-451c-4f84-b2ae-d7d7641b2aa4"
+      ],
+      "updatedAt": "2026-01-05T00:29:00.000Z"
+    },
+    {
+      "id": "bm:2026-02:e85a14f5-8c42-48f9-a1e8-28aa57359200",
+      "createdAt": "2026-01-05T00:16:00.000Z",
+      "budgetedCents": 9000,
+      "covers": [
+        "6550eafc-451c-4f84-b2ae-d7d7641b2aa4"
+      ],
+      "updatedAt": "2026-01-05T00:29:00.000Z",
+      "deletedAt": "2026-01-05T00:30:00.000Z"
+    },
+    {
+      "id": "bm:2026-03:92c5aeef-6702-4061-bfa1-0baecc522856",
+      "createdAt": "2026-01-05T00:13:00.000Z",
+      "budgetedCents": 47000,
+      "covers": [
+        "b3b971f3-93ab-4e35-8496-18ae060d6198",
+        "8e29f2ef-be9b-4618-b86a-c428c94d3c40"
+      ],
+      "typedAt": "2026-01-05T00:36:00.000Z",
+      "updatedAt": "2026-01-05T00:36:00.000Z"
+    },
+    {
+      "id": "bm:2026-03:b130a74b-7078-4df1-8e9e-922d5ed723d9",
+      "createdAt": "2026-01-05T00:28:00.000Z",
+      "budgetedCents": 2500,
+      "covers": [
+        "b3b971f3-93ab-4e35-8496-18ae060d6198"
+      ],
+      "updatedAt": "2026-01-05T00:28:00.000Z"
+    },
+    {
+      "id": "bm:2026-03:dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "createdAt": "2026-01-05T00:35:00.000Z",
+      "budgetedCents": 7007,
+      "covers": [
+        "8e29f2ef-be9b-4618-b86a-c428c94d3c40"
+      ],
+      "updatedAt": "2026-01-05T00:35:00.000Z"
+    },
+    {
+      "id": "bm:2026-04:dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "createdAt": "2026-01-05T00:15:00.000Z",
+      "budgetedCents": 25000,
+      "updatedAt": "2026-01-05T00:15:00.000Z"
+    },
+    {
+      "id": "bm:2026-05:92c5aeef-6702-4061-bfa1-0baecc522856",
+      "createdAt": "2026-01-05T00:49:00.000Z",
+      "budgetedCents": 49000,
+      "covers": [
+        "ba169a08-c626-44d8-bf4d-3b98a2e28532"
+      ],
+      "updatedAt": "2026-01-05T00:56:00.000Z"
+    },
+    {
+      "id": "bm:2026-05:b130a74b-7078-4df1-8e9e-922d5ed723d9",
+      "createdAt": "2026-01-05T00:52:00.000Z",
+      "budgetedCents": 2000,
+      "covers": [
+        "ba169a08-c626-44d8-bf4d-3b98a2e28532"
+      ],
+      "updatedAt": "2026-01-05T00:56:00.000Z"
+    },
+    {
+      "id": "bm:2026-05:dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "createdAt": "2026-01-05T00:50:00.000Z",
+      "budgetedCents": 1000,
+      "updatedAt": "2026-01-05T00:50:00.000Z"
+    },
+    {
+      "id": "bm:2026-05:e85a14f5-8c42-48f9-a1e8-28aa57359200",
+      "createdAt": "2026-01-05T00:51:00.000Z",
+      "budgetedCents": 2000,
+      "covers": [
+        "79c5650d-37d4-4742-9529-b3de32d917a0"
+      ],
+      "updatedAt": "2026-01-05T00:55:00.000Z"
+    },
+    {
+      "id": "bm:2026-06:92c5aeef-6702-4061-bfa1-0baecc522856",
+      "createdAt": "2026-01-05T01:05:01.000Z",
+      "updatedAt": "2026-01-05T01:05:01.000Z",
+      "budgetedCents": 200
+    }
+  ],
+  "budgetCovers": [
+    {
+      "id": "4e2b2ae0-68df-4961-b439-4bd0aa57d58a",
+      "createdAt": "2026-01-05T00:32:00.000Z",
+      "month": "2026-02",
+      "fromCategoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+      "toCategoryId": "939a2efe-22bd-4d17-9d8f-8e570bf83d7a",
+      "amountCents": 100,
+      "toUnset": true,
+      "updatedAt": "2026-01-05T00:32:00.000Z"
+    },
+    {
+      "id": "6550eafc-451c-4f84-b2ae-d7d7641b2aa4",
+      "createdAt": "2026-01-05T00:29:00.000Z",
+      "month": "2026-02",
+      "fromCategoryId": "dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "toCategoryId": "e85a14f5-8c42-48f9-a1e8-28aa57359200",
+      "amountCents": 4000,
+      "updatedAt": "2026-01-05T00:29:00.000Z"
+    },
+    {
+      "id": "79c5650d-37d4-4742-9529-b3de32d917a0",
+      "createdAt": "2026-01-05T00:55:00.000Z",
+      "updatedAt": "2026-01-05T00:55:00.000Z",
+      "month": "2026-05",
+      "fromCategoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+      "toCategoryId": "e85a14f5-8c42-48f9-a1e8-28aa57359200",
+      "amountCents": 1000
+    },
+    {
+      "id": "8e29f2ef-be9b-4618-b86a-c428c94d3c40",
+      "createdAt": "2026-01-05T00:35:00.000Z",
+      "month": "2026-03",
+      "fromCategoryId": "dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "toCategoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+      "amountCents": 3000,
+      "updatedAt": "2026-01-05T00:35:00.000Z"
+    },
+    {
+      "id": "96d69cec-4f88-46ce-90ac-d9d3afa02e2a",
+      "createdAt": "2026-01-05T00:26:00.000Z",
+      "month": "2026-01",
+      "fromCategoryId": "dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "toCategoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+      "amountCents": 5000,
+      "updatedAt": "2026-01-05T00:26:00.000Z"
+    },
+    {
+      "id": "b3b971f3-93ab-4e35-8496-18ae060d6198",
+      "createdAt": "2026-01-05T00:28:00.000Z",
+      "month": "2026-03",
+      "fromCategoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+      "toCategoryId": "b130a74b-7078-4df1-8e9e-922d5ed723d9",
+      "amountCents": 2500,
+      "toUnset": true,
+      "updatedAt": "2026-01-05T00:28:00.000Z"
+    },
+    {
+      "id": "ba169a08-c626-44d8-bf4d-3b98a2e28532",
+      "createdAt": "2026-01-05T00:56:00.000Z",
+      "updatedAt": "2026-01-05T00:56:00.000Z",
+      "month": "2026-05",
+      "fromCategoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+      "toCategoryId": "b130a74b-7078-4df1-8e9e-922d5ed723d9",
+      "amountCents": 1000
+    }
+  ],
+  "entries": [
+    {
+      "id": "02d68f04-86cb-4bf6-a4bd-9661d0020051",
+      "createdAt": "2026-01-05T00:23:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "8c3b3de4-b9c3-4cc2-8f0a-0a61ca1607ad",
+          "amountCents": -1000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-01-13",
+      "amountCents": -1000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:23:00.000Z"
+    },
+    {
+      "id": "2b9353d6-7d83-47ec-8661-1e8693ea633b",
+      "createdAt": "2026-01-05T00:20:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+          "amountCents": -45000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-01-10",
+      "amountCents": -45000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:20:00.000Z"
+    },
+    {
+      "id": "40930ac1-7513-4516-be86-551f0deb9c8d",
+      "createdAt": "2026-01-05T00:27:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "b130a74b-7078-4df1-8e9e-922d5ed723d9",
+          "amountCents": -2500,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-03-05",
+      "amountCents": -2500,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:27:00.000Z"
+    },
+    {
+      "id": "6a57c6eb-a94d-4650-842e-99f7325f70f0",
+      "createdAt": "2026-01-05T00:44:00.000Z",
+      "payee": "Reconciliation adjustment",
+      "memo": "Invented difference",
+      "splits": [],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-02-28",
+      "amountCents": -497766,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:44:00.000Z",
+      "status": "cleared",
+      "statusBasis": "97e596cb7a9b1100",
+      "statusUpdatedAt": "2026-01-05T00:44:00.000Z"
+    },
+    {
+      "id": "7d80810d-f42f-49f2-a3be-7fa31dd4cd3b",
+      "createdAt": "2026-01-05T00:54:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "b130a74b-7078-4df1-8e9e-922d5ed723d9",
+          "amountCents": -2000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-05-02",
+      "amountCents": -2000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:54:00.000Z"
+    },
+    {
+      "id": "933ad891-8f0a-4476-86e0-8a4840e92ce4",
+      "createdAt": "2026-01-05T00:31:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "939a2efe-22bd-4d17-9d8f-8e570bf83d7a",
+          "amountCents": -1500,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-02-07",
+      "amountCents": -1500,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:31:00.000Z"
+    },
+    {
+      "id": "9417cf8f-691e-40a8-af52-e645cdbd3835",
+      "createdAt": "2026-01-05T00:25:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-03-03",
+      "amountCents": -777,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:25:00.000Z"
+    },
+    {
+      "id": "aef31e14-e257-4faf-bdcc-515681d38d38",
+      "createdAt": "2026-01-05T00:24:00.000Z",
+      "payee": "Sample Employer",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "647359a0-23ae-4c70-9dcc-f5667826d527",
+          "amountCents": 300000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-01-02",
+      "amountCents": 300000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:24:00.000Z"
+    },
+    {
+      "id": "c433f45f-1964-4041-9c0a-f8caca1aea02",
+      "createdAt": "2026-01-05T00:21:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "dd6f5598-7179-4057-90a8-dfc15f54af1d",
+          "amountCents": -4000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-02-11",
+      "amountCents": -4000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:21:00.000Z"
+    },
+    {
+      "id": "d0d9ac66-f2c2-4754-b666-f550d0cac3a2",
+      "createdAt": "2026-01-05T00:40:00.000Z",
+      "memo": "",
+      "chargeCents": 250,
+      "fromAccountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "toAccountId": "aef978d6-d055-4b6d-b7cf-cebce35bcb96",
+      "amountCents": 20000,
+      "date": "2026-02-15",
+      "chargeCategoryId": "dd6f5598-7179-4057-90a8-dfc15f54af1d",
+      "type": "transfer",
+      "updatedAt": "2026-01-05T00:40:00.000Z"
+    },
+    {
+      "id": "d4f9bd80-c0cd-4168-b4d7-888ff84ab67f",
+      "createdAt": "2026-01-05T00:34:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+          "amountCents": -120000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-03-06",
+      "amountCents": -120000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:34:00.000Z"
+    },
+    {
+      "id": "d50034c3-b36e-4600-bb7a-37a39d4c727d",
+      "createdAt": "2026-01-05T00:41:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "92c5aeef-6702-4061-bfa1-0baecc522856",
+          "amountCents": -1234,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-01-20",
+      "amountCents": -1234,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:41:00.000Z",
+      "status": "reconciled",
+      "statusBasis": "85a594bf491272f5",
+      "statusUpdatedAt": "2026-01-05T00:43:00.000Z"
+    },
+    {
+      "id": "ddbc66a2-d233-4bdc-8eb6-f667f3992164",
+      "createdAt": "2026-01-05T00:53:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "e85a14f5-8c42-48f9-a1e8-28aa57359200",
+          "amountCents": -2000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-05-02",
+      "amountCents": -2000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:53:00.000Z"
+    },
+    {
+      "id": "ddbdbff6-a4f6-4511-904e-b2ff3855ee1b",
+      "createdAt": "2026-01-05T00:22:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "e85a14f5-8c42-48f9-a1e8-28aa57359200",
+          "amountCents": -9000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-02-12",
+      "amountCents": -9000,
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:22:00.000Z"
+    },
+    {
+      "id": "imp:[\"af0cade4-1eb7-4c1e-a917-132b39d79676\",\"bank\",\"F-1\",-1500,1,1]",
+      "createdAt": "2026-01-05T00:45:00.000Z",
+      "type": "entry",
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-03-02",
+      "payee": "Sample Cafe",
+      "memo": "",
+      "amountCents": -1500,
+      "splits": [],
+      "updatedAt": "1970-01-01T00:00:00.001Z",
+      "fitid": "F-1",
+      "fitidCents": -1500,
+      "fitidAccountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "fitidUpdatedAt": "2026-01-05T00:45:00.000Z",
+      "imports": [
+        {
+          "id": "import-1",
+          "made": true
+        }
+      ],
+      "importUpdatedAt": "2026-01-05T00:45:00.000Z",
+      "status": "cleared",
+      "statusBasis": "6cff57d4dbdaf4dd",
+      "statusUpdatedAt": "1970-01-01T00:00:00.001Z",
+      "postedDate": "2026-03-02",
+      "postedUpdatedAt": "1970-01-01T00:00:00.001Z"
+    },
+    {
+      "id": "imp:[\"af0cade4-1eb7-4c1e-a917-132b39d79676\",\"bank\",\"F-1\",-1500,2,1]",
+      "createdAt": "2026-01-05T00:45:00.000Z",
+      "type": "entry",
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-03-09",
+      "payee": "Sample Cafe",
+      "memo": "",
+      "amountCents": -1500,
+      "splits": [],
+      "updatedAt": "1970-01-01T00:00:00.001Z",
+      "fitid": "F-1",
+      "fitidCents": -1500,
+      "fitidAccountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "fitidUpdatedAt": "2026-01-05T00:45:00.000Z",
+      "imports": [
+        {
+          "id": "import-1",
+          "made": true
+        }
+      ],
+      "importUpdatedAt": "2026-01-05T00:45:00.000Z",
+      "status": "cleared",
+      "statusBasis": "0b84443f9204fd06",
+      "statusUpdatedAt": "1970-01-01T00:00:00.001Z",
+      "postedDate": "2026-03-09",
+      "postedUpdatedAt": "1970-01-01T00:00:00.001Z"
+    },
+    {
+      "id": "imp:[\"af0cade4-1eb7-4c1e-a917-132b39d79676\",\"bank\",\"app-row:2026-03-10:-900:1:f89c9cf070c8baf2\",-900,1,1]",
+      "createdAt": "2026-01-05T00:45:00.000Z",
+      "type": "entry",
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-03-10",
+      "payee": "Sample Kiosk",
+      "memo": "",
+      "amountCents": -900,
+      "splits": [],
+      "updatedAt": "1970-01-01T00:00:00.001Z",
+      "txId": "app-row:2026-03-10:-900:1:f89c9cf070c8baf2",
+      "txIdCents": -900,
+      "txIdAccountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "txIdUpdatedAt": "2026-01-05T00:45:00.000Z",
+      "imports": [
+        {
+          "id": "import-1",
+          "made": true
+        }
+      ],
+      "importUpdatedAt": "2026-01-05T00:45:00.000Z",
+      "status": "cleared",
+      "statusBasis": "414dc5e22ecc8c5d",
+      "statusUpdatedAt": "1970-01-01T00:00:00.001Z",
+      "postedDate": "2026-03-10",
+      "postedUpdatedAt": "1970-01-01T00:00:00.001Z"
+    },
+    {
+      "id": "rec:8f3bdf71-8bdd-4270-9010-074a5a0e5f2c:2026-02-01",
+      "createdAt": "2026-01-05T00:47:00.000Z",
+      "payee": "Sample Rent",
+      "memo": "",
+      "splits": [],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "amountCents": -90000,
+      "date": "2026-02-01",
+      "type": "entry",
+      "updatedAt": "2026-01-05T00:47:00.000Z"
+    },
+    {
+      "id": "rec:8f3bdf71-8bdd-4270-9010-074a5a0e5f2c:2026-03-01",
+      "createdAt": "2026-01-05T00:48:00.000Z",
+      "payee": "Sample Rent",
+      "memo": "",
+      "splits": [],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "amountCents": -90000,
+      "date": "2026-03-01",
+      "type": "entry",
+      "updatedAt": "1970-01-01T00:00:00.001Z",
+      "deletedAt": "1970-01-01T00:00:00.001Z"
+    },
+    {
+      "id": "20de0541-28b2-4396-9847-0c92afd615c4",
+      "createdAt": "2026-01-05T00:59:00.000Z",
+      "updatedAt": "2026-01-05T00:59:00.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "e85a14f5-8c42-48f9-a1e8-28aa57359200",
+          "amountCents": -3000,
+          "memo": ""
+        }
+      ],
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "date": "2026-05-03",
+      "amountCents": -3000,
+      "type": "entry"
+    }
+  ],
+  "statementCheckpoints": [
+    {
+      "id": "f0a5a716-d19a-4691-b2b4-15816884aca0",
+      "createdAt": "2026-01-05T00:43:00.000Z",
+      "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+      "statementDate": "2026-01-31",
+      "endingBalanceCents": 498766,
+      "reconciledAt": "2026-01-05T00:43:00.000Z",
+      "entryIds": [
+        "d50034c3-b36e-4600-bb7a-37a39d4c727d"
+      ],
+      "updatedAt": "2026-01-05T00:43:00.000Z"
+    }
+  ],
+  "recurringRules": [
+    {
+      "id": "8f3bdf71-8bdd-4270-9010-074a5a0e5f2c",
+      "createdAt": "2026-01-05T00:46:00.000Z",
+      "active": true,
+      "frequency": "monthlyDate",
+      "interval": 1,
+      "anchorDate": "2026-02-01",
+      "nextDueDate": "2026-02-01",
+      "template": {
+        "type": "entry",
+        "accountId": "af0cade4-1eb7-4c1e-a917-132b39d79676",
+        "payee": "Sample Rent",
+        "amountCents": -90000,
+        "splits": []
+      },
+      "updatedAt": "2026-01-05T00:46:00.000Z",
+      "pattern": {
+        "frequency": "monthlyDate",
+        "interval": 1,
+        "anchorDate": "2026-02-01",
+        "days": [
+          1
+        ],
+        "weekend": "keep",
+        "endRule": {
+          "type": "never"
+        }
+      },
+      "scheduleUpdatedAt": "2026-01-05T00:46:00.000Z"
+    }
+  ],
+  "importProfiles": [],
+  "aliases": [],
+  "settings": {
+    "weekStart": "sunday",
+    "updatedAt": "1970-01-01T00:00:00.000Z"
+  }
+}

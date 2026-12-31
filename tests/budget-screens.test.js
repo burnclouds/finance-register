@@ -241,18 +241,16 @@ test('leaving the year review asks before dropping what was chosen', async () =>
   assert.ok(buttonNamed(s.root, 'Year review'));
 });
 
-test('copying a monthly line lists the months, and asks about one changed after a cover', async () => {
+test('copying a monthly line lists the months, and asks about one with a cover inside its amount', async () => {
   const s = await page();
   const treats = (await s.ok(R.addCategory, { name: 'Sample Treats' })).id;
   const year = thisYear;
   await s.ok(R.setMonthBudget, { categoryId: treats, month: `${year}-03`, cents: 500 });
   await s.ok(R.setMonthBudget, { categoryId: treats, month: `${year}-07`, cents: 700 });
-  await s.ok(R.addEntry, { accountId: s.account, date: `${year}-03-02`, amountCents: -100000, categoryId: s.food });
-  const before = (await s.data());
-  const short = -budgetView(before, `${year}-03`).expense.rows.find(r => r.id === s.food).line.remainingCents;
-  assert.ok(short > 0);
-  await s.ok(R.coverOverspend,
-    { month: `${year}-03`, targetId: s.food, sourceId: treats, cents: 200, shortfallCents: short });
+  // A cover as version 1 left it, already inside the amount.
+  await s.ok((data, input, at) => ({ ok: true,
+    data: { ...data, budgetCovers: [...data.budgetCovers, S.makeBudgetCover(input, at)] } }),
+  { month: `${year}-03`, fromCategoryId: treats, toCategoryId: s.food, amountCents: 200, inAmounts: true });
   await s.ok(R.setMonthBudget, { categoryId: treats, month: `${year}-03`, cents: 50 });
   click(buttonNamed(s.root, 'Year review'));
   await settle(() => buttonNamed(s.root, 'Show what would change'));
@@ -300,4 +298,66 @@ test('data stored before covers were recorded is not reported as short of anythi
   await settle();
   assert.ok(root.querySelector('.accounts'));
   assert.doesNotMatch(root.textContent, /missing its list/);
+});
+
+test('the month window holds the amount before covers, saves nothing untouched, and takes a cover back', async () => {
+  const s = await page();
+  const treats = (await s.ok(R.addCategory, { name: 'Sample Treats' })).id;
+  await s.ok(R.setMonthBudget, { categoryId: s.food, month: thisMonth, cents: 1000 });
+  await s.ok(R.setMonthBudget, { categoryId: treats, month: thisMonth, cents: 5000 });
+  await s.ok(R.coverOverspend,
+    { month: thisMonth, targetId: s.food, sourceId: treats, cents: 1500, shortfallCents: 1500 });
+  // Read again from the store, as the year review does.
+  click(buttonNamed(s.root, 'Year review'));
+  await settle(() => buttonNamed(s.root, 'Back to months'));
+  click(buttonNamed(s.root, 'Back to months'));
+  await settle(() => row(s, treats)?.querySelector('.figures'));
+  const open = async () => {
+    click(buttonNamed(row(s, s.food), 'Change amount'));
+    await settle(() => dialogBox());
+  };
+  await open();
+  assert.equal(box('monthCents').value, '10.00');
+  assert.match(dialogBox().textContent, /\+\$15\.00 from Sample Treats/);
+  const before = await s.data();
+  await submit('Set amount');
+  assert.deepEqual(await s.data(), before);
+
+  await open();
+  type(box('monthCents'), '12');
+  click(buttonNamed(dialogBox(), 'Take back'));
+  await settle(() => !/Sample Treats/.test(dialogBox().textContent));
+  // What is typed stays.
+  assert.equal(box('monthCents').value, '12');
+  await submit('Set amount');
+  const after = budgetView(await s.data(), thisMonth).expense.rows;
+  assert.deepEqual([s.food, treats].map(id => after.find(r => r.id === id).line.budgetedCents), [1200, 5000]);
+});
+
+test('a line budgeted by the year shows its covers and Take back without changing what the window is for', async () => {
+  const s = await page();
+  const treats = (await s.ok(R.addCategory, { name: 'Sample Treats' })).id;
+  await s.ok(R.setYearBudget, { categoryId: s.food, year: thisYear, cents: 12000 });
+  await s.ok(R.setYearBudget, { categoryId: treats, year: thisYear, cents: 60000 });
+  await s.ok(R.coverOverspend,
+    { month: thisMonth, targetId: s.food, sourceId: treats, cents: 1500, shortfallCents: 1500 });
+  click(buttonNamed(s.root, 'Year review'));
+  await settle(() => buttonNamed(s.root, 'Back to months'));
+  click(buttonNamed(s.root, 'Back to months'));
+  await settle(() => row(s, treats)?.querySelector('.figures'));
+  click(buttonNamed(row(s, s.food), 'Change amount'));
+  await settle(() => dialogBox());
+  assert.equal(box('scope').value, 'year');
+  const take = buttonNamed(dialogBox(), 'Take back');
+  assert.ok(take);
+  for (let node = take; node; node = node.parentElement) assert.ok(!node.hidden, 'Take back is shown');
+  const before = await s.data();
+  await submit('Set amount');
+  assert.deepEqual(await s.data(), before);
+
+  click(buttonNamed(row(s, s.food), 'Change amount'));
+  await settle(() => dialogBox());
+  click(buttonNamed(dialogBox(), 'Take back'));
+  await settle(() => !buttonNamed(dialogBox(), 'Take back'));
+  assert.ok(dialogBox().contains(document.activeElement), 'the focus stays in the window');
 });

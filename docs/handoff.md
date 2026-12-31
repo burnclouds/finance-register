@@ -2,6 +2,13 @@
 
 ## Open
 
+- [Slice 12, the register is this tax year](handoff/slice-12-2026-12-30.md): built; all tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed.
+- [Slice 11, account made while importing, payment-app export](handoff/slice-11-2026-12-30.md): built; all 981 tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed.
+
+- [Slice 10, budget chart, CSV export, printing](handoff/slice-10-2026-12-30.md): built; all tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed.
+
+- [Slice 9 task 2, file format 2](handoff/slice-9-format-2026-12-30.md): built; two named tests wait for task 3. Not committed, not reviewed. **Do not deploy before task 3.** Next: task 3.
+
 - [Slice 7 task 3, budget setup screens](handoff/slice-7-task3-2026-12-30.md): built; named tests pass; headless Chromium at 320 px. Not committed, not reviewed.
 
 - [Slice 7 task 2, no double counting between repeating items and imports](handoff/slice-7-task2-2026-12-30.md): built; its covering tests pass; no browser check. Not committed, not reviewed.
@@ -27,14 +34,14 @@
 
 - **Review status (owner, 2026-12-29):** none of Slice 3 tasks 1 to 5 or the closed-accounts change has been reviewed. The owner paused reviews until the implementation is solid. The full test sweep has not been run on the final tree; it is run only before a commit, and only after asking. After any change in `app/`, run `node tools/sw-version.mjs`. Real file pickers and real Google are untried.
 
-- [Start new, Open another, Remove data](handoff/leave-register-2026-12-29.md): committed in e459dfe; independently reviewed, findings fixed (see review fixes below).
-- [New-entry window and locked Transfer category](handoff/new-entry-popup-2026-12-29.md): committed in e459dfe; independently reviewed, findings fixed (see review fixes below). Open for the owner: an existing "Transfer" category can still be used on ordinary entries (not on charges); Slice 4 must decide how to budget it.
+- [Start new, Open another, Remove data](handoff/leave-register-2026-12-29.md): committed in bc6a00f; independently reviewed, findings fixed (see review fixes below).
+- [New-entry window and locked Transfer category](handoff/new-entry-popup-2026-12-29.md): committed in bc6a00f; independently reviewed, findings fixed (see review fixes below). Open for the owner: an existing "Transfer" category can still be used on ordinary entries (not on charges); Slice 4 must decide how to budget it.
 
-- [Transfer quick search](handoff/transfer-search-2026-12-29.md): committed in e459dfe; independently reviewed, findings fixed (see review fixes below).
+- [Transfer quick search](handoff/transfer-search-2026-12-29.md): committed in bc6a00f; independently reviewed, findings fixed (see review fixes below).
 
-- [Review fixes: leaving, new entry, transfers](handoff/fix-review-c-2026-12-29.md): five fixes, committed in e459dfe; the fixes themselves are not re-reviewed, and real pickers are untried. Open: a picked payee is not remembered over a reload or **Put it back**; the lost-account notes hold the sentence, not the account, so after a reopen the window still says it is closed until an account or payee is chosen; if the other account closes while a charge box is being typed in, the box and focus go.
+- [Review fixes: leaving, new entry, transfers](handoff/fix-review-c-2026-12-29.md): five fixes, committed in bc6a00f; the fixes themselves are not re-reviewed, and real pickers are untried. Open: a picked payee is not remembered over a reload or **Put it back**; the lost-account notes hold the sentence, not the account, so after a reopen the window still says it is closed until an account or payee is chosen; if the other account closes while a charge box is being typed in, the box and focus go.
 
-- [Reviews of 3B-1, 3A2, Slice 2](handoff/review-3b1-3a2-slice2-2026-12-29.md): the must-fix and should-fix items are fixed (committed in e459dfe; fixes not re-reviewed by a subagent). Minor items still open: account names differing only in inner spaces are not matched as the same name in `view.js` (`nameKey`), so a payee is not made a transfer (`forms.js` does collapse them); Update does nothing, silently, while a save is queued (`ui/entryform.js`). A third, the stale "is closed" reason in `ui/failed.js`, looks fixed in the code but has no test; check it.
+- [Reviews of 3B-1, 3A2, Slice 2](handoff/review-3b1-3a2-slice2-2026-12-29.md): the must-fix and should-fix items are fixed (committed in bc6a00f; fixes not re-reviewed by a subagent). Minor items still open: account names differing only in inner spaces are not matched as the same name in `view.js` (`nameKey`), so a payee is not made a transfer (`forms.js` does collapse them); Update does nothing, silently, while a save is queued (`ui/entryform.js`). A third, the stale "is closed" reason in `ui/failed.js`, looks fixed in the code but has no test; check it.
 
 - [Slice 3 task 3B-1](handoff/slice-3b1-2026-12-29.md): Open, Quick Save, Save as and Save a copy built and reviewed (the review is above); committed. Real file pickers are untried.
 
@@ -60,7 +67,15 @@
 
 - [Slice 6 task 2, calculator math](handoff/slice-6-task2-2026-12-30.md): built; its tests pass. Not committed, not reviewed.
 
-- [Slice 6 task 3, calculator windows](handoff/slice-6-task3-2026-12-30.md): built; named tests pass; headless Chromium at 320 px. `tools/sw-version.mjs` run. Not committed, not reviewed. Recurring payment rule from a calculator deferred. Next: Task 4, manual.
+- [Slice 6 task 3, calculator windows](handoff/slice-6-task3-2026-12-30.md): built; named tests pass; headless Chromium at 320 px. `tools/sw-version.mjs` run. Not committed, not reviewed. Recurring payment rule from a calculator deferred (done in Slice 8 task 2). Next: Task 4, manual.
+
+- [Slice 8 task 1, history charts and trends](handoff/slice-8-task1-2026-12-30.md): built; named tests pass; headless Chromium at 320, 390 and 1200 px. Not committed, not reviewed.
+
+- [Slice 8 task 2, payment rule from a calculator](handoff/slice-8-task2-2026-12-30.md): built; named tests pass; no browser check. Loan balance is too low until the interest is recorded. Not committed, not reviewed.
+
+- [Slice 8 task 3, loan interest at Accept and emergency-savings averaging](handoff/slice-8-task3-2026-12-30.md): built; named tests pass; no browser check. Closes task 2's open question. Not committed, not reviewed.
+
+- Slice 9, merge, undo and file format (2026-12-30; built, uncommitted, not reviewed): [kit 0.5.0](handoff/slice-9-kit-2026-12-30.md), [format and budget](handoff/slice-9-format-2026-12-30.md), [Undo and saving](handoff/slice-9-undo-2026-12-30.md). Next: review and browser check.
 
 ## Closed
 
@@ -68,8 +83,9 @@
 - [Redaction script](../tools/redact/README.md): built and leak-tested 2026-12-29 (48 tests); CSV redaction done. The owner runs it on their own exports, outside the Nextcloud folder.
 - [Slice 2 accounts and register](handoff/slice-2-2026-12-29.md): tasks 2A and 2B built and reviewed; six must-fix items fixed and confirmed in the review above. [Plan](superpowers/plans/2026-12-29-slice-2-accounts-and-register.md).
 - [Slice 3 task 3A2](handoff/slice-3a2-2026-12-29.md): register follow-ups built and tested; reviewed by Opus (one must-fix, the failed entry, fixed and confirmed by Sonnet review).
-- [Save-state and close-and-scroll fixes](handoff/fix-save-state-2026-12-29.md), [close and scroll](handoff/fix-close-scroll-2026-12-29.md): fixes from the 3B-1 review, committed in e459dfe. Not tried with real pickers.
+- [Save-state and close-and-scroll fixes](handoff/fix-save-state-2026-12-29.md), [close and scroll](handoff/fix-close-scroll-2026-12-29.md): fixes from the 3B-1 review, committed in bc6a00f. Not tried with real pickers.
 - [Slice 1 task 1B](handoff/slice-1b-2026-12-29.md): money, schema and vendored kit built, 88/88 tests with fixes from two reviews and owner changes; closed 2026-12-29. Holds requirements for Slices 3 and 5.
 - [Design and decisions](handoff/design-2026-12-28.md): v1 decisions finalized; Slice 1 closed 2026-12-29.
 
 - [Project set up](handoff/setup-2026-12-27.md): superseded by design handoff (2026-12-28).
+- Slice 9, review fixes (2026-12-30; uncommitted, not re-reviewed): [bank file readers](handoff/slice-9-bankfile-2026-12-30.md), [matching and setup](handoff/slice-9-matching-2026-12-30.md), [schedules and screens](handoff/slice-9-screens-2026-12-30.md), [Drive saving](handoff/slice-9-drive-2026-12-30.md). Findings are in `docs/reviews/`.

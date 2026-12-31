@@ -108,14 +108,15 @@ const submit = async s => {
   await settle();
 };
 
-test('the file is asked for only after the institution and account', async () => {
+test('the file comes first, and Import waits for the institution and account', async () => {
   const s = await page();
   await s.go('#import');
-  assert.equal(named('bankFile').disabled, true);
+  assert.notEqual(named('bankFile').disabled, true);
+  await giveFile(CSV);
+  assert.equal(go(s).disabled, true);
   type(named('institution'), 'Invented Bank');
-  assert.equal(named('bankFile').disabled, true);
   await change(named('accountId'), s.account);
-  assert.equal(named('bankFile').disabled, false);
+  assert.equal(rows(s).length, 4);
 });
 
 test('the register button preselects the account, and closed accounts are not offered', async () => {
@@ -383,4 +384,45 @@ test('the Category column can be chosen', async () => {
   await change(named('categoryCol'), 'Kind');
   await submit(s);
   assert.equal((await s.data()).entries.find(r => r.payee === 'Invented Cafe').bankCategory, 'Dining');
+});
+
+test('held rows are shown a hundred at a time, with the full count', async () => {
+  const s = await page();
+  const lines = Array.from({ length: 130 }, (_, i) => `2026-01-02,Invented ${i},oops`);
+  await start(s, `Date,Description,Amount\n${lines.join('\n')}\n`);
+  const shown = () => s.root.querySelector('.held').querySelectorAll('li').length;
+  assert.equal(shown(), 100);
+  assert.match(s.root.textContent, /130 rows held back/);
+  click(buttonNamed(s.root, 'Show more held rows (30 not shown)'));
+  await settle();
+  assert.equal(shown(), 130);
+  assert.equal(buttonNamed(s.root, 'Show more held rows (0 not shown)'), null);
+});
+
+test('unsigned amounts beside a debit or credit column cannot be imported', async () => {
+  const s = await page();
+  await start(s, 'Date,Description,Amount,Credit Debit Indicator\n2026-01-02,Invented One,12.00,Debit\n'
+    + '2026-01-03,Invented Two,5.00,Credit\n');
+  await change(named('amountCol'), 'Amount');
+  assert.match(s.root.textContent, /Credit Debit Indicator/);
+  assert.equal(rows(s).length, 0);
+  assert.equal(go(s).disabled, true);
+});
+
+test('a reused bank ID is left alone by the buttons for all rows', async () => {
+  const s = await page();
+  const head = 'Date,Description,Amount,Transaction ID\n';
+  await start(s, `${head}2026-03-01,Invented Gym,-30.00,77\n`);
+  await submit(s);
+  click(buttonNamed(s.root, 'Import another file'));
+  type(named('institution'), 'Invented Bank');
+  await change(named('accountId'), s.account);
+  await giveFile(`${head}2026-04-01,Invented Gym,-30.00,77\n`);
+  assert.match(rows(s)[0].textContent, /Same bank ID, different date/);
+  assert.equal(buttonNamed(s.root, 'Add all as new'), null);
+  await giveFile(`${head}2026-04-01,Invented Gym,-30.00,77\n2026-01-05,Invented Landlord,-25.00,88\n`);
+  click(buttonNamed(s.root, 'Add all as new'));
+  await settle();
+  assert.equal(why(s), '1 row still needs a choice.');
+  assert.equal(rowFor(s, 'Invented Gym').querySelectorAll('input[type=radio]').filter(r => r.checked).length, 0);
 });

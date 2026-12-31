@@ -246,7 +246,7 @@ test('a stale window is refused, and removing a rule keeps its entries', async (
   assert.equal(await s.balance(), 95000);
 });
 
-test('Undo of an accept leaves it to be brought back', async () => {
+test('Undo of an accept makes it due again', async () => {
   const s = await setup();
   const id = await s.add();
   const saved = await s.data();
@@ -254,7 +254,8 @@ test('Undo of an accept leaves it to be brought back', async () => {
   const line = changeLines(await s.data(), saved).find(l => l.collection === 'entries');
   const undone = undoLine(await s.data(), saved, line);
   assert.ok(undone.ok);
-  assert.deepEqual(keys(E.queue(undone.data, TODAY).skipped), ['2026-01-01']);
+  const found = E.queue(undone.data, TODAY);
+  assert.deepEqual([keys(found.due)[0], found.skipped], ['2026-01-01', []]);
 });
 
 // ---------------------------------------------------------------- two devices
@@ -563,4 +564,16 @@ test('two devices saying two entries are one time are told, in either order', as
     assert.equal(S.doubleCounted(data).length, 1);
     assert.deepEqual(E.queue(data, TODAY).answered.map(row => row.twice), [true, true]);
   }
+});
+
+test('a payee that differs only in numbering may be the time, the one as written first', async () => {
+  const s = await setup();
+  await s.add({ template: {
+    type: 'entry', accountId: s.checking, payee: 'NETFLIX.COM 4471029', memo: '', amountCents: -5000,
+    splits: [{ categoryId: s.rent, amountCents: -5000, memo: '' }],
+  } });
+  const other = await typed(s, { date: '2026-01-01', payee: 'netflix.com 8812290', amountCents: -5000 });
+  assert.equal(due(await s.data())[0].match.id, other);
+  const exact = await typed(s, { date: '2026-01-03', payee: 'NETFLIX.COM 4471029', amountCents: -5000 });
+  assert.equal(due(await s.data())[0].match.id, exact);
 });

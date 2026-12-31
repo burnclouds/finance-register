@@ -191,22 +191,35 @@ test('emergency fund: averages the complete months before this one', () => {
     baselineCents: 200_000, baselineSource: 'history',
     targetCents: 1_200_000, targetReason: null,
     depositCents: 30_000, depositSource: 'history',
+    baselineMonths: ['2026-09', '2026-10', '2026-11'], depositMonths: ['2026-09', '2026-10', '2026-11'],
     monthsToGoal: 40, etaReason: null,
   });
 });
 
-test('emergency fund: too little history is unknown, and typed figures stand in', () => {
+test('emergency fund: fewer months than asked are averaged, and listed', () => {
   const short = ask({ window: 6 });
-  assert.deepEqual([short.baselineCents, short.targetCents, short.monthsToGoal], [null, null, null]);
-  assert.match(short.targetReason, /6 complete months.*4 available/);
+  // August to November: 1,500,001 / 4 and 990,000 / 4.
+  assert.deepEqual([short.baselineCents, short.depositCents], [375_000, 247_500]);
+  assert.deepEqual(short.baselineMonths, ['2026-08', '2026-09', '2026-10', '2026-11']);
+  assert.equal(short.targetReason, null);
   const gap = ask({ history: history.filter(row => row.month !== '2026-10') });
-  assert.equal(gap.targetCents, null);
-  const typed = ask({ window: 12, expenseCents: 100_000, depositCents: 100_000, savedCents: 50_000 });
-  assert.deepEqual([typed.targetCents, typed.monthsToGoal, typed.baselineSource], [600_000, 6, 'typed']);
-  const noDeposit = ask({ window: 12, expenseCents: 100_000 });
+  assert.deepEqual([gap.baselineCents, gap.baselineMonths], [150_001, ['2026-09', '2026-11']]);
+  const one = ask({ window: 12, history: history.slice(3) });
+  assert.deepEqual([one.baselineCents, one.depositCents, one.baselineMonths], [100_001, 40_000, ['2026-11']]);
+});
+
+test('emergency fund: no complete month is unknown, and typed figures stand in', () => {
+  // The current month alone does not count.
+  const none = ask({ history: history.slice(4) });
+  assert.deepEqual([none.baselineCents, none.targetCents, none.monthsToGoal], [null, null, null]);
+  assert.match(none.targetReason, /at least one complete month/);
+  const typed = ask({ history: [], expenseCents: 100_000, depositCents: 100_000, savedCents: 50_000 });
+  assert.deepEqual([typed.targetCents, typed.monthsToGoal, typed.baselineSource, typed.baselineMonths],
+    [600_000, 6, 'typed', []]);
+  const noDeposit = ask({ history: [], expenseCents: 100_000 });
   assert.equal(noDeposit.targetCents, 600_000);
   assert.equal(noDeposit.monthsToGoal, null);
-  assert.match(noDeposit.etaReason, /complete months/);
+  assert.match(noDeposit.etaReason, /complete month/);
 });
 
 test('emergency fund: nothing saved, quiet months and a goal already met', () => {

@@ -9,7 +9,8 @@ import { addDays, liveRules, occurrences } from './recurring.js';
 import { saveRule } from './recurringcommands.js';
 import { setYearBudgets } from './register.js';
 import { newProblems } from './review.js';
-import { annualBudgetId, convertPairToTransfer, convertedId, makeCategory, manifest, normalizePayee } from './schema.js';
+import { payeeGroupKey } from './payees.js';
+import { annualBudgetId, convertPairToTransfer, convertedId, makeCategory, manifest } from './schema.js';
 import { latestSplits, namer } from './suggest.js';
 import { categoryLabels, isReservedCategoryName, nameKey } from './view.js';
 
@@ -131,34 +132,6 @@ export function applyPairs(data, { pairs }, now) {
 }
 
 // ---------------------------------------------------------------- payee groups
-
-// Words that say how money moved and not who it went to.
-const GENERIC = new Set(('ach app atm authorized bill card cash check checkcard crd credit dbt debit deposit draft '
-  + 'electronic fee from id in mastercard mobile no number of on online pay payment paypal pmt pos purchase pymt '
-  + 'received recurring ref sent sq the to transfer tst venmo visa web withdrawal xfer zelle').split(' '));
-// Put in front of a shop's name by the bank or the card reader.
-const LEADING = new Set('ach authorized card checkcard crd dbt debit on pos purchase recurring sq tst visa'.split(' '));
-
-// A short first word with digits is a shop's name ("7-Eleven", "7-11", "76"); elsewhere digits are numbering.
-function isNoise(word, first) {
-  if (/^x{3,}$/.test(word)) return true;
-  const digits = word.replace(/\D/g, '').length;
-  if (!digits) return false;
-  if (first && (word.length <= 3 || (word.length <= 4 && word.includes('-')))) return false;
-  if (!/\p{L}/u.test(word)) return true;
-  return digits >= 2 && !(first && word.length <= 4);
-}
-
-// What entries are grouped by. The payee itself is never changed. Where too little would be left to say who it was,
-// the whole payee is the key, so that unlike payees are not put together.
-export function payeeGroupKey(payee) {
-  const whole = normalizePayee(payee);
-  const words = whole.split(/[\s*#,;:|/\\()_]+/u).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
-    .filter(Boolean);
-  while (words.length > 1 && (LEADING.has(words[0]) || /^\d{4,}$|^\d\d[-.]\d\d$/.test(words[0]))) words.shift();
-  const kept = words.filter((word, i) => !isNoise(word, i === 0));
-  return kept.join('').length >= 2 && kept.some(word => !GENERIC.has(word)) ? kept.join(' ') : whole;
-}
 
 // The most frequent of the values, the first met where two are alike.
 function commonest(values) {
@@ -534,7 +507,8 @@ export function addRecurringRules(data, { items, today }, now) {
 
 // ---------------------------------------------------------------- proposals
 
-export const MONTHLY_FROM = 8;
+// A line is monthly where money moved in two thirds of the months covered, and in this many at least.
+export const MONTHLY_LEAST = 3;
 
 // Whole cents nearest to big × by ÷ over, halves up, for amounts of zero or more.
 const share = (big, by, over) => (big * BigInt(by) * 2n + BigInt(over)) / (BigInt(over) * 2n);
@@ -553,8 +527,9 @@ function existing(data, live, categoryId, year) {
 // The months covered run from the first month of the source year with an entry to the last. A line is {categoryId,
 // label, kind, archived, how: 'month' | 'year', paidMonths, months: [{month, cents}], actualCents, monthlyCents,
 // yearlyCents, scaledCents, roundingCents, existing}. Money is positive: spent for expense, received for income.
-//   'month' (money in MONTHLY_FROM or more months): monthlyCents is a twelfth of scaledCents (the average over the
-//   months covered, where no yearly charge was found), and yearlyCents twelve of it. 'year': yearlyCents is what was there, as is, and monthlyCents null.
+//   'month' (money in two thirds of the months covered, MONTHLY_LEAST at least): monthlyCents is a twelfth of
+//   scaledCents (the average over the months covered, where no yearly charge was found), and yearlyCents twelve of it.
+//   'year': yearlyCents is what was there, as is, and monthlyCents null.
 //   scaledCents is the actual scaled to twelve months, but for yearly charges found (see below), which are counted
 //   once and not multiplied up. roundingCents is yearlyCents less scaledCents for 'month', and 0 for 'year'.
 //   `existing` is what the target year already has.
@@ -608,7 +583,7 @@ export function proposals(data, targetYear, sourceYear = targetYear - 1) {
     else if (total <= 0n) leave('as much or more came back as went, so there is nothing to budget', exact(total));
     else {
       const paidMonths = months.filter(m => m.cents > 0).length;
-      const how = paidMonths >= MONTHLY_FROM ? 'month' : 'year';
+      const how = paidMonths >= MONTHLY_LEAST && paidMonths * 3 >= covered * 2 ? 'month' : 'year';
       const mine = repeating.filter(one => one.categoryId === categoryId);
       // What was paid in the months covered for yearly charges: scaling it up would count them more than once.
       const once = new Set(mine.filter(one => one.frequency === 'yearly').flatMap(one => one.ids));

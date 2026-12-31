@@ -109,7 +109,7 @@ test('OFX SGML: bank and card statements', () => {
   assert.deepEqual(
     { ...bank, rows: undefined, held: undefined },
     { kind: 'bank', accountId: 'ZZ-100', accountType: 'CHECKING', currency: 'USD', balanceCents: 10050,
-      balanceDate: '2026-01-31', rows: undefined, held: undefined },
+      balanceDate: '2026-01-31', endDate: '2026-01-31', rows: undefined, held: undefined },
   );
   assert.deepEqual(bank.rows, [
     { index: 1, date: '2026-01-05', payee: 'Pat & Lee &lt; A & B', memo: '', cents: -1234, fitid: 'a1' },
@@ -281,4 +281,61 @@ test('an ID column that repeats on other dates or amounts is left out', () => {
   const twice = read(['2026-02-02,A,-1.00,9', '2026-02-02,A,-1.00,9', '2026-02-03,B,-1.00,']);
   assert.equal(twice.ignoredIds, undefined);
   assert.deepEqual(twice.rows.map(r => r.txId), ['9', '9', undefined]);
+});
+
+test('a zero in the unused money column does not hold the row', () => {
+  const table = parseCsv('Date,Description,Debit,Credit\n2026-01-01,A,12.00,0.00\n2026-01-02,B,0.00,500.00\n'
+    + '2026-01-03,C,0.00,0.00\n2026-01-04,D,oops,0.00\n2026-01-05,E,5.00,6.00\n');
+  const read = mapRows(table, {
+    dateCol: 'Date', payeeCol: 'Description', outflowCol: 'Debit', inflowCol: 'Credit', dateFormat: 'YYYY-MM-DD',
+  });
+  assert.deepEqual(read.rows.map(row => [row.line, row.cents]), [[2, -1200], [3, 50000], [4, 0]]);
+  assert.deepEqual(read.held.map(row => row.line), [5, 6]);
+  assert.match(read.held[0].reason, /cannot be read/);
+  assert.match(read.held[1].reason, /Both/);
+});
+
+test('a negative in a mostly positive money out column is held', () => {
+  const profile = {
+    dateCol: 'Date', payeeCol: 'Description', outflowCol: 'Debit', inflowCol: 'Credit', dateFormat: 'YYYY-MM-DD',
+  };
+  const read = lines => mapRows(parseCsv(['Date,Description,Debit,Credit', ...lines].join('\n')), profile);
+  const mixed = read(['2026-01-01,A,12.00,', '2026-01-02,Back,-5.00,0.00', '2026-01-03,C,4.00,', '2026-01-04,B,,-3.00']);
+  assert.deepEqual(mixed.rows.map(row => row.cents), [-1200, -400, -300]);
+  assert.deepEqual(mixed.held.map(row => row.line), [3]);
+  assert.match(mixed.held[0].reason, /negative/);
+  for (const lines of [['-12.00', '5.00', '-4.00'], ['12.00', '-5.00'], ['-12.00', '-5.00']]) {
+    const all = read(lines.map(out => `2026-01-01,A,${out},`));
+    assert.deepEqual([all.held, all.rows.every(row => row.cents < 0)], [[], true], lines.join());
+  }
+});
+
+test('unsigned amounts with a debit or credit column are refused, not read as money in', () => {
+  const profile = { dateCol: 'Date', payeeCol: 'Description', amountCol: 'Amount', dateFormat: 'YYYY-MM-DD' };
+  const read = (name, lines, more) => mapRows(
+    parseCsv([`Date,Description,Amount,${name}`, ...lines].join('\n')), { ...profile, ...more });
+  const both = ['2026-01-01,A,12.00,Debit', '2026-01-02,B,500.00,Credit'];
+  for (const invertSign of [false, true]) {
+    const refused = read('Credit Debit Indicator', both, { invertSign });
+    assert.equal(refused.ok, false);
+    assert.match(refused.reason, /Credit Debit Indicator/);
+  }
+  assert.equal(read('Type', ['2026-01-01,A,12.00,DR', '2026-01-02,B,5.00,cr']).ok, false);
+  const debits = ['2026-01-01,A,12.00,Debit', '2026-01-02,B,5.00,'];
+  assert.equal(read('Type', debits).ok, false);
+  assert.deepEqual(read('Type', debits, { invertSign: true }).rows.map(row => row.cents), [-1200, -500]);
+  assert.equal(read('Type', ['2026-01-01,A,12.00,Credit']).ok, true);
+  assert.equal(read('Type', ['2026-01-01,A,-12.00,Debit', '2026-01-02,B,500.00,Credit']).ok, true);
+  assert.equal(read('Type', ['2026-01-01,A,12.00,Debit card', '2026-01-02,B,5.00,Fee']).ok, true);
+});
+
+test('an OFX row is held only for a currency other than the statement’s', () => {
+  const row = (id, currency) => `<STMTTRN><DTPOSTED>20260101<TRNAMT>-1.00<FITID>${id}<NAME>Shop ${id}${currency}</STMTTRN>`;
+  const read = (curdef, ...list) => parseOfx(`<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>${curdef}<BANKTRANLIST>${list.join('')}`
+    + '</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>').statements[0];
+  const usd = read('<CURDEF>USD', row(1, '<CURRENCY><CURRATE>1.0<CURSYM>usd</CURRENCY>'),
+    row(2, '<CURRENCY><CURRATE>1.1<CURSYM>EUR</CURRENCY>'), row(3, '<CURRENCY><CURRATE>1.1</CURRENCY>'));
+  assert.deepEqual([usd.rows.map(one => one.fitid), usd.held.map(one => one.index)], [['1'], [2, 3]]);
+  const unsaid = read('', row(1, '<CURRENCY><CURSYM>USD</CURRENCY>'), row(2, '<CURRENCY></CURRENCY>'));
+  assert.deepEqual([unsaid.rows.length, unsaid.held.length], [0, 2]);
 });

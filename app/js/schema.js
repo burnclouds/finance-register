@@ -2,14 +2,15 @@
 // Validators run on every read, on deleted records too: they never throw, and unknown fields are kept.
 
 import { createEnvelope, parse } from '../kit/envelopes.js';
-import { deleteRecord, editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark } from '../kit/merge.js';
-import { canonical, compare, groupValues, groupsOf, isPlain, isTime } from '../kit/records.js';
+import { deleteRecord, editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, unionOrder } from '../kit/merge.js';
+import { KIT_VERSION, canonical, compare, groupValues, groupsOf, isPlain, isTime } from '../kit/records.js';
 import { validateSplits } from './money.js';
 
 export const APP_ID = 'finance-register';
-export const SCHEMA_VERSION = 1;
-// The same as app/kit/KIT_VERSION; a test compares them.
-export const KIT_VERSION = '0.4.0';
+// Any new collection, group, mark coverage or union option raises this: an older copy of the app then refuses the file
+// instead of damaging it. A test pins it to the shape of the manifest.
+export const SCHEMA_VERSION = 2;
+export { KIT_VERSION };
 
 const UNEDITED = '1970-01-01T00:00:00.000Z';
 // The time of a record the app builds from data alone: any real edit or deletion is later.
@@ -53,6 +54,10 @@ export const bankFacts = record => sidesOf(record).flatMap(side => BANK_KINDS.ma
 })).filter(fact => fact.id !== undefined);
 const bankKey = ({ accountId, id }) => JSON.stringify([accountId, id]);
 
+// How far apart the dates of one bank transaction may be: a bank's files do not agree to the day.
+export const WINDOW_DAYS = 3;
+const DAY = 24 * 60 * 60 * 1000;
+
 // A posted row the bank gave no ID gets one from the row itself (owner, 2026-12-30), so that the same row in a later
 // file, or on another device, has the same ID. It is kept where a CSV's ID is. It says less than a bank's: it never
 // stops matching, and a bank's ID may take its place.
@@ -72,8 +77,35 @@ export const rowId = ({ date, cents, payee, memo = '' }, n) => `${ROW_ID_PREFIX}
 // Row IDs an entry accounts for without holding them in a bank ID field, as that was taken: kept in the import notes.
 export const rememberedFacts = record => (record.imports ?? []).filter(one => one.rowId !== undefined)
   .map(one => ({ side: one.side ?? '', id: one.rowId, cents: one.cents, accountId: one.accountId }));
-// Every ID a record accounts for, as a bank transaction counted in it.
-const accountedFor = record => [...bankFacts(record), ...rememberedFacts(record)];
+// Every ID a record accounts for, as a bank transaction counted in it, with the days it is known by: the record's
+// date and the day that side was posted.
+const onItsDays = record => fact => ({
+  ...fact, days: [record.date, record[sided(fact.side, 'postedDate')]].filter(day => day !== undefined),
+});
+const accountedFor = record => [...bankFacts(record), ...rememberedFacts(record)].map(onItsDays(record));
+
+// Whether two of these are one bank transaction. A bank may use an ID again, so the days have to be near: any of one
+// against any of the other, so that correcting an entry's date does not hide a duplicate. An ID the app made holds the
+// date it was made from, so it is one transaction wherever its records are dated now.
+export function sameBankRow(a, b) {
+  if (a.accountId !== b.accountId || a.id !== b.id) return false;
+  return isRowId(a.id) || a.days.some(one => b.days.some(
+    other => Math.abs(Date.parse(one) - Date.parse(other)) <= WINDOW_DAYS * DAY,
+  ));
+}
+
+// The facts, or what holds them, joined into the groups that are one transaction each.
+function joinRows(list, factOf) {
+  let groups = [];
+  for (const one of list) {
+    const [mine, others] = [[], []];
+    for (const group of groups) {
+      (group.some(held => sameBankRow(factOf(held), factOf(one))) ? mine : others).push(group);
+    }
+    groups = [...others, [...mine.flat(), one]];
+  }
+  return groups;
+}
 
 // ---------------------------------------------------------------- checks
 
@@ -159,7 +191,9 @@ function validateBudgetMonth(record) {
 // Budget moved from one category to another for one month, kept as a record of having done it.
 function validateBudgetCover(record) {
   const { errors, say, need, may } = checker(record);
-  // The one covered had no amount of its own that month.
+  // Made before covers were records of their own: it is inside the month amounts already, and is never added again.
+  may('inAmounts', isFlag);
+  // Written before then: the one covered had no amount of its own that month.
   may('toUnset', isFlag);
   need('month', v => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v));
   need('fromCategoryId', isName);
@@ -362,9 +396,29 @@ function warnEntry({ collection, base, incoming, merged }) {
   return found;
 }
 
+// Version 1 to 2. It looks at one record at a time and uses no clock and no chance, so that every device makes the
+// same data of one file. What is not a list or not a record is left for the kit to refuse. Shipped: never edit it.
+function fromVersion1(data) {
+  const each = (list, change) => (Array.isArray(list)
+    ? list.map(record => (record !== null && typeof record === 'object' && !Array.isArray(record)
+      ? change(record) : record))
+    : list);
+  const timed = (record, field) => (record[field] === undefined ? {} : { [`${field}UpdatedAt`]: record.updatedAt });
+  return {
+    ...data,
+    // Every cover there is was written into the month amounts.
+    budgetCovers: data.budgetCovers === undefined ? []
+      : each(data.budgetCovers, cover => ({ ...cover, inAmounts: true })),
+    ...(data.categories !== undefined && {
+      categories: each(data.categories, c => ({ ...c, ...timed(c, 'rollover'), ...timed(c, 'archived') })),
+    }),
+  };
+}
+
 export const manifest = {
   app: APP_ID,
   schemaVersion: SCHEMA_VERSION,
+  upgrades: { 1: fromVersion1 },
   collections: {
     accounts: {
       groups: {
@@ -374,7 +428,14 @@ export const manifest = {
       },
       validate: validateAccount,
     },
-    categories: { validate: validateCategory },
+    categories: {
+      // Apart, so that a rename on another device does not undo them.
+      groups: {
+        rollover: ownGroup('rolloverUpdatedAt', 'rollover'),
+        archived: ownGroup('archivedUpdatedAt', 'archived'),
+      },
+      validate: validateCategory,
+    },
     annualBudgets: { validate: validateAnnualBudget },
     budgetMonths: { validate: validateBudgetMonth },
     budgetCovers: { validate: validateBudgetCover },
@@ -387,8 +448,8 @@ export const manifest = {
         fromTxId: bankGroup('from', 'txId'),
         toFitid: bankGroup('to', 'fitid'),
         toTxId: bankGroup('to', 'txId'),
-        // Outside every mark, and never restores a deleted record.
-        imported: minorGroup('importUpdatedAt', 'imports'),
+        // Outside every mark, and never restores a deleted record. Notes are only added, so a merge keeps them all.
+        imported: { ...minorGroup('importUpdatedAt', 'imports'), union: true },
         bankCategory: minorGroup('bankCategoryUpdatedAt', 'bankCategory'),
         // Never restores: saying what a deleted entry was does not bring it back.
         answers: minorGroup('answersUpdatedAt', 'answers'),
@@ -749,8 +810,9 @@ export function convertPairToTransfer(data, { outId, inId, noteId }, now) {
   if (!converted.ok) return converted;
   const { id } = converted;
   const memos = [a.memo, b.memo].filter(Boolean);
+  const at = new Date(now).toISOString();
   const notes = [['from', a], ['to', b]].flatMap(([side, one]) => rememberedFacts(one)
-    .map(fact => ({ id: noteId, made: true, side, rowId: fact.id, cents: fact.cents, accountId: fact.accountId })));
+    .map(fact => ({ id: noteId, made: true, at, side, rowId: fact.id, cents: fact.cents, accountId: fact.accountId })));
   const carried = Object.fromEntries(Object.entries({
     ...carryBank(b, '', 'to'),
     // The day this side moved, where it is not the transfer's date.
@@ -763,7 +825,7 @@ export function convertPairToTransfer(data, { outId, inId, noteId }, now) {
     ...(!a.answers && b.answers && { answers: b.answers }),
     memo: [...new Set(memos)].join(' / '),
     pairedFrom: b.id,
-    imports: notes.length ? notes : [{ id: noteId, made: true }],
+    imports: unionOrder(notes.length ? notes : [{ id: noteId, made: true, at }]),
   }, spec, now);
   for (const [side, one] of [['from', a], ['to', b]]) {
     if (effectiveMark(one, spec, 'status') === 'cleared') made = setMark(made, spec, side, 'cleared', now);
@@ -890,14 +952,15 @@ export function duplicateBankIds(data) {
   const found = new Map();
   for (const record of liveRecords(data, 'entries')) {
     for (const fact of accountedFor(record)) {
-      const { accountId, id: bankId } = fact;
-      const one = found.get(bankKey(fact)) ?? { accountId, bankId, ids: [] };
-      if (!one.ids.includes(record.id)) one.ids.push(record.id);
-      found.set(bankKey(fact), one);
+      if (!found.has(bankKey(fact))) found.set(bankKey(fact), []);
+      found.get(bankKey(fact)).push({ ...fact, recordId: record.id });
     }
   }
   // In one order, so that a problem already there is not taken for a new one.
-  return [...found.values()].filter(one => one.ids.length > 1).map(one => ({ ...one, ids: one.ids.sort() }));
+  return [...found.values()].flatMap(facts => joinRows(facts, fact => fact)).flatMap(group => {
+    const ids = [...new Set(group.map(fact => fact.recordId))].sort();
+    return ids.length > 1 ? [{ accountId: group[0].accountId, bankId: group[0].id, ids }] : [];
+  });
 }
 
 // Conversion families (a record and all converted from it) with a live member in both copies and none in the
@@ -937,42 +1000,52 @@ export function lostConversions(base, incoming, result) {
   return found;
 }
 
-// Bank IDs that are on no live record, by ID: {key -> {accountId, bankId, records}}.
+// The facts of some records, by bank ID: what `taken` asks.
+function factsById(records) {
+  const found = new Map();
+  for (const fact of records.flatMap(accountedFor)) {
+    if (!found.has(bankKey(fact))) found.set(bankKey(fact), []);
+    found.get(bankKey(fact)).push(fact);
+  }
+  return found;
+}
+const takenBy = (held, fact) => (held.get(bankKey(fact)) ?? []).some(one => sameBankRow(one, fact));
+
+// Bank transactions that are on no live record: [{accountId, bankId, records}].
 function deadBankIds(data) {
   const live = liveIds(data, manifest).get('entries');
   const records = data.entries ?? [];
-  const taken = new Set(records.filter(r => live.has(r.id)).flatMap(r => accountedFor(r).map(bankKey)));
+  const held = factsById(records.filter(r => live.has(r.id)));
   const found = new Map();
   for (const record of records) {
     if (live.has(record.id)) continue;
-    for (const fact of bankFacts(record)) {
-      const key = bankKey(fact);
-      if (taken.has(key)) continue;
-      const one = found.get(key) ?? { accountId: fact.accountId, bankId: fact.id, records: [] };
-      one.records.push({ record, fact });
-      found.set(key, one);
+    for (const fact of bankFacts(record).map(onItsDays(record))) {
+      if (takenBy(held, fact)) continue;
+      if (!found.has(bankKey(fact))) found.set(bankKey(fact), []);
+      found.get(bankKey(fact)).push({ record, fact });
     }
   }
-  return found;
+  return [...found.values()].flatMap(list => joinRows(list, one => one.fact))
+    .map(group => ({ accountId: group[0].fact.accountId, bankId: group[0].fact.id, records: group }));
 }
 
 // One report of `deadBankIds`. A record that holds the ID under both kinds is named once.
 const deadReport = ({ accountId, bankId, records }) => ({ accountId, bankId, ids: [...new Set(records.map(r => r.record.id))].sort() });
 
+// Whether a re-import was deleted before the ID reached the original, which then was deleted too.
+const heldBack = one => one.records.some(({ record }) => record.reimportedFrom !== undefined)
+  && one.records.some(({ record, fact }) => record.reimportedFrom === undefined
+    && Date.parse(fact.at) > Date.parse(record.deletedAt));
+
 // Bank transactions not added again because their re-import was deleted: [{accountId, bankId, ids}]. The ID
 // reached the original after it was deleted, so without that deleted re-import `reimports` would add it.
 export function notReAdded(data) {
-  return [...deadBankIds(data).values()]
-    .filter(one => one.records.some(({ record }) => record.reimportedFrom !== undefined)
-      && one.records.some(({ record, fact }) => record.reimportedFrom === undefined
-        && Date.parse(fact.at) > Date.parse(record.deletedAt)))
-    .map(deadReport);
+  return deadBankIds(data).filter(heldBack).map(deadReport);
 }
 
 // Bank IDs left on deleted records, but for those `notReAdded` speaks of: [{accountId, bankId, ids}].
 export function deletedBankIds(data) {
-  const said = new Set(notReAdded(data).map(one => bankKey({ accountId: one.accountId, id: one.bankId })));
-  return [...deadBankIds(data)].filter(([key]) => !said.has(key)).map(([, one]) => deadReport(one));
+  return deadBankIds(data).filter(one => !heldBack(one)).map(deadReport);
 }
 
 // ---------------------------------------------------------------- amounts a merge does not keep
@@ -1100,9 +1173,8 @@ function reimported(old, side, fact, id) {
 export function reimports(data) {
   const live = liveIds(data, manifest).get('entries');
   const byId = new Map((data.entries ?? []).map(r => [r.id, r]));
-  // Bank IDs that are spoken for: on a live record, or on a re-import even if that was deleted since.
-  const taken = new Set([...byId.values()].filter(r => live.has(r.id) || r.reimportedFrom !== undefined)
-    .flatMap(r => accountedFor(r).map(bankKey)));
+  // Bank transactions that are spoken for: on a live record, or on a re-import even if that was deleted since.
+  const taken = factsById([...byId.values()].filter(r => live.has(r.id) || r.reimportedFrom !== undefined));
   // The live records made from each one, by conversion or re-import, however far on.
   const successors = new Map();
   const follow = record => {
@@ -1128,9 +1200,9 @@ export function reimports(data) {
       const id = `reimp:${old.id}${side ? `:${side}` : ''}`;
       if (!fact || byId.has(id) || stoodFor(old, side, fact)) continue;
       const { record, dropped } = reimported(old, side, fact, id);
-      const keys = bankFacts(record).map(bankKey);
-      if (keys.some(key => taken.has(key))) continue;
-      for (const key of keys) taken.add(key);
+      const facts = bankFacts(record).map(onItsDays(record));
+      if (facts.some(one => takenBy(taken, one))) continue;
+      for (const one of facts) taken.set(bankKey(one), [...(taken.get(bankKey(one)) ?? []), one]);
       follow(record);
       found.push({ oldId: old.id, ...(side && { side }), record, ...(dropped.length && { dropped }) });
     }

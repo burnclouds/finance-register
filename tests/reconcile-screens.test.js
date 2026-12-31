@@ -90,7 +90,8 @@ test('ticking is saved at once; Done records a dated line that shows in the regi
   assert.equal(named(s, 'statementBalance').value, '');
   await s.go(`#a/${s.account}`);
   assert.match(s.root.textContent, /✓✓ reconciled/);
-  const rows = s.root.querySelector('.rows').children;
+  // Not the year headings and the starting balance.
+  const rows = s.root.querySelector('.rows').children.filter(r => r.hasAttribute('data-id'));
   assert.deepEqual(rows.map(r => r.querySelector('.r-date').textContent), ['2026-02-05', '2026-01-31', '2026-01-05']);
   const line = rows[1];
   assert.match(line.textContent, /Statement reconciled/);

@@ -1,0 +1,25 @@
+# Undo
+
+There are two kinds of Undo. Neither changes a file: save afterwards with **Quick Save**.
+
+## One change: the list of unsaved changes
+Press the yellow count beside **Quick Save**. Each change not yet in the saved file is listed, with an **Undo** where it can be undone. Undo needs a file that **Quick Save** writes to.
+
+**Undone means as if never done.**
+- A record goes back exactly as the saved file has it. Something added since your last save is taken out altogether, not kept as a deleted record.
+- So what another device did stands. If you and another device both accepted the same bill, typed the same month's budget or imported the same bank row, and you undo yours, theirs stays.
+- If another file, or a downloaded copy, already holds what you undid, merging it brings it back, and the review shows it.
+
+Particular cases:
+- A repeating item you accepted, or said an entry was, since your last save is **due again**, not listed under **Skipped**. The question says so when that will happen. A skipped item that you brought back since your last save goes back to **Skipped**.
+- An import is taken back as one step. Entries it added are removed, so importing the same file again treats those rows as new. An entry it added again after you had deleted it is marked deleted instead, so that it is not added a third time.
+- An account or category you added is taken out. It is kept as a deleted record if a deleted entry still names it, and the Undo is refused while a live one does.
+- A cover you added is removed, and both categories are as before.
+- A changed schedule cannot be undone while an unsaved entry stands for a date only the new schedule has. Undo that entry first; the message names its date.
+
+## The last open or merge: File, Undo
+**Undo** in the **File** menu puts the data back as it was just before the last **Open a file**, Quick Save merge, restore or **Replace all data**, until the data is changed again. Bank entries added again in the same step go too.
+
+- After undoing a merge, the file still holds what was merged, so the next save or opening offers it again.
+- Undoing **Replace all data**, or opening a file over an empty register, also puts back where **Quick Save** writes.
+- Undoing the opening of a file on a device that had no register leaves none. Everything the app keeps in this browser for it goes, including anything half typed, in every tab. The question says so first.

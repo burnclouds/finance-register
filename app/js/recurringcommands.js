@@ -6,6 +6,7 @@ import { canonical, fingerprint, groupsOf } from '../kit/records.js';
 import {
   addDays, AHEAD, handledIds, mayBe, occurrences, openItems, patternProblem, queue, referenceProblem, templateProblem,
 } from './recurring.js';
+import { addAccount } from './register.js';
 import {
   doubleCounted, isDate, makeEntry, makeRecurringRule, makeTransfer, manifest, recurringEntryId,
 } from './schema.js';
@@ -63,7 +64,9 @@ export function saveRule(data, { id, template, pattern, shown, today, confirm },
   }
   let next = pattern;
   const readable = old.pattern && !patternProblem(old.pattern);
-  if (readable && scheduleOf(old.pattern) === scheduleOf(pattern)) {
+  // A later "applies from" is a change on its own. A blank one is not: the window blanks what is stored.
+  if (readable && scheduleOf(old.pattern) === scheduleOf(pattern)
+    && (pattern.from === undefined || pattern.from === old.pattern.from)) {
     next = old.pattern;
   } else if (readable) {
     const records = handledIds(data);
@@ -86,10 +89,12 @@ export function saveRule(data, { id, template, pattern, shown, today, confirm },
       return refused('past', `The new schedule can apply from ${earliest} at the earliest, so that nothing already past `
         + 'or dealt with comes back.');
     }
-    // A later start leaves a gap: what the old schedule had in it is named, and goes only if the user says so.
+    // What the old schedule had from today to the new start is named, and goes only if the user says so: that
+    // includes dates before the last one dealt with.
+    const handled = one => one.keys.some(key => records.has(recurringEntryId(id, key)));
     const start = from > pattern.anchorDate ? from : pattern.anchorDate;
     const dropped = occurrences(old.pattern, addDays(start, -1))
-      .filter(one => one.key >= earliest && !one.keys.some(key => records.has(recurringEntryId(id, key))))
+      .filter(one => one.key >= today && !handled(one))
       .map(one => one.date);
     if (dropped.length && confirm !== fingerprint(dropped)) {
       return {
@@ -98,13 +103,36 @@ export function saveRule(data, { id, template, pattern, shown, today, confirm },
         confirm: fingerprint(dropped), dates: dropped, reconciled: [],
       };
     }
-    // Times already gone by still count towards "after so many times". Only those the old schedule really had.
-    const used = (old.pattern.used ?? 0) + occurrences(old.pattern, addDays(earliest, -1)).length;
+    // Times already gone by or dealt with still count towards "after so many times". Only those the old schedule
+    // really had.
+    const used = (old.pattern.used ?? 0) + occurrences(old.pattern, addDays(earliest, -1))
+      .filter(one => one.key < today || handled(one)).length;
     next = { ...pattern, from, used };
   }
   const record = putRecord(old, { template, pattern: next }, spec('recurringRules'), now);
   const errors = spec('recurringRules').validate(record);
   return errors.length ? refused('invalid', errors.join('; ')) : done(withRecord(data, 'recurringRules', record), id);
+}
+
+// A new account and a monthly transfer into it, as one change: `account` as `addAccount` takes it, `rule` as
+// {fromAccountId, amountCents, date, days?}, `days` being the day of the month where it is not that of `date`. Both records get the same `createdAt`, which unsaved.js goes by to undo them
+// together. The ID given back is the account's.
+export function addAccountWithRule(data, { account, rule, today }, now) {
+  const added = addAccount(data, account, now);
+  if (!added.ok) return added;
+  const { fromAccountId, amountCents, date, days } = rule;
+  if (!isDate(date)) return refused('invalid', 'Enter the first date of the payment.');
+  const saved = saveRule(added.data, {
+    today,
+    template: {
+      type: 'transfer', fromAccountId, toAccountId: added.id, amountCents, chargeCents: 0, chargeCategoryId: '', memo: '',
+    },
+    pattern: {
+      frequency: 'monthlyDate', interval: 1, anchorDate: date, days: days ?? [Number(date.slice(8))], weekend: 'keep',
+      endRule: { type: 'never' },
+    },
+  }, now);
+  return saved.ok ? done(saved.data, added.id) : saved;
 }
 
 // Its entries are kept.
@@ -127,10 +155,11 @@ function record(shape, date, id, now) {
 }
 
 // `source` with what was typed in the window. Splits are never dropped or made up: more than one must be given.
-function typed(source, { amountCents, splits, chargeCents }) {
+function typed(source, { amountCents, splits, chargeCents, chargeCategoryId }) {
   const shape = { ...source, amountCents: amountCents ?? source.amountCents };
   if (shape.type === 'transfer') {
     if (chargeCents !== undefined) shape.chargeCents = chargeCents;
+    if (chargeCategoryId !== undefined) shape.chargeCategoryId = chargeCategoryId;
     return { shape };
   }
   const held = source.splits ?? [];
@@ -190,8 +219,10 @@ export function acceptItem(data, input, now) {
     // The deleted record is used again, with what was typed. Its other fields are kept.
     made = putRecord(old, {
       date, amountCents: shape.amountCents,
-      ...(old.type === 'transfer' ? shape.chargeCents !== undefined && { chargeCents: shape.chargeCents }
-        : { splits: shape.splits ?? [] }),
+      ...(old.type === 'transfer' ? {
+        ...(shape.chargeCents !== undefined && { chargeCents: shape.chargeCents }),
+        ...(shape.chargeCategoryId !== undefined && { chargeCategoryId: shape.chargeCategoryId }),
+      } : { splits: shape.splits ?? [] }),
     }, spec('entries'), now);
     const errors = spec('entries').validate(made);
     if (errors.length) return refused('invalid', errors.join('; '));

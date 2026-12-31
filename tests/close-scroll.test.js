@@ -214,7 +214,7 @@ test('each account comes back where it was scrolled to, with its filter and rows
   });
   assert.ok(made.ok);
   const p = await page(s);
-  const rows = () => p.root.querySelectorAll('.rows li').length;
+  const rows = () => p.root.querySelectorAll('.rows [data-id]').length;
 
   await p.go(`#a/${s.checking}`);
   click(buttonNamed(p.root, 'Show more'));

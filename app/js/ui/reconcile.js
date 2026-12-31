@@ -72,6 +72,16 @@ export function reconcileScreen(app, accountId) {
     notice.textContent = `Reconciled ${count} ${count === 1 ? 'entry' : 'entries'}.`;
   }
 
+  async function tickAll() {
+    const through = date.value;
+    const expected = commands.throughDate(reconcileView(app.data(), accountId), through);
+    const result = await app.gateway.write(commands.tickThrough, { accountId, through, expected }, 'Marking…');
+    draw();
+    notice.textContent = result.ok
+      ? `Ticked ${expected.length} ${expected.length === 1 ? 'entry' : 'entries'} through ${through}.`
+      : app.gateway.refusal(result);
+  }
+
   async function adjust(differenceCents) {
     const asked = { ...request(), differenceCents };
     const reason = input('reason');
@@ -129,7 +139,11 @@ export function reconcileScreen(app, accountId) {
     const blocked = wrongDate || cents === null || difference === null;
     const done = button('Done', finish, { class: 'button primary', 'data-action': 'finish' });
     done.disabled = blocked || difference !== 0;
-    actions.replaceChildren(...[done,
+    // The date box names what is ticked, so there is no button without a whole date.
+    const through = !wrongDate && button(`Tick all through ${date.value}`, tickAll,
+      { class: 'button', 'data-action': 'tick-through' });
+    if (through) through.disabled = !commands.throughDate(view, date.value).length;
+    actions.replaceChildren(...[done, through,
       !blocked && difference !== 0 && account.status !== 'closed'
         && button('Add adjustment…', () => adjust(difference), { class: 'button', 'data-action': 'adjust' }),
     ].filter(Boolean));

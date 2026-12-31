@@ -238,7 +238,7 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
   });
 
   async function undoLast(offered) {
-    const [title, ...body] = undoFileLines(offered.label);
+    const [title, ...body] = undoFileLines(offered.label, offered.clears);
     if (!await dialog({
       title, action: 'Undo', cancel: 'Keep it', body: body.map(line => el('p', {}, line)),
     })) return;
@@ -247,7 +247,8 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
       done = await saving.undoLast(offered.at);
       return done;
     });
-    if (done?.ok) say(undoneLines(done));
+    // Where the register went, the first screen has said it.
+    if (done?.ok && !done.left) say(undoneLines(done));
   }
 
   const leaving = createLeaveUI({ saving, env, download, run, handle, quickSave });
@@ -257,6 +258,7 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
   function enable() {
     if (!header) return;
     header.save.disabled = running || !started;
+    header.merge.disabled = running || !started;
     header.menu.disable(running || !started);
   }
 
@@ -284,7 +286,7 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
   }
 
   function draw(status) {
-    const { save, menu, line, chip, count, download, got } = header;
+    const { save, menu, line, chip, count, download, got, merge } = header;
     save.setAttribute('class', `button save ${status.colour}${status.outline ? ' outline' : ''}`);
     if (status.colour === 'yellow' && status.unsaved) save.setAttribute('data-count', status.unsaved);
     else save.removeAttribute('data-count');
@@ -296,6 +298,7 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
     download.textContent = downloadLine(status.download);
     download.hidden = got.hidden = !download.textContent;
     got.setAttribute('data-download', status.download?.id ?? '');
+    merge.hidden = !status.waiting?.length;
   }
 
   // The header's controls and the line under it, built afresh with each screen.
@@ -316,11 +319,14 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
       if (!result.ok) say([result.message]);
       paint();
     }, { class: 'button small', hidden: true });
-    header = { save, menu, line, chip, count, download, got };
+    // Wherever Quick Save goes. Called in the click, for the sign-in.
+    const merge = button('Merge written-over save', () => run(() => saving.mergeWaiting()),
+      { class: 'button small', hidden: true });
+    header = { save, menu, line, chip, count, download, got, merge };
     enable();
     return {
       buttons: el('div', { class: 'head-actions' }, calculators, menu.node, save),
-      bar: el('div', { class: 'savebar' }, line, chip, download, got),
+      bar: el('div', { class: 'savebar' }, line, chip, download, got, merge),
     };
   }
 

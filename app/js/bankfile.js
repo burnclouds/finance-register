@@ -120,7 +120,8 @@ function isoDate(year, month, day) {
 
 export const DATE_FORMATS = ['YYYY-MM-DD', 'YYYYMMDD', 'MM/DD/YYYY', 'DD/MM/YYYY', 'MM/DD/YY', 'DD/MM/YY'];
 
-const TIME = /[ T]\d{1,2}:\d\d(?::\d\d(?:\.\d+)?)?(?: ?[AaPp][Mm])?(?: ?(?:Z|[+-]\d\d:?\d\d))?$/;
+// A zone is dropped with the time: the date is taken as written.
+const TIME = /[ T]\d{1,2}:\d\d(?::\d\d(?:\.\d+)?)?(?: ?[AaPp][Mm])?(?: ?(?:Z|[A-Z]{2,5}|[+-]\d\d:?\d\d))?$/;
 const YEAR_FIRST = /^(\d{4})([-/.])(\d\d?)\2(\d\d?)$/;
 const COMPACT = /^(\d{4})(\d\d)(\d\d)$/;
 const YEAR_LAST = /^(\d\d?)([-/.])(\d\d?)\2(\d{4}|\d\d)$/;
@@ -236,10 +237,20 @@ function ofxDate(text) {
   return found ? isoDate(+found[1], +found[2], +found[3]) : null;
 }
 
-function ofxStatement(node) {
+// An amount given in a currency other than the statement's, or one that cannot be told to be the same.
+function otherCurrency(entry, statement) {
+  const currency = child(entry, 'CURRENCY');
+  if (!currency) return false;
+  const symbol = value(currency, 'CURSYM').toUpperCase();
+  return !symbol || symbol !== statement.toUpperCase();
+}
+
+function ofxStatement(node, org) {
   const card = node.name === 'CCSTMTRS';
   const account = child(node, card ? 'CCACCTFROM' : 'BANKACCTFROM');
   const ledger = child(node, 'LEDGERBAL');
+  // How far the transactions listed go, which may be short of the date of the balance.
+  const end = ofxDate(value(child(node, 'BANKTRANLIST'), 'DTEND'));
   const rows = [];
   const held = [];
   const transactions = child(node, 'BANKTRANLIST')?.children.filter(one => one.name === 'STMTTRN') ?? [];
@@ -252,7 +263,7 @@ function ofxStatement(node) {
     const fitid = value(entry, 'FITID');
     const reason = !date ? 'The date is missing or is not a real date.'
       : cents === null ? 'The amount is missing or cannot be read.'
-        : child(entry, 'CURRENCY') ? 'The amount is in another currency.'
+        : otherCurrency(entry, value(node, 'CURDEF')) ? 'The amount is in another currency.'
           : value(entry, 'CORRECTFITID') ? 'The bank marks this as a correction of an earlier transaction.'
             : null;
     if (reason) held.push({ index, reason, payee, memo, dateText: value(entry, 'DTPOSTED'), amountText: value(entry, 'TRNAMT') });
@@ -263,6 +274,8 @@ function ofxStatement(node) {
     accountId: value(account, 'ACCTID'),
     accountType: card ? 'CREDITCARD' : value(account, 'ACCTTYPE'),
     currency: value(node, 'CURDEF'),
+    ...(org && { org }),
+    ...(end && { endDate: end }),
     balanceCents: parseAmount(value(ledger, 'BALAMT'), { ofx: true }),
     balanceDate: ofxDate(value(ledger, 'DTASOF')),
     rows,
@@ -278,7 +291,8 @@ export function parseOfx(text) {
     if (/<!(?:DOCTYPE|ENTITY)/i.test(text)) return fail('This OFX file uses a document type, which is not supported.');
     const tree = ofxTree(text.slice(start));
     if (findAll(tree, ['INVSTMTRS']).length) return fail('Investment statements cannot be imported.');
-    const statements = findAll(tree, ['STMTRS', 'CCSTMTRS']).map(ofxStatement);
+    const org = value(findAll(tree, ['FI'])[0], 'ORG');
+    const statements = findAll(tree, ['STMTRS', 'CCSTMTRS']).map(node => ofxStatement(node, org));
     return statements.length ? { ok: true, statements } : fail('This file holds no bank or card statement.');
   });
 }
@@ -623,6 +637,67 @@ export function parseCsv(text) {
 const COLUMN_KEYS = ['dateCol', 'payeeCol', 'memoCol', 'amountCol', 'outflowCol', 'inflowCol', 'idCol', 'statusCol',
   'categoryCol'];
 
+// A payment app's export, told by its header: it is read without any column being chosen.
+const PAYMENT_APP = ['Date', 'Transaction ID', 'Transaction Type', 'Currency', 'Net Amount', 'Asset Type', 'Status', 'Notes',
+  'Name of sender/receiver', 'Account'];
+const isPaymentApp = header => PAYMENT_APP.every(name => header.includes(name));
+// What its Account column says for the app's own balance; anything else is a card or a bank.
+const OWN_BALANCE = /\bbalance\b|^(your )?cash( app)?$/i;
+// Money moved in or out of the balance, though the column names the bank at the other end.
+const TO_OR_FROM_BANK = /deposit|cash ?(out|in)\b|add cash|withdraw/i;
+
+// What one of its rows is: {reason} to hold it, or what to lay over the row read from the chosen columns.
+function paymentAppRow(cell, row) {
+  const status = cell('Status').toUpperCase();
+  if (status !== 'COMPLETE') return { reason: `Not money moved: its status is ${status || 'blank'}.` };
+  const currency = cell('Currency').toUpperCase();
+  if (currency !== 'USD') return { reason: `Not money in this account: the currency is ${currency || 'blank'}.` };
+  if (row.cents === 0) return { reason: 'The amount is zero.' };
+  const type = cell('Transaction Type');
+  const notes = cell('Notes');
+  const account = cell('Account');
+  const payee = row.payee || notes || type;
+  return {
+    payee,
+    memo: notes === payee ? '' : notes,
+    ...(account && !OWN_BALANCE.test(account) && !TO_OR_FROM_BANK.test(type) && { elsewhere: account }),
+    ...(/bitcoin/i.test(type) && /\b(buy|sell|sale)\b/i.test(type) && { bitcoin: true }),
+  };
+}
+
+const INDICATORS = { debit: -1, dr: -1, db: -1, d: -1, dbit: -1, credit: 1, cr: 1, c: 1, crdt: 1 };
+
+// The name of a column that says debit or credit for amounts written without a sign, where the rows as read would
+// contradict it; else null. Such a column is told by its values, whatever it is called.
+function contradicted(table, at, invert) {
+  const amounts = table.rows.map(({ cells }) => parseAmount((cells[at] ?? '').trim()));
+  if (amounts.some(cents => cents < 0)) return null;
+  const found = table.header.findIndex((name, column) => {
+    const said = table.rows.map(({ cells }) => (cells[column] ?? '').trim().toLowerCase());
+    return column !== at && said.some(Boolean) && said.every(word => !word || Object.hasOwn(INDICATORS, word))
+      && said.some((word, i) => word && amounts[i] && INDICATORS[word] !== (invert ? -1 : 1));
+  });
+  return found < 0 ? null : table.header[found];
+}
+
+// What the pair of money columns says on one line: {cents} or {reason}. A zero beside an amount is an unused column.
+// `positive`: most values in the money out column are positive, so a negative there may be money coming back.
+function pairAmount(out, into, positive) {
+  if (!out && !into) return { reason: 'The amount is missing.' };
+  let useOut = Boolean(out);
+  if (out && into) {
+    if (parseAmount(into) === 0) useOut = true;
+    else if (parseAmount(out) === 0) useOut = false;
+    else return { reason: 'Both the outflow and the inflow are filled.' };
+  }
+  const cents = parseAmount(useOut ? out : into);
+  if (!useOut || !cents) return { cents };
+  if (positive && cents < 0) {
+    return { reason: 'This money out is negative, but most in the file are positive, so it may be money coming back.' };
+  }
+  return { cents: -Math.abs(cents) };
+}
+
 // A table from parseCsv and a profile -> {ok, rows, held}. CSV transaction IDs are given as `txId`.
 // `invertSign` turns a single amount column around; outflow and inflow columns already have a direction.
 export function mapRows(table, profile) {
@@ -642,6 +717,23 @@ export function mapRows(table, profile) {
     columns[key] = matches[0];
   }
 
+  let positive = false;
+  if (single) {
+    const name = contradicted(table, columns.amountCol, profile.invertSign);
+    if (name !== null) {
+      return fail(`The amounts have no sign, and the column "${name}" says which rows are debits and which credits. `
+        + 'If every row is the same kind, tick or clear Invert. A file with both kinds cannot be read from one amount '
+        + 'column: export it with separate money out and money in columns.');
+    }
+  } else {
+    const signs = table.rows.map(({ cells }) => Math.sign(parseAmount((cells[columns.outflowCol] ?? '').trim()) ?? 0));
+    const [plus, minus] = [1, -1].map(sign => signs.filter(one => one === sign).length);
+    positive = plus > minus;
+  }
+
+  const app = isPaymentApp(table.header);
+  // The balance after each row, where a column of it was chosen. It is not part of a remembered layout.
+  const balance = profile.balanceCol ? table.header.indexOf(profile.balanceCol) : -1;
   const rows = [];
   const held = [...table.held];
   for (const { line, cells } of table.rows) {
@@ -657,26 +749,34 @@ export function mapRows(table, profile) {
       cents = parseAmount(text('amountCol'));
       if (cents !== null && profile.invertSign && cents) cents = -cents;
     } else {
-      const out = text('outflowCol');
-      const into = text('inflowCol');
-      if (Boolean(out) === Boolean(into)) {
-        hold(out ? 'Both the outflow and the inflow are filled.' : 'The amount is missing.');
+      const found = pairAmount(text('outflowCol'), text('inflowCol'), positive);
+      if (found.reason) {
+        hold(found.reason);
         continue;
       }
-      cents = parseAmount(out || into);
-      if (out && cents) cents = -Math.abs(cents);
+      ({ cents } = found);
     }
     if (cents === null) {
       hold('The amount is missing or cannot be read.');
       continue;
     }
     const txId = text('idCol');
-    rows.push({
+    const row = {
       line, date, payee: text('payeeCol'), memo: text('memoCol'), cents,
       ...(txId && { txId }),
       ...(text('categoryCol') && { bankCategory: text('categoryCol') }),
       ...(/\bpending\b/i.test(text('statusCol')) && { pending: true }),
-    });
+      ...(balance >= 0 && { balanceCents: parseAmount((cells[balance] ?? '').trim()) }),
+    };
+    if (app) {
+      const { reason, ...more } = paymentAppRow(name => (cells[table.header.indexOf(name)] ?? '').trim(), row);
+      if (reason) {
+        hold(reason);
+        continue;
+      }
+      Object.assign(row, more);
+    }
+    rows.push(row);
   }
   held.sort((a, b) => a.line - b.line);
   // One ID on posted rows of different dates or amounts is no transaction ID (a cheque number, say): the whole column
@@ -700,6 +800,12 @@ export function suggestProfile(header) {
   const first = (...keys) => keys.map(key => usable.find(one => one.key === key)).find(Boolean)?.name;
   const profile = { invertSign: false };
   const set = (key, name) => { if (name) profile[key] = name; };
+  if (isPaymentApp(header)) {
+    return {
+      ...profile, dateCol: 'Date', payeeCol: 'Name of sender/receiver', memoCol: 'Notes', amountCol: 'Net Amount',
+      idCol: 'Transaction ID', statusCol: 'Status',
+    };
+  }
 
   set('dateCol', first('date', 'transaction date', 'trans date', 'posted date', 'posting date', 'post date', 'posted')
     ?? usable.find(one => one.list.includes('date'))?.name);

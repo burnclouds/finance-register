@@ -13,6 +13,7 @@ import { accountList } from '../app/js/view.js';
 import { changeLines, undoLine } from '../app/js/unsaved.js';
 import { undoQuestion } from '../app/js/savewording.js';
 import * as G from '../app/js/setup.js';
+import { payeeGroupKey } from '../app/js/payees.js';
 import { queue } from '../app/js/recurring.js';
 import { acceptItem, ruleToken } from '../app/js/recurringcommands.js';
 
@@ -178,7 +179,7 @@ test('pairs: the far entry changed elsewhere and kept live is reported as counte
 });
 
 test('payee keys ignore numbering and keep unlike payees apart', () => {
-  const key = G.payeeGroupKey;
+  const key = payeeGroupKey;
   assert.equal(key('EXAMPLE MART #0423 REF 9A8B7C'), key('Example Mart 1188 ref 1Q2W3E'));
   assert.equal(key('POS PURCHASE EXAMPLE MART 07/12'), 'example mart');
   assert.equal(key('SQ *CORNER CAFE'), 'corner cafe');
@@ -241,7 +242,7 @@ const year = () => register({ entries: [
   entry('dec', { date: '2026-12-01', amountCents: -77 }),
 ] });
 
-test('proposals: monthly from eight paid months, else the yearly total', () => {
+test('proposals: monthly where two thirds of the months have it, else the yearly total', () => {
   const got = G.proposals(year(), 2027);
   assert.equal(got.coveredMonths, 12);
   assert.deepEqual(got.uncategorised, { outCents: 77, inCents: 0 });
@@ -262,9 +263,29 @@ test('proposals: short years are scaled on request, and refunds and transfers ar
   const got = G.proposals(data, 2027);
   assert.equal(got.coveredMonths, 6);
   assert.deepEqual(got.lines.map(l => [l.categoryId, l.how, l.yearlyCents, l.scaledCents]),
-    [['c1', 'year', 6000, 12_000], ['i1', 'year', 4000, 8000]]);
+    [['c1', 'month', 12_000, 12_000], ['i1', 'year', 4000, 8000]]);
   assert.deepEqual(got.leftOut.map(l => [l.categoryId, l.actualCents]), [['c2', -9000]]);
   assert.equal(G.proposals(register(), 2027).coveredMonths, 0);
+});
+
+test('proposals: at least two thirds of the months on record, and at least three, make a monthly line', () => {
+  // `paid` months of c1 out of `covered`; c2 in every month says how long the record is.
+  const how = (paid, covered) => {
+    const data = register({ entries: [
+      ...months(covered, mm => spend('c2', mm, 500)), ...months(paid, mm => spend('c1', mm, 100_000)),
+    ] });
+    const line = G.proposals(data, 2027).lines.find(l => l.categoryId === 'c1');
+    return [line.how, line.monthlyCents];
+  };
+  assert.deepEqual(how(6, 6), ['month', 100_000]);
+  assert.deepEqual(how(3, 3), ['month', 100_000]);
+  assert.deepEqual(how(2, 2), ['year', null]);
+  assert.deepEqual(how(2, 3), ['year', null]);
+  assert.deepEqual(how(3, 4), ['month', 75_000]);
+  assert.deepEqual(how(6, 9), ['month', 66_667]);
+  assert.equal(how(5, 9)[0], 'year');
+  assert.equal(how(8, 12)[0], 'month');
+  assert.equal(how(7, 12)[0], 'year');
 });
 
 test('writing: twelve even months, and existing amounts are kept unless replaced', () => {
@@ -336,7 +357,7 @@ test('the store takes each command, and the Undo, as one change', async () => {
   const written = await store.change(held => {
     result = undoLine(held, saved, line);
     return result.ok ? result.data : null;
-  });
+  }, { saved });
   assert.equal(written.ok, true, written.message);
   assert.equal(live((await store.load()).data).length, 6);
   ok(await run(store, G.addStarterCategories, {}, new Date(NOW)));

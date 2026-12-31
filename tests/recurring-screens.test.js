@@ -6,7 +6,7 @@ import { memoryBackend, openStore } from '../app/kit/store.js';
 import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import { stepDate, today } from '../app/js/draft.js';
-import { saveRule } from '../app/js/recurringcommands.js';
+import { ruleToken, saveRule } from '../app/js/recurringcommands.js';
 import { startApp } from '../app/js/ui/start.js';
 import { buttonNamed, click, document, install, settle, type } from './dom-stub.js';
 
@@ -170,4 +170,140 @@ test('an entry already there is shown; “It is this one” adds nothing and can
   assert.match(box().textContent, /may already be in the register/);
   await send();
   assert.equal((await s.data()).entries.length, 3);
+});
+
+// A monthly or repeating transfer of $500.00 from checking, into a loan or another kind of account.
+async function transferPage(type = 'loan', chargeCents = 0) {
+  const ids = {};
+  const s = await page({
+    rule: false,
+    prepare: async ({ ok, account }) => {
+      ids.to = (await ok(R.addAccount, { name: 'Sample Other', type, openingBalanceCents: -100000,
+        openingDate: '2025-01-01' })).id;
+      ids.category = (await ok(R.addCategory, { name: 'Sample Interest', kind: 'expense' })).id;
+      await ok(saveRule, {
+        template: { type: 'transfer', fromAccountId: account, toAccountId: ids.to, amountCents: 50000, chargeCents,
+          chargeCategoryId: chargeCents ? ids.category : '', memo: '' },
+        pattern: { frequency: 'days', interval: 20, anchorDate: stepDate(today(), -1), weekend: 'keep',
+          endRule: { type: 'never' } },
+        today: today(),
+      });
+    },
+  });
+  const accept = async (name = 'accept') => {
+    click(action(s, name));
+    await settle();
+  };
+  const made = async () => (await s.data()).entries.filter(r => r.id.startsWith('rec:'));
+  return { ...s, ...ids, accept, made };
+}
+
+test('a loan payment accepts interest the rule does not have; blank means none', async () => {
+  const blank = await transferPage();
+  await blank.accept();
+  assert.equal(named('charge').value, '');
+  // A category with no figure is not used.
+  type(named('chargeCategory'), 'no such thing');
+  await send();
+  const [plainOne] = await blank.made();
+  assert.deepEqual([plainOne.chargeCents, plainOne.chargeCategoryId || ''], [0, '']);
+
+  const s = await transferPage();
+  const before = (await s.data()).recurringRules[0].template;
+  await s.accept();
+  type(named('charge'), '12.34');
+  await send();
+  assert.match(box().textContent, /A charge needs a category/);
+  type(named('chargeCategory'), 'Sample Interest');
+  type(named('charge'), '600');
+  await send();
+  assert.match(box().textContent, /more than the amount/);
+  type(named('charge'), '12.34');
+  await send();
+  const data = await s.data();
+  const [entry] = await s.made();
+  assert.deepEqual([entry.amountCents, entry.chargeCents, entry.chargeCategoryId], [50000, 1234, s.category]);
+  assert.deepEqual(data.recurringRules[0].template, before);
+  assert.equal(S.accountBalanceCents(data, s.to), -100000 + 50000 - 1234);
+  assert.equal(S.accountBalanceCents(data, s.account), 10000 - 700 - 50000);
+});
+
+test('a skipped loan payment is brought back with interest', async () => {
+  const s = await transferPage();
+  click(action(s, 'skip'));
+  await settle();
+  await send();
+  await s.accept('bring-back');
+  type(named('charge'), '5');
+  type(named('chargeCategory'), 'Sample Interest');
+  await send();
+  const [entry] = await s.made();
+  assert.deepEqual([entry.chargeCents, entry.chargeCategoryId], [500, s.category]);
+  assert.equal(S.accountBalanceCents(await s.data(), s.to), -100000 + 50000 - 500);
+});
+
+test('a loan rule’s own charge is filled in, and can be kept or cleared', async () => {
+  for (const [typed, charge] of [[null, 700], ['', 0]]) {
+    const s = await transferPage('loan', 700);
+    const before = (await s.data()).recurringRules[0].template;
+    await s.accept();
+    assert.deepEqual([named('charge').value, named('chargeCategory').value], ['7.00', 'Sample Interest']);
+    if (typed !== null) type(named('charge'), typed);
+    await send();
+    const [entry] = await s.made();
+    assert.deepEqual([entry.chargeCents, entry.chargeCategoryId || ''], [charge, charge ? s.category : '']);
+    assert.deepEqual((await s.data()).recurringRules[0].template, before);
+  }
+});
+
+test('a transfer into another kind of account has no charge box unless the rule has a charge', async () => {
+  const s = await transferPage('savings');
+  await s.accept();
+  assert.equal(named('charge'), null);
+  assert.equal(named('chargeCategory'), null);
+});
+
+test('a paused rule shows the date it resumes, keeps it over edits, and clearing it resumes', async () => {
+  const later = stepDate(today(), 100);
+  const s = await page({ rule: false, prepare: async ({ ok, account }) => {
+    const template = { type: 'entry', accountId: account, payee: 'Invented Gym', amountCents: -900, splits: [] };
+    const pattern = { frequency: 'days', interval: 20, anchorDate: stepDate(today(), 5), weekend: 'keep',
+      endRule: { type: 'never' } };
+    const { id } = await ok(saveRule, { template, pattern, today: today() });
+    const data = (await ok(R.addCategory, { name: 'Sample Fees' })).data;
+    const shown = ruleToken(data.recurringRules.find(r => r.id === id));
+    const asked = { id, template, pattern: { ...pattern, from: later }, today: today(), shown };
+    const found = saveRule(data, asked, now());
+    await ok(saveRule, { ...asked, confirm: found.confirm });
+  } });
+  const stored = async () => (await s.data()).recurringRules[0];
+  const edit = async () => {
+    click(action(s, 'edit-rule'));
+    await settle();
+  };
+  // The question about dates left out, if one is asked.
+  const confirm = async () => {
+    const yes = [...document.querySelectorAll('dialog')].map(one => buttonNamed(one, 'Change it')).find(Boolean);
+    if (yes) click(yes);
+    await settle(() => !box());
+  };
+
+  await edit();
+  assert.equal(named('from').value, later);
+  assert.match(box().textContent, new RegExp(`Next dates: ${stepDate(today(), 105)}`));
+  type(named('payee'), 'Invented Studio');
+  await send();
+  assert.deepEqual([(await stored()).template.payee, (await stored()).pattern.from], ['Invented Studio', later]);
+
+  await edit();
+  type(named('interval'), '10');
+  await send();
+  await confirm();
+  assert.deepEqual([(await stored()).pattern.interval, (await stored()).pattern.from], [10, later]);
+
+  await edit();
+  type(named('from'), '');
+  await send();
+  await confirm();
+  assert.equal((await stored()).pattern.from, today());
 });

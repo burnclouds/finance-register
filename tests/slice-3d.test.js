@@ -9,7 +9,7 @@ import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import { createDrive, openDriveSetup, readConfig, SCOPE } from '../app/js/drive.js';
 import { openSaving } from '../app/js/saving.js';
-import { targetLine } from '../app/js/savewording.js';
+import { anotherLines, leaveLines, replaceIntro, targetLine, unsavedText } from '../app/js/savewording.js';
 import { fakeDrive, fakeGoogle } from './fakedrive.js';
 
 // Nothing here may reach the network.
@@ -624,6 +624,183 @@ test('a save that can no longer be checked is said before anything else is writt
   file.revisions = file.revisions.filter(r => r.id !== base);
   d.drive.write(d.file.id, withEntry(d.drive.text(d.file.id), d.account, 'There'));
   const result = refused(await d.saving.quickSave(), 'unchecked');
-  assert.match(result.message, /can no longer be checked.*Press Quick Save again/);
+  assert.match(result.message, /can no longer be checked.*Try again/);
   assert.equal(review(await d.saving.quickSave()).source, 'quick-save');
+});
+
+// ---------------------------------------------------------------- what Drive still holds (review findings 2, 5, 6)
+
+const notes = async d => (await d.files()).known.flatMap(one => one.lost ?? []);
+const revisionList = call => /\/revisions\?/.test(call.url);
+const failure = { status: 500, body: '{}' };
+
+test('an earlier unchecked write is still checked when a later one is written over', async () => {
+  const d = await saved();
+  d.drive.ignoreMatch = true;
+  let puts = 0;
+  let lists = 0;
+  d.drive.before = call => {
+    if (call.method === 'PUT') {
+      puts += 1;
+      d.drive.write(d.file.id, withEntry(d.drive.text(d.file.id), d.account, `There${puts}`));
+    }
+    if (!revisionList(call)) return null;
+    lists += 1;
+    // The check after the first save, and the one before the second.
+    return lists <= 2 ? failure : null;
+  };
+  await add(d, 'Here');
+  assert.equal(done(await d.saving.quickSave()).unchecked, true);
+  const base = (await d.target()).after;
+  await add(d, 'Again');
+  const second = review(await d.saving.quickSave());
+  assert.equal((await d.target()).after, base, 'still to be checked');
+  d.drive.before = () => null;
+  done(await second.confirm());
+  const third = review(await d.saving.quickSave());
+  assert.equal(third.source, 'drive-version');
+  done(await third.confirm());
+  done(await d.saving.quickSave());
+  assert.deepEqual(inDrive(d), ['Again', 'Here', 'There1', 'There2']);
+  assert.equal((await d.target()).after, undefined);
+  assert.deepEqual(await notes(d), []);
+});
+
+test('Save a copy to Drive tried again after a lost answer makes one copy', async () => {
+  const d = await saved();
+  d.drive.after = call => (call.method === 'POST' ? { status: 0, body: '' } : null);
+  refused(await d.saving.driveSaveCopy());
+  d.drive.after = () => null;
+  const result = done(await d.saving.driveSaveCopy());
+  assert.equal(d.drive.files.size, 2);
+  assert.equal(result.secondFile, false);
+  // The next copy is a new one.
+  done(await d.saving.driveSaveCopy());
+  assert.equal(d.drive.files.size, 3);
+});
+
+test('a copy retried after the data changed says an older one was also made', async () => {
+  const d = await saved();
+  d.drive.after = call => (call.method === 'POST' ? { status: 0, body: '' } : null);
+  refused(await d.saving.driveSaveCopy());
+  d.drive.after = () => null;
+  await add(d, 'Later');
+  const result = done(await d.saving.driveSaveCopy());
+  assert.equal(result.secondFile, true);
+  assert.equal(d.drive.files.size, 3);
+});
+
+test('Save as to Drive offers a written-over version first, and makes no file until it is merged', async () => {
+  const d = await writtenOver();
+  d.asked.cancel();
+  const offered = review(await d.saving.driveSaveAs());
+  assert.equal(offered.source, 'drive-version');
+  assert.equal(d.drive.files.size, 1);
+  done(await offered.confirm());
+  done(await d.saving.driveSaveAs());
+  const made = [...d.drive.files.keys()].at(-1);
+  assert.equal(d.drive.files.size, 2);
+  assert.deepEqual(payees(parse(d.drive.text(made), S.manifest).data), ['Here', 'There']);
+  assert.deepEqual(await notes(d), []);
+  assert.equal((await d.status()).colour, 'blue');
+});
+
+test('a written-over version keeps the button yellow wherever Quick Save goes, and can be merged from there', async () => {
+  const d = await writtenOver();
+  d.asked.cancel();
+  assert.ok((await d.saving.setGoes('device')).ok);
+  const download = done2(await d.saving.quickSave()).download;
+  assert.ok((await d.saving.confirmDownload(download.id)).ok);
+  const status = await d.status();
+  assert.equal(status.colour, 'yellow');
+  assert.equal(status.waiting.length, 1);
+  assert.equal(unsavedText(status), 'A written-over save is waiting');
+  done(await review(await d.saving.mergeWaiting()).confirm());
+  assert.deepEqual(payees(await d.data()), ['Here', 'There']);
+  // While Undo could take the merge out again, it stays listed.
+  assert.equal(done(await d.saving.mergeWaiting()).kept, true);
+  const { undo } = await d.status();
+  const undone = await d.saving.undoLast(undo.at);
+  assert.equal(undone.version, true);
+  done(await review(await d.saving.mergeWaiting()).confirm());
+  await add(d, 'After');
+  assert.equal(done(await d.saving.mergeWaiting()).kept, false);
+  assert.deepEqual(await notes(d), []);
+});
+
+test('a merged version stays listed until a write of it is verified', async () => {
+  const d = await writtenOver();
+  done(await d.asked.confirm());
+  d.drive.before = call => (call.method === 'PUT' ? failure : null);
+  refused(await d.saving.quickSave());
+  assert.equal((await notes(d)).length, 1);
+  d.drive.before = () => null;
+  done(await d.saving.quickSave());
+  assert.deepEqual(await notes(d), []);
+});
+
+test('an unchecked write to a file no longer used is checked at the next Save as to Drive', async () => {
+  const d = await saved();
+  d.drive.ignoreMatch = true;
+  await add(d, 'Here');
+  let once = true;
+  d.drive.before = call => {
+    if (call.method === 'PUT' && once) {
+      once = false;
+      d.drive.write(d.file.id, withEntry(d.drive.text(d.file.id), d.account, 'There'));
+    }
+    return revisionList(call) ? failure : null;
+  };
+  done(await d.saving.quickSave());
+  d.drive.before = () => null;
+  const offered = review(await d.saving.driveSaveAs());
+  assert.equal(offered.source, 'drive-version');
+  assert.equal(d.drive.files.size, 1);
+});
+
+test('leaving and Replace all data name a waiting version before it is forgotten', async () => {
+  const d = await writtenOver();
+  d.asked.cancel();
+  const plan = await d.saving.leaving();
+  for (const kind of ['new', 'another', 'remove']) {
+    assert.match(leaveLines(plan, kind).join(' '), /written over.*forget.*Manage versions/i);
+  }
+  const other = await saved({ fileId: 'file-2', drive: d.drive });
+  const id = (await other.target()).drive;
+  const second = await plan.anotherFrom(refused(await d.saving.driveOpen({ id, name: 'o' }), 'different-file').offerAnother);
+  assert.match(anotherLines(second.another, second.another.now).join(' '), /written over.*forget/i);
+  const text = serialize(await d.data());
+  const replacing = await d.saving.replacementFrom({ name: 'old.json', text: withEntry(text, d.account, 'Old') });
+  assert.equal(replacing.stage, 'replace');
+  assert.match(replaceIntro(replacing.replace).join(' '), /written over.*forget.*Manage versions/i);
+});
+
+test('a version found to be waiting after the question was asked stops the leaving', async () => {
+  const d = await saved();
+  d.drive.ignoreMatch = true;
+  await add(d, 'Here');
+  const early = await d.saving.leaving();
+  let once = true;
+  d.drive.before = call => {
+    if (call.method === 'PUT' && once) {
+      once = false;
+      d.drive.write(d.file.id, withEntry(d.drive.text(d.file.id), d.account, 'There'));
+    }
+    return null;
+  };
+  review(await d.saving.quickSave());
+  refused(await early.startNew(), 'stale');
+  refused(await early.remove(), 'stale');
+  assert.equal((await notes(d)).length, 1);
+});
+
+test('merging says so when the written-over version cannot be read, and keeps it listed', async () => {
+  const d = await writtenOver();
+  d.asked.cancel();
+  d.drive.before = call => (/\/revisions\/[^?]+\?alt=media|\/revisions\/[^/?]+$/.test(call.url) && call.method === 'GET'
+    ? failure : null);
+  refused(await d.saving.mergeWaiting(), 'drive');
+  assert.equal((await notes(d)).length, 1);
+  d.drive.before = () => null;
+  assert.equal(review(await d.saving.mergeWaiting()).source, 'drive-version');
 });

@@ -329,54 +329,26 @@ test('cover from a yearly share writes month amounts only for that month', async
   assert.equal(own(await s.view('2026-04'), s.dining).budgetedCents, 1000);
 });
 
-test('a cover and its two month changes are listed, and undoing any undoes all', async () => {
-  for (const pick of ['budgetCovers', 'groceries', 'dining']) {
-    const s = await overspent();
-    const saved = await s.data();
-    await s.ok(R.coverOverspend, s.cover(s.dining, 5000));
-    const data = await s.data();
-    const lines = changeLines(data, saved);
-    assert.equal(lines.length, 3);
-    assert.ok(lines.every(l => l.together.length === 3));
-    const line = lines.find(l => l.collection === pick || l.id.endsWith(s[pick]));
-    const undone = undoLine(data, saved, line);
-    assert.ok(undone.ok, undone.message);
-    assert.equal(changeLines(undone.data, saved).length, 0);
-    assert.equal(own(budgetView(undone.data, '2026-03'), s.dining).budgetedCents, 15000);
-    assert.ok(undone.data.budgetCovers[0].deletedAt);
-  }
-});
-
-test('amounts set by hand after an undone cover are not tied together', async () => {
-  const s = await family();
-  await s.year(s.dining, 2026, 12000);
-  await s.spend(s.groceries, '2026-03-02', -300);
+test('a cover is one line, and undoing it gives both sides back', async () => {
+  const s = await overspent();
   const saved = await s.data();
-  await s.ok(R.coverOverspend, {
-    month: '2026-03', targetId: s.groceries, sourceId: s.dining, cents: 300, shortfallCents: 300,
-  });
+  await s.ok(R.coverOverspend, s.cover(s.dining, 5000));
   const data = await s.data();
-  const undone = undoLine(data, saved, changeLines(data, saved)[0]);
-  assert.ok((await s.store.change(() => undone.data)).ok);
-  await s.month(s.dining, '2026-03', 5);
-  await s.month(s.groceries, '2026-03', 6);
-  const lines = changeLines(await s.data(), saved);
-  assert.equal(lines.length, 2);
-  assert.ok(lines.every(l => l.together.length === 1));
+  const lines = changeLines(data, saved);
+  assert.deepEqual(lines.map(l => [l.collection, l.together.length]), [['budgetCovers', 1]]);
+  const undone = undoLine(data, saved, lines[0]);
+  assert.ok(undone.ok, undone.message);
+  assert.equal(changeLines(undone.data, saved).length, 0);
+  assert.equal(own(budgetView(undone.data, '2026-03'), s.dining).budgetedCents, 15000);
 });
 
-test('covers that share a side are undone as one, and a saved cover ties nothing', async () => {
+test('two covers that share a side are two lines, each undone by itself', async () => {
   const s = await overspent();
   const saved = await s.data();
   await s.ok(R.coverOverspend, s.cover(s.dining, 2000));
   await s.ok(R.coverOverspend, s.cover(s.food, 3000, { shortfallCents: 3000 }));
-  const data = await s.data();
-  const lines = changeLines(data, saved);
-  assert.ok(lines.length === 5 && lines.every(l => l.together.length === 5));
-  await s.month(s.dining, '2026-03', 1);
-  await s.month(s.food, '2026-03', 1);
-  const later = changeLines(await s.data(), data);
-  assert.ok(later.length === 2 && later.every(l => l.together.length === 1));
+  const lines = changeLines(await s.data(), saved);
+  assert.ok(lines.length === 2 && lines.every(l => l.together.length === 1));
 });
 
 // A register file as written before covers were recorded.
@@ -511,42 +483,23 @@ test('a month that had nothing before a cover stays empty, and a typed zero stay
   assert.deepEqual((await copyOf(s, s.dining)).months, [{ mm: '03', cents: 500 }, { mm: '05', cents: 0 }]);
 });
 
-test('a month changed by hand after a cover is left to the user', async () => {
+// A cover as version 1 left it: already inside the month amounts, and flagged so by the upgrade.
+const oldCover = (data, input, at) => ({
+  ok: true, data: { ...data, budgetCovers: [...data.budgetCovers, S.makeBudgetCover({ ...input, inAmounts: true }, at)] },
+});
+
+test('a month with a cover inside its amount is left to the user', async () => {
   const s = await family();
-  await s.month(s.dining, '2026-03', 500);
-  await s.spend(s.groceries, '2026-03-02', -200);
-  await coverMarch(s, s.dining, s.groceries, 200);
   await s.month(s.dining, '2026-03', 50);
   await s.month(s.groceries, '2026-03', 80);
+  await s.ok(oldCover, { month: '2026-03', fromCategoryId: s.dining, toCategoryId: s.groceries, amountCents: 200 });
   const dining = await copyOf(s, s.dining);
   assert.deepEqual(dining.months, []);
   assert.deepEqual([dining.unclear[0].mm, dining.unclear[0].standing, dining.unclear[0].before], ['03', 50, 250]);
-  assert.match(dining.unclear[0].why, /by hand/);
+  assert.match(dining.unclear[0].why, /inside this amount/);
   // Below zero is not offered.
   const groceries = await copyOf(s, s.groceries);
   assert.deepEqual([groceries.unclear[0].standing, groceries.unclear[0].before], [80, null]);
-});
-
-test('a yearly amount changed after a cover leaves the covered month to the user', async () => {
-  const s = await family();
-  await s.year(s.dining, 2026, 12000);
-  await s.spend(s.groceries, '2026-03-02', -200);
-  await coverMarch(s, s.dining, s.groceries, 200);
-  await s.year(s.dining, 2026, 24000, { clear: false });
-  const dining = await copyOf(s, s.dining);
-  assert.deepEqual([dining.unclear[0].standing, dining.unclear[0].before], [800, 1000]);
-});
-
-test('a yearly amount changed between two covers leaves the month to the user', async () => {
-  const s = await family();
-  await s.year(s.dining, 2026, 12000);
-  await s.spend(s.groceries, '2026-03-02', -400);
-  await coverMarch(s, s.dining, s.groceries, 100, 400);
-  await s.year(s.dining, 2026, 24000, { clear: false });
-  await coverMarch(s, s.dining, s.groceries, 100, 300);
-  const dining = await copyOf(s, s.dining);
-  assert.deepEqual(dining.months, []);
-  assert.deepEqual([dining.unclear[0].standing, dining.unclear[0].before], [800, 1000]);
 });
 
 test('replacing with a month-by-month copy when the new year has months only', async () => {

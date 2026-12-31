@@ -177,10 +177,10 @@ test('the chip opens the list; Undo asks first, then takes the line and the reco
   await until(() => dialogNamed('Undo this'));
   click(submitOf(dialogNamed('Undo this')));
   await until(() => !lines().length && /Undone\./.test(listBox().textContent));
-  // The deletion mark is not in the file yet, so the button stays yellow.
-  assert.equal(t.colour(), 'yellow');
-  assert.match(listBox().textContent, /Nothing to list\. Press Quick Save/);
-  assert.ok((await t.data()).entries[0].deletedAt);
+  // The data is as the file has it again.
+  assert.equal(t.colour(), 'blue');
+  assert.match(listBox().textContent, /Nothing has changed since your last save\./);
+  assert.deepEqual((await t.data()).entries, []);
   assert.equal(t.save().getAttribute('data-count'), null);
   assert.doesNotMatch(t.text(), /Example <Shop>/, 'the register was drawn again');
 });

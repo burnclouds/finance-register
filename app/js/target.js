@@ -9,8 +9,6 @@
 // confirmed, {fileId, text}. A download is never a merge baseline.
 // 'opened': without pickers, the latest file opened, {fileId, text}. It only says what is not unsaved, never a baseline.
 //
-// 'undoFrom': names the one-step undo, {at, from: 'open'|'quick-save', name?}.
-//
 // Change these only while holding the app's lock.
 
 const FILES = 'files';
@@ -18,12 +16,21 @@ export const DOWNLOAD = 'download';
 export const SAVED_DOWNLOAD = 'savedDownload';
 export const OPENED = 'opened';
 export const DIRTY_SINCE = 'dirtySince';
-// What the store's one-step undo would reverse: {at, from, name?}.
-export const UNDO_FROM = 'undoFrom';
 
-export async function readFiles(store) {
-  const held = await store.getDevice(FILES);
-  return { ...held, current: held?.current ?? null, known: held?.known ?? [] };
+const filesFrom = held => ({ ...held, current: held?.current ?? null, known: held?.known ?? [] });
+export const readFiles = async store => filesFrom(await store.getDevice(FILES));
+// Changes what is remembered of one known file, read and written in one step. {ok: true, entry}, or the refusal.
+export async function amendFile(store, id, change) {
+  let entry = null;
+  const done = await store.updateDevice(FILES, held => {
+    const files = filesFrom(held);
+    const old = files.known.find(one => one.id === id);
+    // Forgotten since: nothing is made up in its place.
+    if (!old) return held ?? undefined;
+    entry = change({ ...old });
+    return upsert(files, entry);
+  });
+  return done.ok ? { ok: true, entry } : done;
 }
 export const writeFiles = (store, files) => store.setDevice(FILES, files);
 // As a value to be written with the data, in one step.

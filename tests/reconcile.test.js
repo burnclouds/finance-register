@@ -161,9 +161,10 @@ test('an adjustment is added ticked, with its reason, and finishes nothing', asy
 const lineFor = (data, saved, collection, id) => changeLines(data, saved)
   .find(l => l.collection === collection && (!id || l.id === id));
 
-const write = async (s, result) => {
+// An Undo's result is written with the saved copy it goes back to.
+const write = async (s, result, saved) => {
   assert.ok(result.ok, result.message);
-  assert.ok((await s.store.change(() => result.data)).ok);
+  assert.ok((await s.store.change(() => result.data, { saved })).ok);
 };
 
 test('the line is in the unsaved list without its balance, and undoing it returns the marks too', async () => {
@@ -178,7 +179,7 @@ test('the line is in the unsaved list without its balance, and undoing it return
   assert.match(lineTitle(listed, line), /Statement of Example Checking.*2026-01-31/);
   assert.doesNotMatch(lineTitle(listed, line), /\$/);
   assert.match(undoQuestion(listed, line).join(' '), /go back to ticked/);
-  await write(s, undoLine(data, saved, line));
+  await write(s, undoLine(data, saved, line), saved);
   assert.equal(await s.status(a), 'cleared');
   assert.deepEqual(await s.lines(), []);
   assert.equal((await s.data()).entries.length, 1);
@@ -200,9 +201,9 @@ test('either of two new lines can be undone, and a mark a later Done made stays'
     return undoLine(data, saved, changeLines(data, saved)
       .find(l => l.collection === 'statementCheckpoints' && l.now.statementDate === date));
   };
-  await write(s, await byDate('2026-01-31'));
+  await write(s, await byDate('2026-01-31'), saved);
   assert.deepEqual([await s.status(a), await s.status(b)], ['reconciled', 'reconciled']);
-  await write(s, await byDate('2026-02-28'));
+  await write(s, await byDate('2026-02-28'), saved);
   assert.deepEqual([await s.status(a), await s.status(b)], ['cleared', 'cleared']);
 });
 
@@ -213,7 +214,7 @@ test('an entry added and reconciled since the save can still be undone by itself
   await s.tick(a);
   await s.finish('2026-01-31', 9900);
   const data = await s.data();
-  await write(s, undoLine(data, saved, lineFor(data, saved, 'entries', a)));
+  await write(s, undoLine(data, saved, lineFor(data, saved, 'entries', a)), saved);
   assert.equal((await s.lines()).length, 1);
 });
 
@@ -225,7 +226,7 @@ test('a changed date and a deleted line can be undone', async () => {
   for (const [command, input] of [[R.setStatementDate, { id, statementDate: '2026-02-01' }], [R.deleteStatement, { id }]]) {
     await s.ok(command, input);
     const data = await s.data();
-    await write(s, undoLine(data, saved, lineFor(data, saved, 'statementCheckpoints')));
+    await write(s, undoLine(data, saved, lineFor(data, saved, 'statementCheckpoints')), saved);
     assert.deepEqual((await s.lines()).map(l => l.statementDate), ['2026-01-31']);
   }
 });
@@ -244,7 +245,7 @@ async function mergeFrom(s, other) {
   assert.ok((await s.store.applyMerge(review)).ok);
 }
 
-test('two devices reconciling keep both lines after a merge', async () => {
+test('two devices making the same Done keep one line after a merge', async () => {
   const s = await setup();
   const a = await s.add(-100, '2026-01-10');
   await s.tick(a);
@@ -253,7 +254,7 @@ test('two devices reconciling keep both lines after a merge', async () => {
   await s.finish('2026-01-31', 9900);
   assert.ok((await R.run(other, R.finishReconcile, asked, now())).ok);
   await mergeFrom(s, other);
-  assert.equal((await s.lines()).length, 2);
+  assert.equal((await s.lines()).length, 1);
   assert.equal(await s.status(a), 'reconciled');
 });
 
@@ -271,7 +272,7 @@ test('undoing a statement does not bring back an entry or a transfer deleted sin
     const data = await s.data();
     const undone = undoLine(data, saved, lineFor(data, saved, 'statementCheckpoints'));
     assert.ok(undone.ok, undone.message);
-    assert.ok((await s.store.change(() => undone.data)).ok);
+    assert.ok((await s.store.change(() => undone.data, { saved })).ok);
     assert.equal(registerView(await s.data(), s.accountId).rows.length, 0);
     assert.deepEqual(await s.lines(), []);
   }

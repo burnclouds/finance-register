@@ -276,7 +276,8 @@ test('conversion: asks with the dropped list, then writes; and back again', asyn
 test('warnings: before opening, double counted and duplicate bank IDs', async () => {
   const s = await basics();
   const early = await s.spend({ date: '2025-12-31' });
-  const other = await s.spend();
+  // Within 3 days: one bank transaction, not an ID the bank used again.
+  const other = await s.spend({ date: '2026-01-02' });
   await s.store.change(data => ({
     ...data,
     entries: data.entries.map(r => S.attachBankId(r, { fitid: 'B1', cents: -2500, accountId: s.checking }, now())),

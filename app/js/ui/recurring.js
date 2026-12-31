@@ -100,6 +100,20 @@ function positive(box) {
 const entryText = (data, record) => `${record.date} ${whatText(data, record)} · ${amountText(record)}${
   isReconciled(record) ? ' (reconciled)' : ''}`;
 
+// A category chosen by typing: {node, read() -> {id} or {reason}}. An empty box reads as ''.
+function categoryField(app, name, label, id, charge) {
+  let chosen = { id: id ?? '', text: categoryLabels(app.data()).get(id) ?? '' };
+  const box = categoryBox(app, { name, label, text: chosen.text, charge, onChange: (next, text) => { chosen = { id: next, text }; } });
+  return {
+    node: box.node,
+    read: () => {
+      if (!chosen.text) return { id: '' };
+      const found = chosen.id || resolveName(searchCategories(app.data(), '', { charge }), chosen.text);
+      return found ? { id: found } : { reason: 'Choose a category from the list, or clear the box.' };
+    },
+  };
+}
+
 // ---------------------------------------------------------------- accept and skip
 
 // Accepts one waiting time, or with `record` brings back a skipped one.
@@ -118,12 +132,23 @@ async function acceptDialog(app, { rule, key, date: shownDate, record, match }) 
     const charge = amountInput('charge');
     const charged = (source.chargeCents ?? 0) > 0;
     if (charged) charge.value = plain(source.chargeCents);
-    body.push(field('Amount', amount), charged && field('Transfer charge', charge));
+    // A payment into a loan may carry interest or a fee, typed from the statement, whether or not the rule has one.
+    const loan = data.accounts.find(a => a.id === source.toAccountId)?.type === 'loan';
+    const where = loan
+      ? categoryField(app, 'chargeCategory', 'Interest or fee category', charged ? source.chargeCategoryId : '', true) : null;
+    body.push(field('Amount', amount), loan ? [field('Interest or fee', charge), where.node,
+      el('p', { class: 'note' }, 'From your statement; blank if none. The loan goes down by the amount less this.')]
+      : charged && field('Transfer charge', charge));
     read = () => {
       const found = positive(amount);
-      if (found.reason || !charged) return found.reason ? found : { amountCents: found.cents };
+      if (found.reason || !(loan || charged)) return found.reason ? found : { amountCents: found.cents };
       const parsed = parseCharge(charge.value);
-      return parsed.ok ? { amountCents: found.cents, chargeCents: parsed.cents } : { reason: parsed.reason };
+      if (!parsed.ok) return { reason: parsed.reason };
+      const out = { amountCents: found.cents, chargeCents: parsed.cents };
+      if (!loan) return out;
+      // With nothing charged, what is in the category box does not matter.
+      const chosen = parsed.cents > 0 ? where.read() : { id: '' };
+      return chosen.reason ? chosen : { ...out, chargeCategoryId: chosen.id };
     };
   } else if ((source.splits?.length ?? 0) > 1) {
     const splits = splitBoxes(data, source.splits, source.amountCents);
@@ -242,6 +267,7 @@ function scheduleFields(held, editing, onChange) {
   const endCount = input('endCount', { inputmode: 'numeric' });
   endCount.value = String(held.endRule.count ?? '');
   const from = input('from', { type: 'date' });
+  from.value = held.from ?? '';
   // Until typed in, the days follow the first date. An existing rule keeps its own.
   let ownDays = editing;
   let ownDates = editing;
@@ -284,7 +310,8 @@ function scheduleFields(held, editing, onChange) {
       weekend: weekend.value,
       endRule: ends.value === 'date' ? { type: 'date', date: endDate.value }
         : ends.value === 'count' ? { type: 'count', count: Number(endCount.value) } : { type: 'never' },
-      ...(from.value && { from: from.value }),
+      // Emptying the box of a paused rule resumes it.
+      ...(from.value ? { from: from.value } : held.from && { from: today() }),
     };
   }
   function draw() {
@@ -327,7 +354,7 @@ const fromRecord = record => (record.type === 'transfer' ? {
 });
 
 // The first monthly date after `date` that is not before `now`: the entry itself must not come up as due.
-function nextMonthly(date, now) {
+export function nextMonthly(date, now) {
   const [year, month, day] = date.split('-').map(Number);
   for (let i = 1; ; i += 1) {
     const last = new Date(Date.UTC(year, month - 1 + i + 1, 0)).getUTCDate();
@@ -342,10 +369,10 @@ export async function ruleDialog(app, { rule, entry } = {}) {
   const template = rule?.template ?? (entry ? fromRecord(entry) : { type: 'entry', splits: [] });
   const readable = rule?.pattern && !patternProblem(rule.pattern);
   const start = entry ? nextMonthly(entry.date, today()) : { anchorDate: today() };
-  const held = readable ? { ...rule.pattern, from: undefined } : {
+  // A start still to come is shown, as the rule is paused until then. One gone by is left out: it asks for nothing.
+  const held = readable ? { ...rule.pattern, from: rule.pattern.from > today() ? rule.pattern.from : undefined } : {
     frequency: 'monthlyDate', interval: 1, weekend: 'keep', endRule: { type: 'never' }, ...start,
   };
-  const labels = categoryLabels(data);
   const type = select('type', [['entry', 'Entry'], ['transfer', 'Transfer']], template.type ?? 'entry');
   const open = accountList(data);
   const accountSelect = (name, id) => {
@@ -354,28 +381,15 @@ export async function ruleDialog(app, { rule, entry } = {}) {
     if (id && !open.some(a => a.id === id)) options.push([id, `${accountName(data, id)} (closed)`]);
     return select(name, options, id ?? '');
   };
-  const category = (name, label, id, charge) => {
-    let chosen = { id: id ?? '', text: labels.get(id) ?? '' };
-    const box = categoryBox(app, { name, label, text: chosen.text, charge, onChange: (next, text) => { chosen = { id: next, text }; } });
-    return {
-      node: box.node,
-      read: () => {
-        if (!chosen.text) return { id: '' };
-        const found = chosen.id || resolveName(searchCategories(app.data(), '', { charge }), chosen.text);
-        return found ? { id: found } : { reason: 'Choose a category from the list, or clear the box.' };
-      },
-    };
-  };
-
   // ---- an entry
   const account = accountSelect('accountId', template.accountId);
   const payee = input('payee');
   payee.value = template.payee ?? '';
   const many = (template.splits?.length ?? 0) > 1 || Boolean(template.splits?.[0]?.memo);
   const amounts = many ? null : outIn(template.type === 'entry' ? template.amountCents : undefined);
-  const spent = many ? null : category('category', 'Category', template.splits?.[0]?.categoryId);
+  const spent = many ? null : categoryField(app, 'category', 'Category', template.splits?.[0]?.categoryId);
   const splits = many ? splitBoxes(data, template.splits, template.amountCents,
-    (split, i) => category(`split-category-${i}`, `Category ${i + 1}`, split.categoryId)) : null;
+    (split, i) => categoryField(app, `split-category-${i}`, `Category ${i + 1}`, split.categoryId)) : null;
   const entryFields = el('div', { class: 'fields' }, field('Account', account), field('Payee', payee),
     many ? splits.node : [spent.node, amounts.node]);
 
@@ -386,7 +400,7 @@ export async function ruleDialog(app, { rule, entry } = {}) {
   if (template.type === 'transfer' && template.amountCents > 0) amount.value = plain(template.amountCents);
   const charge = amountInput('charge');
   if (template.chargeCents > 0) charge.value = plain(template.chargeCents);
-  const charged = category('chargeCategory', 'Charge category', template.chargeCategoryId, true);
+  const charged = categoryField(app, 'chargeCategory', 'Charge category', template.chargeCategoryId, true);
   const transferFields = el('div', { class: 'fields' }, field('From', fromAccount), field('To', toAccount),
     field('Amount', amount), field('Transfer charge (optional)', charge), charged.node);
 

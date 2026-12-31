@@ -264,19 +264,16 @@ test('settings are listed as Changed, and can be put back', async () => {
 
 // ---------------------------------------------------------------- undo of a line
 
-test('undoing an add marks it deleted, and holds against the copy that had it', async () => {
+test('undoing an add takes the record out; a copy that had it brings it back, and the review can show it', async () => {
   const { t, account } = await saved();
   const { id } = await add(t, account, 'Added');
   const before = parse(await t.text(), S.manifest).data;
   const result = await undo(t, id);
   assert.equal(result.ok, true, result.message);
-  const after = await record(t, 'entries', id);
-  assert.equal(Date.parse(after.deletedAt), Date.parse(after.updatedAt) + 1, 'just after the change undone');
+  assert.equal(await record(t, 'entries', id), undefined);
   assert.deepEqual((await listed(t)).lines, []);
   const next = parse(await t.text(), S.manifest).data;
-  for (const merged of [merge(next, before, S.manifest), merge(before, next, S.manifest)]) {
-    assert.ok(merged.result.entries.find(e => e.id === id).deletedAt);
-  }
+  assert.deepEqual(merge(next, before, S.manifest).report.added.map(one => one.id), [id]);
 });
 
 test('undoing a change or a deletion puts the saved values back, and a later edit elsewhere still wins', async () => {
@@ -291,11 +288,12 @@ test('undoing a change or a deletion puts the saved values back, and a later edi
   assert.equal((await undo(t, two)).ok, true);
   assert.deepEqual(payees(await t.data()), ['One', 'Two']);
   assert.equal((await record(t, 'entries', one)).memo, '');
-  assert.ok((await record(t, 'entries', two)).deletedAt, 'the deletion mark stays');
+  assert.equal((await record(t, 'entries', two)).deletedAt, undefined, 'as saved');
   assert.deepEqual((await listed(t)).lines, []);
   const next = parse(await t.text(), S.manifest).data;
+  // A copy that holds what was undone brings it back: undone is as if never done, not done again backwards.
   for (const merged of [merge(next, had, S.manifest), merge(had, next, S.manifest)]) {
-    assert.deepEqual(payees(merged.result), ['One', 'Two']);
+    assert.deepEqual(payees(merged.result), ['Renamed']);
   }
   // Another device edits the saved file later than the change that was reversed.
   const other = parse(file.text, S.manifest).data;
@@ -449,7 +447,7 @@ test('conversion pairs undo together, from either line', async () => {
     assert.equal((await undo(t, pick === 'old' ? id : made, found)).ok, true);
     assert.deepEqual(payees(await t.data()), ['Out']);
     assert.equal((await record(t, 'entries', id)).convertedTo, undefined);
-    assert.ok((await record(t, 'entries', made)).deletedAt);
+    assert.equal(await record(t, 'entries', made), undefined);
     assert.deepEqual((await listed(t)).lines, []);
   }
 });
@@ -561,13 +559,4 @@ test('after an undone merge of a deletion, the line says the saved file has it d
   assert.match(title, /^Deleted in the saved file: .*Doomed/);
   assert.match(detail, /next Quick Save will offer/);
   assert.doesNotMatch(detail, /newer version/);
-});
-
-test('a label that cannot be stored does not stop a save', async () => {
-  const { d, t, account, file } = await saved();
-  file.text = edited(file.text, data => data.entries.push(entry(account, 'There', 'e-there')));
-  const asked = review(await t.saving.quickSave());
-  d.control.failKey = name => name === 'device:undoFrom';
-  done(await asked.confirm());
-  assert.equal(fileData(file).entries.length, 1);
 });

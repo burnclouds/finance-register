@@ -2,13 +2,16 @@
 
 import { today } from '../draft.js';
 import {
-  accountFieldsFor, accountValues, addAccountCommand, badDate, blankAccount, editAccountCommand, retypeAccount,
+  accountFieldsFor, accountValues, addAccountCommand, badDate, blankAccount, editAccountCommand, plain, retypeAccount,
 } from '../forms.js';
+import { parseCents } from '../money.js';
+import { addAccountWithRule } from '../recurringcommands.js';
 import * as commands from '../register.js';
 import { accountList, warnings } from '../view.js';
 import { TYPE_NAMES, balanceText } from '../wording.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { warningBox, warningLines } from './records.js';
+import { nextMonthly } from './recurring.js';
 
 const LABELS = {
   creditLimit: 'Credit limit', aprPercent: 'Interest rate (% a year)', apyPercent: 'Yield (% a year)',
@@ -16,11 +19,76 @@ const LABELS = {
   target: 'Target balance',
 };
 
-// `record` to edit it; without it a new account, which `prefill` ({values, notes}) may fill in part.
+const NO_INTEREST = 'No interest is worked out: the whole payment comes off the amount owed, so the balance will show '
+  + 'less than you owe until you record the interest. ';
+const INTEREST_HELP = {
+  loan: `${NO_INTEREST}When you accept a payment under Recurring, type the figure from your statement under Interest or `
+    + 'fee and choose a category.',
+  credit: `${NO_INTEREST}The Accept window has no box for it. After accepting, edit that entry in the register of the `
+    + 'account you pay from, open Transfer charge, and enter the interest from your statement with a category.',
+};
+
+// The offer of a monthly transfer into a new account: {nodes, show(type), read()}. `read` is null when not ticked,
+// {rule} or {reason, control}.
+function paymentRule({ monthlyCents, monthlyNote }, payers) {
+  const box = el('input', { type: 'checkbox', name: 'addRule' });
+  const from = select('fromAccountId', [['', 'Choose…'], ...payers.map(a => [a.id, a.name])], '');
+  const amount = amountInput('ruleAmount');
+  amount.value = plain(monthlyCents);
+  const date = input('ruleDate', { type: 'date' });
+  const next = nextMonthly(today(), today());
+  date.value = next.anchorDate;
+  // Left as offered, the rule keeps today's day of the month, though a shorter month moves the first date.
+  let typed = false;
+  date.addEventListener('input', () => { typed = true; });
+  const interest = el('p', { class: 'note' });
+  const part = el('div', { class: 'fields', hidden: true },
+    field('Pay from', from), field('Monthly amount', amount), field('First date', date),
+    monthlyNote && el('p', { class: 'note' }, monthlyNote),
+    el('p', { class: 'note' }, 'A monthly transfer into this account. Nothing is recorded until you accept it under '
+      + 'Recurring, and it keeps coming due until you remove it there.'),
+    interest);
+  box.addEventListener('change', () => { part.hidden = !box.checked; });
+  return {
+    nodes: [el('label', { class: 'check' }, box, 'Add a monthly payment'), part],
+    show: type => {
+      interest.hidden = !commands.DEBT_TYPES.includes(type);
+      interest.textContent = INTEREST_HELP[type] ?? '';
+    },
+    read() {
+      if (!box.checked) return null;
+      if (!from.value) return { reason: 'Choose the account to pay from.', control: from };
+      const found = parseCents(amount.value);
+      if (!found.ok || found.cents <= 0) return { reason: 'Enter a monthly amount above zero.', control: amount };
+      const wrong = badDate(date.value);
+      if (wrong) return { reason: wrong, control: date };
+      return { rule: {
+        fromAccountId: from.value, amountCents: found.cents, date: date.value, ...(!typed && { days: next.days }),
+      } };
+    },
+  };
+}
+
+// Call before a window opens; call the result once it is shut and the page redrawn. The focus goes back to the button
+// that opened it, or to the one now in its place in the register's header.
+function focusReturn() {
+  const was = document.activeElement;
+  return () => {
+    if (was?.tagName !== 'BUTTON') return;
+    const found = was.isConnected ? was
+      : [...document.querySelectorAll('.register-head button')].find(b => b.textContent === was.textContent);
+    found?.focus();
+  };
+}
+
+// `record` to edit it; without it a new account, which `prefill` ({values, notes, monthlyCents?, monthlyNote?}) may fill
+// in part. With a monthly figure, and an open account to pay from, a payment rule is offered.
 export async function accountDialog(app, record, prefill) {
   const opened = record ? accountValues(record) : { ...blankAccount(today()), ...prefill?.values };
   let values = { ...opened };
   const fields = el('div', { class: 'fields' });
+  const payers = !record && prefill?.monthlyCents > 0 ? accountList(app.data()) : [];
+  const payment = payers.length ? paymentRule(prefill, payers) : null;
 
   const bind = (control, name) => {
     control.value = values[name];
@@ -42,14 +110,16 @@ export async function accountDialog(app, record, prefill) {
       field('Opening date', bind(input('openingDate', { type: 'date' }), 'openingDate')),
       ...accountFieldsFor(values).map(name => field(LABELS[name], bind(amountInput(name), name))),
     );
+    payment?.show(values.type);
     if (focus) type.focus();
   }
   draw();
 
+  const refocus = focusReturn();
   let id = record?.id;
   const done = await dialog({
     title: record ? 'Edit account' : 'New account', action: record ? 'Update' : 'Add account',
-    body: [(prefill?.notes ?? []).map(note => el('p', { class: 'note' }, note)), fields],
+    body: [(prefill?.notes ?? []).map(note => el('p', { class: 'note' }, note)), fields, payment?.nodes ?? []],
     submit: async say => {
       const command = record ? editAccountCommand(opened, values, record.id) : addAccountCommand(values);
       if (!command.ok) {
@@ -58,7 +128,14 @@ export async function accountDialog(app, record, prefill) {
         return false;
       }
       if (command.unchanged) return true;
-      const result = await app.gateway.write(commands[command.command], command.input,
+      const paying = payment?.read();
+      if (paying?.reason) {
+        say(paying.reason);
+        paying.control.focus();
+        return false;
+      }
+      const result = await app.gateway.write(paying ? addAccountWithRule : commands[command.command],
+        paying ? { account: command.input, rule: paying.rule, today: today() } : command.input,
         record ? 'Updating the account…' : 'Adding the account…');
       if (!result.ok) {
         say(app.gateway.refusal(result));
@@ -70,12 +147,14 @@ export async function accountDialog(app, record, prefill) {
   });
   if (done && !record) location.hash = `#a/${id}`;
   app.refresh();
+  refocus();
 }
 
 export async function closeDialog(app, account) {
   const date = input('closedDate', { type: 'date' });
   date.value = today();
   const reason = input('closedReason');
+  const refocus = focusReturn();
   await dialog({
     title: `Close ${account.name}?`, action: 'Close account',
     body: [
@@ -96,6 +175,7 @@ export async function closeDialog(app, account) {
     },
   });
   app.refresh();
+  refocus();
 }
 
 // What to do with a balance. True once the account is closed; nothing is written otherwise.
@@ -156,6 +236,8 @@ export function accountsPane(app) {
   const list = el('ul', { class: 'account-list' });
   const closedSlot = el('div');
   const warningSlot = el('div');
+  // With no account yet, one can be made from the bank's file.
+  const importFirst = button('Import a bank file', () => app.startImport(''), { class: 'button import-first' });
   // For a register with nothing in it yet.
   const setup = button('Set up a budget from bank files', () => {
     location.hash = '#setup';
@@ -172,7 +254,7 @@ export function accountsPane(app) {
     el('div', { class: 'actions' }, button('Budget', () => { location.hash = '#budget'; }),
       button('History', () => { location.hash = '#history'; }),
       button('Recurring', () => { location.hash = '#recurring'; })),
-    setup,
+    importFirst, setup,
     list, closedSlot,
     el('label', { class: 'check' }, closed, 'Show closed'),
     warningSlot);
@@ -182,6 +264,7 @@ export function accountsPane(app) {
     const data = app.data();
     closed.checked = app.filters.get().showClosed;
     setup.hidden = data.entries.some(r => !r.deletedAt);
+    importFirst.hidden = data.accounts.some(a => !a.deletedAt);
     const accounts = accountList(data, { showClosed: closed.checked });
     const row = a => el('li', {},
       el('a', { href: `#a/${a.id}`, 'aria-current': app.accountId() === a.id ? 'page' : null },

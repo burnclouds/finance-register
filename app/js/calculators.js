@@ -106,13 +106,20 @@ function loanAccount({ principalCents, aprText, months, derived }) {
   return { values, notes };
 }
 
-function savingsAccount({ startText, targetCents, apyText }) {
+// The monthly figure a payment rule would start from. With a monthly extra it is what is paid each month.
+function withMonthly(account, paymentCents, extraCents = 0) {
+  account.monthlyCents = paymentCents + extraCents;
+  if (extraCents > 0) account.monthlyNote = 'The amount is the monthly payment with the monthly extra added.';
+  return account;
+}
+
+function savingsAccount({ startText, targetCents, apyText, monthlyCents }) {
   const notes = [];
   const values = { type: 'savings' };
   if (!blank(startText)) values.amount = plain(parseCents(startText).cents);
   if (targetCents !== undefined) values.target = plain(targetCents);
   withRate(values, 'apyPercent', apyText, notes);
-  return { values, notes };
+  return { values, notes, ...(monthlyCents > 0 && { monthlyCents }) };
 }
 
 // ---------------------------------------------------------------- the calculators
@@ -164,7 +171,8 @@ function payment(values) {
   if (!plan.ok) return { message: plan.reason };
   return {
     groups: [{
-      figures: loanFigures(plan), notes: earlyNote(plan, input.term), account: accountFor(values, input, plan),
+      figures: loanFigures(plan), notes: earlyNote(plan, input.term),
+      account: withMonthly(accountFor(values, input, plan), plan.paymentCents),
     }],
   };
 }
@@ -188,7 +196,7 @@ function extra(values) {
       {
         title: 'With the extra', figures: loanFigures(withExtra, rows),
         notes: clippedNotes(rows, sent),
-        account: accountFor(values, input, base),
+        account: withMonthly(accountFor(values, input, base), withExtra.paymentCents, sent.extraMonthlyCents),
       },
       base ? { title: 'Without the extra', figures: loanFigures(base), notes: earlyNote(base, input.term) }
         : { title: 'Without the extra', figures: [], notes: [found.savingsReason] },
@@ -209,7 +217,7 @@ function schedule(values) {
     groups: [{
       figures: loanFigures(plan, extras ? plan.rows : undefined),
       notes: [...(extras ? [] : earlyNote(plan, input.term)), ...clippedNotes(plan.rows, sent)],
-      account: accountFor(values, input, own.ok ? own : null),
+      account: withMonthly(accountFor(values, input, own.ok ? own : null), plan.paymentCents, sent.extraMonthlyCents),
     }],
     table: {
       title: 'Month by month',
@@ -267,9 +275,9 @@ function compare(values) {
         figures: [...loanFigures(one.plan), ['Fees', formatCents(one.sent.feeCents)],
           ['Interest and fees', formatCents(one.plan.totalInterestCents + one.sent.feeCents)]],
         notes: earlyNote(one.plan, one.sent.months),
-        account: loanAccount({
+        account: withMonthly(loanAccount({
           principalCents: one.sent.principalCents, aprText: values[`apr${one.i}`], months: one.sent.months,
-        }),
+        }), one.plan.paymentCents),
       } : { title: one.title, figures: [], notes: [one.message] })),
     ],
   };
@@ -314,6 +322,7 @@ function savings(values) {
           ? [`The goal is reached in ${span(found.months)}, sooner than asked; the figures are as of then.`] : [],
       account: savingsAccount({
         startText: values.start ?? '', targetCents: find === 'grow' ? undefined : input.target, apyText: values.apy,
+        monthlyCents: reached ? 0 : find === 'deposit' ? found.monthlyCents : input.monthly ?? 0,
       }),
     }],
   };
@@ -326,6 +335,8 @@ const predictorFields = () => [
   money('expenses', 'Monthly expenses (empty: from history)', optional),
   money('deposit', 'Monthly deposit (empty: from history)', optional),
 ];
+
+const counted = n => `${n} month${n === 1 ? '' : 's'}`;
 
 const shiftMonth = (month, by) => {
   const n = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by;
@@ -368,16 +379,20 @@ function predictor(values, { history, today }) {
     expenseCents: input.expenses, depositCents: input.deposit,
   });
   if (!found.ok) return { message: found.reason };
-  const figure = (cents, source) => (cents === null ? 'Unknown'
-    : `${formatCents(cents)} (${source === 'typed' ? 'typed' : `average of ${window} months`})`);
-  const notes = [...new Set([found.targetReason, found.etaReason].filter(Boolean))];
+  const figure = (cents, source, months) => (cents === null ? 'Unknown'
+    : `${formatCents(cents)} (${source === 'typed' ? 'typed' : `average of ${counted(months.length)}`})`);
+  // Both figures from history come from the same rows.
+  const used = found.baselineMonths.length ? found.baselineMonths : found.depositMonths;
+  const basis = used.length && `Based on ${counted(used.length)}, ${used[0]}${
+    used.length > 1 ? ` to ${used.at(-1)}` : ''}; ${window} asked.`;
+  const notes = [...new Set([basis, found.targetReason, found.etaReason].filter(Boolean))];
   const out = {
     groups: [{
       figures: [
-        ['Monthly expenses', figure(found.baselineCents, found.baselineSource)],
+        ['Monthly expenses', figure(found.baselineCents, found.baselineSource, found.baselineMonths)],
         [`Goal (${span(input.cover)} of expenses)`, found.targetCents === null ? 'Unknown' : formatCents(found.targetCents)],
         ['Already saved', formatCents(input.saved ?? 0)],
-        ['Saved each month', figure(found.depositCents, found.depositSource)],
+        ['Saved each month', figure(found.depositCents, found.depositSource, found.depositMonths)],
         ['Time to reach it', found.monthsToGoal === null ? 'Unknown'
           : found.monthsToGoal === 0 ? 'Already reached' : span(found.monthsToGoal)],
       ],
@@ -419,14 +434,15 @@ export const comparedLoans = comparedCount;
 const keyOf = id => `calculatorState:${id}`;
 
 // What is typed in each calculator, for the register `fileId`, as text: never in the data file. `setDevice` writes
-// nothing where there is no data, so nothing lands after a removal; an entry of another register is dropped.
+// nothing where there is no data or another register's, so nothing lands after a removal or beside a register that
+// took this one's place; an entry of another register is dropped.
 export function openCalculatorState({ store, fileId }) {
   const held = new Map();
   let retired = false;
   let tail = Promise.resolve();
   const write = (id, value) => {
     // Storage that fails leaves the page holding what is typed.
-    tail = tail.then(() => (retired ? null : store.setDevice(keyOf(id), value))).catch(() => {});
+    tail = tail.then(() => (retired ? null : store.setDevice(keyOf(id), value, { fileId }))).catch(() => {});
     return tail;
   };
   async function load(id) {

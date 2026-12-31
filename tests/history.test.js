@@ -131,7 +131,7 @@ test('lines by category and payee add up, aliases joined, and each opens what ma
   const loose = H.behind(records, { measure: 'spending', categoryId: null });
   assert.equal(loose.reduce((sum, one) => sum + one.cents, 0), 900 + 3000);
   // A charge is opened from the account that paid it.
-  assert.equal(records.find(r => r.payeeKey === H.CHARGES).accountId, s.b);
+  assert.equal(records.find(r => r.payeeKey === H.CHARGES).accountId, s.a);
 });
 
 test('weeks start on the set day, are cut to the range, and add up to it', () => {
@@ -175,4 +175,64 @@ test('this year to date is set against the same date last year', async () => {
   assert.equal(later.before.spendingCents, 100);
   assert.equal(later.now.spendingCents, 1199);
   assert.equal(later.startsLate, '2023-03-01');
+});
+
+// ---- charts and trends
+
+const made = (date, cents, more = {}) => ({
+  id: `${date}:${cents}`, date, payeeKey: 'x', parts: [{ categoryId: 'c', income: false, cents: -cents }], ...more,
+});
+// Newest first, as historyRecords gives them.
+const sorted = list => [...list].sort((a, b) => (a.date < b.date ? 1 : -1));
+const everyMonth = (from, to, cents = 100) => H.monthsBetween(from, to).map(m => made(`${m}-01`, cents));
+
+test('running totals end at the year to date figures, and are empty before the first record', () => {
+  const records = sorted([made('2023-03-01', 100), made('2023-12-01', 999), made('2024-02-29', 200),
+    made('2024-03-05', 999)]);
+  const points = H.cumulative(records, '2024-02-29');
+  const end = H.yearToDate(records, '2024-02-29');
+  assert.deepEqual(points.map(p => p.month), ['2024-01', '2024-02']);
+  assert.equal(points[0].now.spendingCents, null);
+  assert.equal(points[1].now.spendingCents, end.now.spendingCents);
+  assert.equal(points[1].before.to, '2023-02-28');
+  assert.equal(points[1].before.spendingCents, end.before.spendingCents);
+  const march = H.cumulative(records, '2024-03-10');
+  assert.equal(march[2].now.spendingCents, 1199);
+  assert.equal(march[2].before.spendingCents, 100);
+});
+
+test('rolling twelve months needs twelve complete months with entries', () => {
+  assert.deepEqual(H.rolling([], '2025-01-15'), []);
+  // Eleven finished months; December is running.
+  assert.deepEqual(H.rolling(sorted(everyMonth('2024-01', '2024-12')), '2024-12-15'), []);
+  const twelve = H.rolling(sorted(everyMonth('2024-01', '2024-12')), '2025-01-15');
+  assert.equal(twelve.length, 1);
+  assert.deepEqual([twelve[0].month, twelve[0].from, twelve[0].to, twelve[0].spendingCents],
+    ['2024-12', '2024-01-01', '2024-12-31', 1200]);
+  // A first record part way into a month leaves that month out.
+  const late = sorted([made('2024-01-02', 5), ...everyMonth('2024-02', '2024-12')]);
+  assert.deepEqual(H.rolling(late, '2025-01-15'), []);
+  const gap = sorted(everyMonth('2024-01', '2025-03').filter(r => !r.date.startsWith('2024-02')));
+  assert.deepEqual(H.rolling(gap, '2025-04-01').map(p => [p.month, p.spendingCents]),
+    [['2024-12', null], ['2025-01', null], ['2025-02', 1200], ['2025-03', 1200]]);
+});
+
+test('a typical year leaves out the first and current years, and missing months are not zero', () => {
+  const records = sorted([made('2022-05-01', 9999), made('2023-01-10', 100), made('2024-01-10', 201),
+    made('2023-02-10', -3), made('2024-02-10', -4), made('2025-01-01', 9999), made('2027-01-01', 1)]);
+  const typical = H.typicalYear(records, '2025-06-01');
+  assert.deepEqual(typical.years, ['2023', '2024']);
+  assert.equal(typical.months[0].averageCents, 151);
+  // Net refunds, halves away from zero.
+  assert.equal(typical.months[1].averageCents, -4);
+  assert.equal(typical.months[2].averageCents, null);
+  assert.deepEqual(H.typicalYear(sorted([made('2024-01-01', 1), made('2025-01-01', 1)]), '2025-06-01').years, []);
+});
+
+test('narrowing to a category keeps only its parts', () => {
+  const two = made('2024-01-01', 0, { parts: [
+    { categoryId: 'a', income: false, cents: -300 }, { categoryId: null, income: false, cents: -40 }] });
+  assert.equal(H.figuresOf(H.narrowed([two], { categoryId: 'a', measure: 'spending' })).spendingCents, 300);
+  assert.equal(H.figuresOf(H.narrowed([two], { categoryId: null })).spendingCents, 40);
+  assert.deepEqual(H.narrowed([two], { categoryId: 'a', measure: 'income' }), []);
 });

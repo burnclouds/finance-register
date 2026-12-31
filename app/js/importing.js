@@ -16,19 +16,26 @@
 // A posted row without a bank ID gets a row ID (`rowId` in schema.js), kept as a CSV's ID is. It is weaker than a
 // bank's: it never stops a row being offered for an entry, and a bank's ID takes its place. Where an entry's field is
 // taken, the import note remembers the row ID, so that the row reads as imported next time.
+//
+// A record holds a bank ID for the account that reported it. One kept from another account, after the entry moved, does
+// not stop the entry being offered, and the new account's ID is remembered in the note the same way.
+//
+// A bank may use one ID again for a later transaction. A bank's ID and amount on an entry dated more than WINDOW_DAYS
+// from the row (its posted date too) is not taken as imported: the user chooses.
 
-import { editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark } from '../kit/merge.js';
+import { editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { canonical, compare } from '../kit/records.js';
 import { newProblems } from './review.js';
 import {
-  GENERATED, attachBankId, bankFacts, isDate, isRowId, lineage, makeImportProfile, manifest, missingReferences,
-  normalizePayee, rememberedFacts, rowId,
+  GENERATED, WINDOW_DAYS, attachBankId, bankFacts, isDate, isRowId, lineage, makeImportProfile, manifest,
+  missingReferences, normalizePayee, rememberedFacts, rowId,
 } from './schema.js';
+import { payeeGroupKey } from './payees.js';
 import { NEAR } from './recurring.js';
 import { latestSplits, namer } from './suggest.js';
 import { isReservedCategoryName } from './view.js';
 
-export const WINDOW_DAYS = 3;
+export { WINDOW_DAYS };
 const DAY = 24 * 60 * 60 * 1000;
 const EARLIEST = new Date(0);
 const spec = manifest.collections.entries;
@@ -57,7 +64,9 @@ const goodRow = row => row && isDate(row.date) && Number.isSafeInteger(row.cents
   && typeof row.payee === 'string';
 
 // Where each row stands among rows like it in this file, and its ID: the bank's, else for a posted row one made from
-// the row. Pending rows are counted last, so that leaving one out does not renumber the others.
+// the row. Pending rows are counted last, so that leaving one out does not renumber the others. `repeat` counts the
+// rows with one bank ID and amount. `key` and `n` make the record ID: for a bank's ID the date is in them too, as a
+// bank may use an ID again and the row must be numbered alike in a file that holds only its month.
 function ordinals(rows) {
   const seen = new Map();
   const count = key => {
@@ -72,8 +81,12 @@ function ordinals(rows) {
     let bank = bankIdOf(row);
     const like = JSON.stringify(['row', row.date, row.cents, normalizePayee(row.payee), normalizePayee(row.memo ?? '')]);
     if (!bank && !row.pending) bank = { kind: 'txId', id: rowId(row, count(like)) };
-    const key = bank && !row.pending ? JSON.stringify(['bank', bank.id, row.cents]) : like;
-    found[i] = { key, n: count(key), bank };
+    const listed = bank && !row.pending;
+    const same = listed ? JSON.stringify(['bank', bank.id, row.cents]) : like;
+    // An ID the app made holds the date already.
+    const key = listed && !isRowId(bank.id) ? JSON.stringify(['bank', bank.id, row.cents, row.date]) : same;
+    const repeat = count(same);
+    found[i] = { key, n: key === same ? repeat : count(key), repeat, bank };
   }
   return found;
 }
@@ -120,7 +133,8 @@ function splitsFor(data, past, cents) {
 // {ok, accountId, rows, items} or a refusal. One item to a row, in the order of the rows:
 // {index, row, class, choices, default, target?, carry?, repeatedId?, deletedBefore?, dateDiffers?, nearTaken?,
 //  beforeOpening, categoryId}
-// class: 'imported' | 'new' | 'possible' | 'maybe' | 'repeating' | 'changed-amount' | 'moved'. `default` is null where
+// class: 'imported' | 'reused-id' | 'new' | 'possible' | 'maybe' | 'repeating' | 'changed-amount' | 'moved'. `reused`:
+// the row's ID and amount are on an entry of another date, whatever the class. `default` is null where
 // the user must choose. `target` is the entry the row was found on. On a 'repeating' item whose amount differs, `keeps`
 // says why the entry's amount cannot be changed, where it cannot.
 export function planImport(data, accountId, rows) {
@@ -167,28 +181,46 @@ export function planImport(data, accountId, rows) {
   const holdersOf = bank => (facts.get(bank.id) ?? []).flatMap(({ record, fact }) => (
     isLive(record) ? [record] : successors.get(record.id) ?? []
   ).map(one => ({ record: one, side: sideIn(one, accountId), cents: fact.cents, carried: one.id !== record.id })));
-  for (const item of inTurn) {
+  // How far a row is from the date an entry has, or the day the bank posted it.
+  const apart = (record, side, date) => {
+    const posted = record[sided(side ?? '', 'postedDate')];
+    return Math.min(daysFrom(record, side, date), ...(posted ? [daysApart(posted, date)] : []));
+  };
+  // An ID the app made holds the date, so it is never a later transaction's.
+  const another = ({ row, bank }, { record, side }) => !row.pending && !isRowId(bank.id)
+    && apart(record, side, row.date) > WINDOW_DAYS;
+  const exact = inTurn.flatMap(item => (item.bank ? holdersOf(item.bank) : [])
+    .filter(h => h.cents === item.row.cents && h.side !== undefined)
+    .map(holder => ({ item, holder, days: apart(holder.record, holder.side, item.row.date) })));
+  // Over all the rows at once, so that each takes the entry of its own date where one ID is on several.
+  exact.sort((a, b) => Boolean(a.item.row.pending) - Boolean(b.item.row.pending)
+    || Number(a.holder.carried) - Number(b.holder.carried) || a.days - b.days || a.item.index - b.item.index
+    || compare(a.holder.record.id, b.holder.record.id));
+  for (const { item, holder } of exact) {
+    const { record, side } = holder;
+    if (item.class !== 'new' || !free(record, side) || another(item, holder)) continue;
     const { bank } = item;
-    if (!bank) continue;
-    const [here] = holdersOf(bank)
-      .filter(h => h.cents === item.row.cents && h.side !== undefined && free(h.record, h.side))
-      .sort((a, b) => Number(a.carried) - Number(b.carried));
-    if (!here) continue;
-    const { record, side } = here;
     // The ID reached only the record this one replaced: give it to this one. Nothing is written where this one holds
     // it already, under either kind.
     const holds = factsOf(record).some(f => f.side === side && f.id === bank.id && f.accountId === accountId);
     const carry = !item.row.pending && !holds && record[sided(side, bank.kind)] === undefined;
     found(item, 'imported', record, side, carry ? { carry: true } : {});
   }
+  // Rows whose ID is only on an entry of another date: {item.index: holder}.
+  const reused = new Map();
   for (const item of inTurn) {
-    if (places[item.index].n > 1 && !item.row.pending && item.bank) item.repeatedId = true;
+    if (places[item.index].repeat > 1 && !item.row.pending && item.bank) item.repeatedId = true;
     const { bank } = item;
     if (!bank || item.class !== 'new') continue;
     const holders = holdersOf(bank);
     const same = holders.filter(h => h.cents === item.row.cents);
     const moved = same.find(h => h.side === undefined && free(h.record, h.side));
-    if (moved) {
+    const far = same.find(h => h.side !== undefined && free(h.record, h.side) && another(item, h));
+    if (far) {
+      // Not claimed, and not decided yet: it may be an entry typed for this row.
+      item.reused = true;
+      reused.set(item.index, far);
+    } else if (moved) {
       found(item, 'moved', moved.record, sidesOf(moved.record)[0]);
     } else if (same.length) {
       item.repeatedId = true;
@@ -203,44 +235,74 @@ export function planImport(data, accountId, rows) {
 
   // 2. By amount, date and payee.
   const name = namer(data, live);
-  const payeeKey = text => normalizePayee(name(text));
+  const keys = new Map();
+  const payeeKey = text => {
+    if (!keys.has(text)) {
+      const said = name(text);
+      keys.set(text, { exact: normalizePayee(said), group: payeeGroupKey(said) });
+    }
+    return keys.get(text);
+  };
+  // What the rows are compared with is worked out once, and looked up by cents: a large file against a large register
+  // must not go through every record for every row.
+  const add = (map, cents, one) => (map.has(cents) ? map.get(cents).push(one) : map.set(cents, [one]));
+  const standing = new Map();
+  const deleted = new Map();
+  const repeats = [];
+  for (const record of records) {
+    const side = sideIn(record, accountId);
+    if (side === undefined) continue;
+    const cents = effect(record, side);
+    if (isLive(record)) {
+      add(standing, cents, { record, side });
+      if (repeating(byId, record)
+        && !factsOf(record).some(fact => fact.side === side && fact.accountId === accountId)) {
+        repeats.push({ record, side, cents });
+      }
+    // Not a repeating bill that was skipped: that is marked deleted at the beginning of time.
+    } else if (!successors.has(record.id) && Date.parse(record.deletedAt) > DAY) {
+      add(deleted, cents, { record, side });
+    }
+  }
+  const near = (item, record, side) => daysFrom(record, side, item.row.date) <= WINDOW_DAYS;
   const pairs = [];
-  const near = (item, record, side) => side !== undefined && effect(record, side) === item.row.cents
-    && daysFrom(record, side, item.row.date) <= WINDOW_DAYS;
   for (const item of inTurn) {
-    if (item.class !== 'new') continue;
+    // A row that did not move this account's money takes no entry's place.
+    if (item.class !== 'new' || item.row.elsewhere) continue;
     const bank = !item.row.pending && item.bank;
-    for (const record of records) {
-      if (!isLive(record)) continue;
-      const side = sideIn(record, accountId);
+    const payee = payeeKey(item.row.payee);
+    for (const { record, side } of standing.get(item.row.cents) ?? []) {
       if (!near(item, record, side)) continue;
-      // A record that holds another of the bank's IDs of this kind is another transaction. An ID the app made says
+      // A record that holds another of this account's IDs of this kind is another transaction. An ID the app made says
       // no such thing, of the row or of the record.
-      const held = bank && record[sided(side, bank.kind)];
-      if (bank && held !== undefined && !isRowId(bank.id) && !isRowId(held)) continue;
-      const samePayee = record.type === 'entry' && payeeKey(record.payee ?? '') === payeeKey(item.row.payee);
-      pairs.push({ item, record, side, rank: samePayee ? 0 : 2, days: daysFrom(record, side, item.row.date) });
+      const field = bank && sided(side, bank.kind);
+      const held = bank && record[field];
+      if (bank && held !== undefined && record[`${field}AccountId`] === accountId
+        && !isRowId(bank.id) && !isRowId(held)) continue;
+      const own = record.type === 'entry' && payeeKey(record.payee ?? '');
+      const samePayee = own && own.group === payee.group;
+      pairs.push({ item, record, side, rank: samePayee ? 0 : 2,
+        loose: Number(samePayee && own.exact !== payee.exact), days: daysFrom(record, side, item.row.date) });
     }
     // A pending row cannot be matched.
     if (item.row.pending) continue;
-    for (const record of records) {
-      if (!isLive(record) || !repeating(byId, record)) continue;
-      const side = sideIn(record, accountId);
-      if (side === undefined || factsOf(record).some(fact => fact.side === side)) continue;
-      const cents = effect(record, side);
+    for (const { record, side, cents } of repeats) {
+      if (Math.sign(cents) !== Math.sign(item.row.cents) || (cents === item.row.cents && near(item, record, side))) continue;
       const days = daysFrom(record, side, item.row.date);
-      if (days > NEAR || Math.sign(cents) !== Math.sign(item.row.cents) || near(item, record, side)) continue;
+      if (days > NEAR) continue;
       // A transfer has no payee to go by: only the same amount.
+      const own = record.type !== 'transfer' && payeeKey(record.payee ?? '');
       const same = record.type === 'transfer' ? cents === item.row.cents
-        : Boolean(payeeKey(item.row.payee)) && payeeKey(record.payee ?? '') === payeeKey(item.row.payee);
-      if (same) pairs.push({ item, record, side, rank: 1, days });
+        : Boolean(payee.exact) && own.group === payee.group;
+      if (same) pairs.push({ item, record, side, rank: 1, loose: Number(Boolean(own) && own.exact !== payee.exact), days });
     }
   }
   // The same payee and amount, then a repeating entry of the payee, then the amount alone. Among repeating entries the
-  // same amount comes first, then the nearest day, then the nearest amount.
+  // same amount comes first. Then the payee as written before one of its group, the nearest day, the nearest amount.
   const off = ({ item, record, side }) => Math.abs(effect(record, side) - item.row.cents);
   pairs.sort((a, b) => Boolean(a.item.row.pending) - Boolean(b.item.row.pending)
-    || a.rank - b.rank || Number(off(a) !== 0) - Number(off(b) !== 0) || a.days - b.days || off(a) - off(b)
+    || a.rank - b.rank || Number(off(a) !== 0) - Number(off(b) !== 0) || a.loose - b.loose || a.days - b.days
+    || off(a) - off(b)
     || a.item.index - b.item.index
     || compare(a.record.id, b.record.id));
   for (const { item, record, side, rank } of pairs) {
@@ -258,13 +320,15 @@ export function planImport(data, accountId, rows) {
   for (const item of items) {
     const { row } = item;
     if (item.class === 'new') {
-      const gone = record => {
-        const side = sideIn(record, accountId);
-        // Not a repeating bill that was skipped: that is marked deleted at the beginning of time.
-        return !isLive(record) && !successors.has(record.id) && Date.parse(record.deletedAt) > DAY
-          && near(item, record, side) && payeeKey(record.payee ?? '') === payeeKey(row.payee);
-      };
-      if (deletedIds.has(item.index) || records.some(gone)) item.deletedBefore = true;
+      const gone = ({ record, side }) => near(item, record, side)
+        && payeeKey(record.payee ?? '').group === payeeKey(row.payee).group;
+      if (deletedIds.has(item.index) || deleted.get(row.cents)?.some(gone)) item.deletedBefore = true;
+      const holder = reused.get(item.index);
+      if (holder) {
+        Object.assign(item, {
+          class: 'reused-id', target: targetView(holder.record, holder.side), dateDiffers: true,
+        });
+      }
     }
     item.splits = item.class === 'imported' ? [] : splitsFor(data, pastSplits(row.payee), row.cents);
     item.categoryId = item.splits[0]?.categoryId ?? null;
@@ -274,23 +338,64 @@ export function planImport(data, accountId, rows) {
   return { ok: true, accountId, rows, items };
 }
 
-function choicesFor({ class: cls, row, repeatedId, target, keeps }) {
+// An entry typed for a row whose ID an older entry has can be matched, and the row can still be left out.
+function choicesFor(item) {
+  const found = choicesByClass(item);
+  return item.reused && !found.choices.includes('skip') ? { ...found, choices: [...found.choices, 'skip'] } : found;
+}
+
+function choicesByClass({ class: cls, row, repeatedId, target, keeps }) {
   if (cls === 'imported') return { choices: ['skip'], default: 'skip' };
   // The bank has not posted it: left out unless asked for, and it cannot be matched.
   if (row.pending) return { choices: ['skip', 'add'], default: 'skip' };
+  // Money that did not come from or reach this account (a payment app paid by card): the same.
+  if (row.elsewhere) return { choices: ['skip', 'add'], default: 'skip' };
   if (cls === 'repeating') {
     const take = target.cents !== row.cents && !keeps;
     return { choices: take ? ['match-bank', 'match', 'add'] : ['match', 'add'], default: null };
   }
   if (cls === 'possible' || cls === 'maybe') return { choices: ['match', 'add'], default: null };
-  if (cls === 'changed-amount' || cls === 'moved') return { choices: ['skip', 'add'], default: null };
+  if (cls === 'changed-amount' || cls === 'moved' || cls === 'reused-id') return { choices: ['skip', 'add'], default: null };
   // The bank gave one ID twice: a second purchase, or the same one listed twice.
   return { choices: ['add', 'skip'], default: repeatedId ? null : 'add' };
 }
 
 const signature = item => canonical([item.class, item.target?.id ?? null, item.target?.side ?? null,
-  Boolean(item.carry), Boolean(item.repeatedId), Boolean(item.deletedBefore), item.splits,
+  Boolean(item.carry), Boolean(item.repeatedId), Boolean(item.reused), Boolean(item.deletedBefore), item.splits,
   ...(item.class === 'repeating' ? [item.target.cents, item.target.status, item.choices] : [])]);
+
+// A row recorded as money moved to or from another account of the user's: a transfer, with the bank's facts on the
+// side of the account the file is for. Nothing is known of the other side.
+function newTransfer(accountId, otherId, item, id, importId, at) {
+  const { row } = item;
+  const out = row.cents < 0;
+  const side = out ? 'from' : 'to';
+  const bank = !row.pending && item.bank;
+  const time = new Date(at).toISOString();
+  const record = {
+    id,
+    createdAt: time,
+    updatedAt: GENERATED,
+    type: 'transfer',
+    fromAccountId: out ? accountId : otherId,
+    toAccountId: out ? otherId : accountId,
+    date: row.date,
+    memo: row.memo || row.payee,
+    amountCents: Math.abs(row.cents),
+    ...(bank && {
+      [sided(side, bank.kind)]: bank.id, [sided(side, `${bank.kind}Cents`)]: row.cents,
+      [sided(side, `${bank.kind}AccountId`)]: accountId,
+    }),
+    ...(!row.pending && { [sided(side, 'postedDate')]: row.date }),
+    imports: [{ id: importId, made: true, at: time }],
+  };
+  for (const group of Object.values(spec.groups)) {
+    if (group.fields.some(field => field in record)) record[group.time] = GENERATED;
+  }
+  if (bank) record[`${sided(side, bank.kind)}UpdatedAt`] = time;
+  record.importUpdatedAt = time;
+  return row.pending ? record : setMark(record, spec, side, 'cleared', GENERATED);
+}
 
 function newEntry(accountId, item, id, importId, categoryId, at) {
   const { row } = item;
@@ -312,7 +417,7 @@ function newEntry(accountId, item, id, importId, categoryId, at) {
     ...(bank && { [bank.kind]: bank.id, [`${bank.kind}Cents`]: row.cents, [`${bank.kind}AccountId`]: accountId }),
     ...(!row.pending && { postedDate: row.date }),
     ...(row.bankCategory && { bankCategory: row.bankCategory }),
-    imports: [{ id: importId, made: true }],
+    imports: [{ id: importId, made: true, at: time }],
   };
   for (const group of Object.values(spec.groups)) {
     if (group.fields.some(field => field in record)) record[group.time] = GENERATED;
@@ -325,7 +430,7 @@ function newEntry(accountId, item, id, importId, categoryId, at) {
 // The matched or carried-to record with what the import adds, and a note of it for Undo. The same record if nothing.
 function absorb(record, accountId, item, importId, at, takeAmount) {
   const { row, bank, target: { side } } = item;
-  const mark = { id: importId, made: false, ...(side && { side }) };
+  const mark = { id: importId, made: false, at: new Date(at).toISOString(), ...(side && { side }) };
   let next = record;
   if (bank) {
     const field = sided(side, bank.kind);
@@ -340,7 +445,9 @@ function absorb(record, accountId, item, importId, at, takeAmount) {
       }
       next = attachBankId(next, { [bank.kind]: bank.id, cents: row.cents, accountId }, at);
       Object.assign(mark, { kind: bank.kind, bankId: bank.id });
-    } else if (isRowId(bank.id) && (held !== bank.id || next[`${field}AccountId`] !== accountId)) {
+    // The field is taken: by a bank's ID where this is one the app made, or by the ID of the account the entry was in.
+    } else if ((isRowId(bank.id) || next[`${field}AccountId`] !== accountId)
+      && (held !== bank.id || next[`${field}AccountId`] !== accountId)) {
       Object.assign(mark, { rowId: bank.id, cents: row.cents, accountId });
     }
   }
@@ -367,15 +474,17 @@ function absorb(record, accountId, item, importId, at, takeAmount) {
     mark.category = row.bankCategory;
   }
   if (next === record && mark.rowId === undefined) return record;
-  return editRecord(next, { imports: [...(next.imports ?? []), mark] }, spec, at);
+  return editRecord(next, { imports: unionOrder([...(next.imports ?? []), mark]) }, spec, at);
 }
 
 // `choices` is {[index]: 'match' | 'match-bank' | 'add' | 'skip' | {action, categoryId}}; a row left out takes its default.
 // `categoryId` (null for none) applies to an added row. `profile` is for `saveProfile`, saved in the same change.
+// With `transferTo`, an account, the added rows marked `bitcoin` are recorded as transfers with it.
 // {ok, data, id, added, matched, carried, skipped, doubleCounted, duplicateBankIds, closedWithBalance,
 // missingReferences} or a refusal: 'changed' (with `changed`, the rows, and the new `plan`), 'undecided' (with
 // `undecided`), 'bad-choice', 'bad-category', and those of `planImport`. Nothing is written on a refusal.
-export function applyImport(data, plan, choices = {}, now = new Date(), { profile, importId = crypto.randomUUID() } = {}) {
+export function applyImport(data, plan, choices = {}, now = new Date(),
+  { profile, importId = crypto.randomUUID(), transferTo } = {}) {
   const fresh = planImport(data, plan.accountId, plan.rows);
   if (!fresh.ok) return fresh;
   const changed = fresh.items.filter((item, i) => signature(item) !== signature(plan.items[i])).map(item => item.index);
@@ -407,7 +516,8 @@ export function applyImport(data, plan, choices = {}, now = new Date(), { profil
   for (const { item, action, categoryId } of chosen) {
     if (action === 'add') {
       const id = recordId(plan.accountId, places[item.index], records);
-      const record = newEntry(plan.accountId, item, id, importId, categoryId, now);
+      const record = transferTo && item.row.bitcoin ? newTransfer(plan.accountId, transferTo, item, id, importId, now)
+        : newEntry(plan.accountId, item, id, importId, categoryId, now);
       const errors = spec.validate(record);
       if (errors.length) return refused('invalid', errors.join('; '));
       records.set(id, record);
@@ -441,6 +551,23 @@ export function applyImport(data, plan, choices = {}, now = new Date(), { profil
     ...newProblems(data, next),
     missingReferences: missingReferences(next).filter(one => !had.has(canonical(one))),
   };
+}
+
+// The accounts that already hold some of these rows, and how many each: {accountId: count}.
+export function accountsWithRows(data, rows) {
+  const held = new Set();
+  for (const record of data.entries) {
+    for (const fact of [...bankFacts(record), ...rememberedFacts(record)]) {
+      held.add(JSON.stringify([fact.accountId, fact.id, fact.cents]));
+    }
+  }
+  const places = ordinals(rows);
+  const found = new Map();
+  for (const account of data.accounts) {
+    const count = rows.filter((row, i) => places[i].bank && held.has(JSON.stringify([account.id, places[i].bank.id, row.cents]))).length;
+    if (count) found.set(account.id, count);
+  }
+  return found;
 }
 
 // ---------------------------------------------------------------- import profiles

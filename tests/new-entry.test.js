@@ -187,7 +187,7 @@ test('after adding it stays open and empty, says what was added, and the registe
   assert.equal(p.field('outflow').value, '');
   assert.equal(p.field('accountId').value, s.checking);
   assert.match(p.box().querySelector('.notice').textContent, /Added.*Invented new.*Example Checking/);
-  assert.equal(p.root.querySelectorAll('.rows li').length, 261);
+  assert.equal(p.root.querySelectorAll('.rows [data-id]').length, 261);
   p.fill('Kept out', '4');
   await p.add();
   assert.match(p.box().querySelector('.notice').textContent, /Kept out.*hidden by the filters/);
@@ -195,7 +195,7 @@ test('after adding it stays open and empty, says what was added, and the registe
   await p.close();
   assert.equal(document.activeElement, p.opener());
   assert.equal(p.root.querySelector('[name=search]').value, 'Invented');
-  assert.equal(p.root.querySelectorAll('.rows li').length, 261);
+  assert.equal(p.root.querySelectorAll('.rows [data-id]').length, 261);
   assert.deepEqual(p.env.asked, []);
 });
 

@@ -224,7 +224,7 @@ const everything = () => register({
 });
 
 test('the schema has every collection, and a full register round trips', () => {
-  assert.equal(S.SCHEMA_VERSION, 1);
+  assert.equal(S.SCHEMA_VERSION, 2);
   assert.equal(manifest.app, 'finance-register');
   assert.deepEqual(Object.keys(manifest.collections), [
     'accounts', 'categories', 'annualBudgets', 'budgetMonths', 'budgetCovers', 'entries', 'statementCheckpoints',
@@ -734,7 +734,7 @@ test('a different file or app and a newer version are refused; a blank store ado
   const before = dump(backend);
   const tries = [
     [{ ...data, fileId: 'file-2' }, 'different-file'], [{ ...data, app: 'another-app' }, 'wrong-app'],
-    [{ ...data, schemaVersion: 2 }, 'newer-version'],
+    [{ ...data, schemaVersion: 99 }, 'newer-version'],
   ];
   for (const [other, code] of tries) assert.equal((await store.previewMerge(JSON.stringify(other))).code, code);
   assert.equal(dump(backend), before);

@@ -395,7 +395,7 @@ test('a target that cannot be written is left as it is', async () => {
     'empty-file': '',
     malformed: 'not json',
     'different-file': serialize(S.createRegister({ fileId: 'someone-else' })),
-    'newer-version': good.replace('"schemaVersion": 1', '"schemaVersion": 2'),
+    'newer-version': good.replace(/"schemaVersion": \d+/, '"schemaVersion": 99'),
     'is-copy': serializeCopy(parse(good, S.manifest).data),
   };
   for (const [code, text] of Object.entries(cases)) {
@@ -567,7 +567,7 @@ test('a tab that has not heard of the switch refuses once, then uses the new fil
   assert.equal(file.text, before);
 });
 
-test('a re-import is added on the way, and is listed beforehand as ending undo', async () => {
+test('a re-import is added on the way, is listed beforehand, and can be undone with the merge', async () => {
   const { t, account, file } = await saved();
   const { id } = await add(t, account, 'Imported');
   done(await t.saving.quickSave());
@@ -580,10 +580,9 @@ test('a re-import is added on the way, and is listed beforehand as ending undo',
   });
   const asked = review(await t.saving.quickSave());
   assert.equal(asked.checks.reimports.length, 1);
-  assert.equal(asked.endsUndo, true);
   const result = done(await asked.confirm());
   assert.equal(result.reimported.length, 1);
-  assert.equal(result.endedUndo, true);
+  assert.equal((await t.store.undoInfo()).ok, true);
   assert.equal(fileData(file).entries.filter(e => e.reimportedFrom === id).length, 1);
 });
 
@@ -617,14 +616,14 @@ test('a failed Save as leaves the target and the old file', async () => {
   }
 });
 
-test('an Open that fails after the merge says the data changed', async () => {
+test('an Open that fails while being written writes nothing, and the screens read again', async () => {
   const { d, t, account } = await started();
   const file = fakeFile('a.json', edited(await t.text(), data => data.entries.push(entry(account, 'There', 'e-there'))));
   const asked = review(await t.open(file));
   d.control.failKey = key => key.startsWith('lastSaved:');
   const result = await asked.confirm();
   assert.deepEqual([result.ok, result.dataChanged], [false, true]);
-  assert.deepEqual(payees(await t.data()), ['There']);
+  assert.deepEqual(payees(await t.data()), []);
 });
 
 test('the button still says yellow when its clock cannot be stored', async () => {
@@ -771,7 +770,7 @@ test('Open refuses another register, a newer version and a damaged file', async 
   const result = await t.open(fakeFile('other.json', await other.t.text()));
   assert.equal(result.code, 'different-file');
   assert.deepEqual([result.current.fileId, result.other.fileId, result.other.name], ['file-1', 'other', 'other.json']);
-  const newer = (await t.text()).replace('"schemaVersion": 1', '"schemaVersion": 2');
+  const newer = (await t.text()).replace(/"schemaVersion": \d+/, '"schemaVersion": 99');
   assert.equal((await t.open(fakeFile('n.json', newer))).code, 'newer-version');
   assert.equal((await t.open(fakeFile('m.json', '{'))).code, 'malformed');
 });
@@ -939,10 +938,9 @@ test('check: a re-import, with what it drops, added on confirm', async () => {
   });
   assert.equal(c.review.checks.reimports.length, 1);
   assert.equal(c.review.checks.reimports[0].dropped[0].field, 'splits');
-  assert.equal(c.review.endsUndo, true);
   const result = done(await c.review.confirm());
   assert.equal(result.reimported.length, 1);
-  assert.equal((await c.t.store.undoInfo()).code, 'changed');
+  assert.equal((await c.t.store.undoInfo()).ok, true);
 });
 
 test('check: a bank ID on a record deleted after an import is named', async () => {
@@ -1192,7 +1190,7 @@ test('local changes are not listed as lacking from an unchanged file', async () 
 // ---------------------------------------------------------------- an Open review that waits, and Open of the target
 
 const unreadable = () => { throw new Error('gone'); };
-const newer = text => text.replace('"schemaVersion": 1', '"schemaVersion": 9');
+const newer = text => text.replace(/"schemaVersion": \d+/, '"schemaVersion": 99');
 const otherRegister = text => text.replace('file-1', 'file-9');
 const asCopy = text => serializeCopy(parse(text, S.manifest).data);
 

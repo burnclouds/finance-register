@@ -123,3 +123,27 @@ test('with the settings gone, a Drive target is kept, the screen says so, and th
   click(again.button('This device'));
   await until(() => /downloads/.test(again.line()));
 });
+
+test('a written-over save still waiting has its own button, whatever Quick Save writes to', async () => {
+  const t = await newRegister();
+  await until(() => t.button('Google Drive'));
+  const merge = () => t.button('Merge written-over save');
+  assert.equal(merge().hidden, true);
+  click(t.button('Google Drive'));
+  await until(() => /Google Drive/.test(t.line()));
+  click(t.save());
+  await until(() => dialogNamed('Save as to Drive'));
+  click(submitOf(dialogNamed('Save as to Drive')));
+  await until(() => t.colour() === 'blue');
+  const file = t.drive.only();
+  const other = t.drive.write(file.id, t.drive.text(file.id));
+  const files = await t.store.getDevice('files');
+  await t.store.setDevice('files', {
+    ...files, known: files.known.map(one => ({ ...one, lost: [{ revision: other.id, date: other.modifiedDate }] })),
+  });
+  click(t.button('This device'));
+  await until(() => merge().hidden === false && t.colour() === 'yellow');
+  click(merge());
+  await until(() => /Nothing from a written-over save is missing/.test(t.said()));
+  await until(() => merge().hidden === true);
+});

@@ -77,22 +77,23 @@ Press the yellow count on Quick Save to open **Unsaved changes**. It lists each 
 
 - An account or category that a live entry still uses is not removed by an Undo: the app refuses and says why.
 - If an account was closed since the last save, Undo of the entries and transfers touching it is refused. An account added and closed since the last save must be reopened first, as the message says.
-- After an addition is undone, the button stays yellow with **Nothing to list** until Quick Save writes the file.
+- Undo puts the record back exactly as the saved file has it, and takes out one the file does not have. See [Undo](saving.md) for what follows from that.
+- With nothing to list and a written-over Drive save waiting, the list points to **Merge written-over save** when Quick Save goes to this device.
 - A deleted line is named by its saved values. If it was edited before it was deleted, the question says that edit is not kept.
 - Undo is refused if the saved file's text or the target changed since the list was drawn. Open the list again.
 - If Quick Save has no saved file, the list says there is no Undo.
 
-The **Undo** item in the **File** menu reverses the last open or Quick Save merge, one step. Its label names what it undoes, such as **Undo opening** a file or **Undo the Quick Save merge**, and it asks first. After an Undo of an open, the file's text stays in this browser until you use Remove, Start new or Open another.
+The **Undo** item in the **File** menu reverses the last open, Quick Save merge, restore or Replace all data, one step. Its label names what it undoes, such as **Undo opening** a file or **Undo the Quick Save merge**, and it asks first. Undoing an open on a device that had no register leaves nothing of it in this browser. See [Undo](saving.md).
 
 ## Restore and Replace all data
-**Restore from a backup** (File menu) puts records from a backup file on this device back as the backup has them. Choose the file, then **Review**, and tick what you want back; **Tick all** and **Untick all** help. Restore never removes anything. Records deleted in the backup are listed with no tick box, and records not in the backup are left alone (and counted). No file is changed. Restore picks files from this device only. Bank entries added again straight afterwards end the one-step Undo, and the question says so first.
+**Restore from a backup** (File menu) puts records from a backup file on this device back as the backup has them. Choose the file, then **Review**, and tick what you want back; **Tick all** and **Untick all** help. Restore never removes anything. Records deleted in the backup are listed with no tick box, and records not in the backup are left alone (and counted). No file is changed. Restore picks files from this device only. Bank entries added again with the restore are undone with it. A review names any reconciled mark that a later mark takes the place of, and any category covered beyond what it had.
 
 **Replace all data** (File menu, and on the screen for stored data that cannot be read) replaces everything on this device with what a file holds. Nothing is merged.
 
 - Press **Download the current data** first. It is a marked copy of what will be replaced; if the stored data cannot be read, it is the raw text. Then tick **I have the downloaded file** and press **Replace it all**.
 - Replacing with a file that holds the same data is refused, so nothing is lost for nothing.
 - Quick Save has no file afterwards: the next save is **Save as**, or open a file.
-- **Undo** in the File menu can put the data back, until it is changed again.
+- **Undo** in the File menu can put back the data, and where Quick Save writes, until the data is changed again.
 - Other copies on other devices or in files still hold what is removed here, and can bring it back when they are merged.
 
 ## Offline use and updates
@@ -102,8 +103,11 @@ The app works offline after its first visit. When a new version of the app has b
 Google Drive can hold the register in place of a file on this device. **It is untried with real Google.** It has only been run against a stand-in, so expect surprises at the first sign-in.
 
 - Under **Quick Save goes to** in the File menu, choose **Google Drive** or **This device**. The choice survives Start new, Open another and Replace all data.
-- **Open from Google Drive** (also on the first screen, for a second device), **Save as to Drive** (always a new file with a dated name) and **Save a copy to Drive** are in the File menu. If the site is not set up for Google Drive, these items are not shown.
-- Google does not document a condition that refuses an outdated write, so the app checks before and after each save. If it finds that another save was written over, that version is kept in Google's revision list and is offered to **Merge** before Quick Save writes again.
+- **Open from Google Drive** (also on the first screen, for a second device), **Save as to Drive** (always a new file with a dated name) and **Save a copy to Drive** are in the File menu. If the answer to a copy is lost, choosing **Save a copy to Drive** again finds the file the first try made. If your data changed in between, a second copy is made and the app says the older one is there too. If the site is not set up for Google Drive, these items are not shown.
+- Google does not document a condition that refuses an outdated write, so the app checks before and after each save. If it finds that another save was written over, that version is kept in Google's revision list and is offered to **Merge** before Quick Save writes to Drive again, or Save as to Drive makes a new file.
+- While a written-over save is not merged, the Quick Save button stays yellow and **Merge written-over save** is shown beside the line under it, also when Quick Save goes to **This device**. Quick Save, Save as and Save a copy on this device still work, but do not merge it.
+- After a merge, save as usual. The written-over save stays listed while **Undo** could still take the merge out, until a save to Google Drive is checked.
+- **Start a new register**, **Open another register**, **Replace all data** and **Remove data from this device** name any written-over save still waiting, or a save not yet checked, before you confirm. The app forgets it then; look in Google Drive under the file's **Manage versions**.
 - **Gap:** if Google ignores that check, a save made elsewhere at the same moment can be written over for a moment. The content is recovered only through the revision list. Save on one device at a time, and check the register after saving from two devices.
 
 ## Accounts
@@ -159,10 +163,37 @@ A charge (a fee or loan interest taken out of what arrives) goes under **Transfe
 - A reconciled entry asks again before it is changed or deleted.
 - If the same entry was changed in another tab meanwhile, what you did not touch is kept as it now is. Where your change cannot be laid over the other one, the app says it was **changed elsewhere**: press **Cancel**, then **Edit** again. A delete or conversion asks again with the current values.
 
+## Years
+The register shows this calendar year, which is also the tax year. Everything stays in the one register file: nothing is deleted or moved at New Year, and balances do not change. Entries dated after this year also stay in the register.
+
+- It starts from a line **Starting balance, 1 January** and the year. It is worked out, not an entry. An account opened during that year reads **Opening balance** and its opening date.
+- An earlier year is **closed** for an account when every entry of that year on the account is **reconciled** (a transfer counts by its own side in each account). A closed year leaves the register.
+- Until then its entries stay, under a heading such as **2026: 3 left to reconcile**. A tick alone (**cleared**) is not reconciled. If that heading is below **Show more**, the same words are above the list. Where an older year is still open and a later one is closed, the starting balance line sits above the older year's entries.
+- **Previous years** appears once a year is closed. Choose a year to see it with its starting and ending balance. Entries there can be edited, with the usual question for a reconciled one. **All years** shows everything together.
+- **Unreconcile**, a change to an entry, an import or a merge that leaves something in a closed year unreconciled brings the whole year back into the register. If you were looking at that year, the app says so.
+- Opening an entry from History or the budget opens its year.
+
+To close a year of imported entries, see **Tick all through** under [Reconcile](reconcile.md). History, the budget, the calculators, **Export CSV** and **Print** always cover every year.
+
 ## Finding entries
-**Search and filter** narrows by text, category, mark and dates. Filters stay, through editing and reloading, until you press **Clear**. If something you just added is hidden by them, the app says so. The balance beside each row is always that of the whole account.
+**Search and filter** narrows by text, category, mark and dates, among the years shown. When earlier years are not included, the app says so and how many more entries pass there; press **Search all years** to include them (**Clear** ends that). Filters stay, through editing and reloading, until you press **Clear**. If something you just added is hidden by them, the app says so. The balance beside each row is always that of the whole account.
 
 Rows are listed newest first, 200 at a time (**Show more**).
+
+## Export CSV
+**Export CSV**, at the top of a register, makes a file for a spreadsheet or for tax time. Choose this account or **All accounts** (closed ones too), then **Download**. The search and filters on the register apply, and the window says which they are. The file is made on your device and sent nowhere. It is not a backup, cannot be opened as a register, and does not change what Quick Save shows as saved.
+
+- Columns: Date, Account, Payee, Category, Memo, Outflow, Inflow, Status. **Balance** is added for one account with no text in the search; it is on the last row of each entry. Rows are oldest first.
+- A split has one row for each part, so that category totals add up. If a filter matches one part, all of the entry's parts are included. An entry memo and a part memo are joined with " / ".
+- A transfer shows the other account as its payee and **Transfer** as its category. A charge is a row of its own in the paying account, in the charge's category. In the receiving account there is no charge row, even if a category filter matched the charge.
+- Amounts have no symbol or thousands separator, such as `-1234.56`; dates are like `2026-03-09`. An amount too large to work out reads `unknown`.
+- A text that starts with `=`, `+`, `-`, `@` or a tab gets a `'` in front, so that a spreadsheet does not run it as a formula.
+- The file is UTF-8 with no byte-order mark. If accented letters look wrong in a spreadsheet, choose UTF-8 when you import it.
+
+Yearly reports are on **History** (a year) and in the budget's **Year review**.
+
+## Print
+**Print**, at the top of a register, prints every entry of every year that passes the filters, not only those shown, newest first, with statement lines when nothing is searched. The heading says the account, dates and filters. Your browser's print window can save it as a PDF. **Print** is also on the budget and History. The browser's own Print command gives the same page, unless a window is open over it.
 
 ## Warnings
 A yellow box says when something needs a look: a closed account with a balance, entries dated before the account opened, money that may be counted twice, or a record pointing at something that is not there.

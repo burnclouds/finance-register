@@ -376,7 +376,7 @@ const otherVersion = s => edited(s.backup, data => {
   data.entries.push(entry(s.account, 'Theirs', 'e-theirs'));
 });
 
-test('replace lists what is lost, needs nothing merged, leaves no target, and Undo brings the data back', async () => {
+test('replace lists what is lost, needs nothing merged, leaves no target, and Undo brings data and target back', async () => {
   const s = await withBackup();
   await s.t.saving.quickSave();
   const gonner = (await add(s.t, s.account, 'Gone', -5)).id;
@@ -406,7 +406,10 @@ test('replace lists what is lost, needs nothing merged, leaves no target, and Un
   assert.equal((await s.t.saving.undoLast(status.undo.at)).ok, true);
   assert.equal(await s.t.text(), before);
   status = await s.t.status();
-  assert.equal(status.target, null, 'the undo leaves no target');
+  assert.equal(status.target?.name, s.file.name, 'Quick Save writes where it did');
+  assert.equal(status.colour, 'yellow', 'the deletion made since the save is still unsaved');
+  done(await s.t.saving.quickSave());
+  assert.equal((await s.t.status()).colour, 'blue');
 });
 
 test('replace clears the download and opened records, so nothing old is taken for saved', async () => {
@@ -491,7 +494,7 @@ test('the file replacing the data names bank transactions left on deleted record
   assert.ok(W.replaceSections(replace).some(x => x.title.startsWith('Bank transactions left')));
 });
 
-test('replace adds what the bank sent after a deletion, and says beforehand that Undo is off', async () => {
+test('replace adds what the bank sent after a deletion, and Undo takes both back', async () => {
   const s = await withBackup();
   const late = () => S.attachBankId(deleteRecord(entry(s.account, 'Late', 'e-late'), spec, now()),
     { fitid: 'F3', cents: -500, accountId: s.account }, now());
@@ -500,12 +503,13 @@ test('replace adds what the bank sent after a deletion, and says beforehand that
   assert.equal(replace.checks.reimports.length, 1);
   assert.deepEqual(replace.checks.deletedBankIds, []);
   assert.ok(!W.replaceSections(replace).some(x => x.title.startsWith('Bank transactions left')));
-  assert.match(W.replaceIntro(replace).join(), /Undo will not be able to reverse/);
+  assert.match(W.replaceIntro(replace).join(), /Undo in the File menu can put back/);
+  const before = await s.t.text();
   const result = done(await replace.confirm());
   assert.equal(result.reimported.length, 1);
-  assert.equal(result.endedUndo, true);
-  assert.equal((await s.t.status()).undo, null);
   assert.deepEqual(payees(await s.t.data()), ['Keep', 'Late', 'Lose']);
+  assert.equal((await s.t.saving.undoLast((await s.t.status()).undo.at)).ok, true);
+  assert.equal(await s.t.text(), before);
 });
 
 test('what a re-import would cause is reported before the replace', async () => {

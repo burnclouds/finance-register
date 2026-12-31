@@ -18,8 +18,7 @@ export async function unsavedDialog({ saving, reload }) {
 
   async function load() {
     listed = await saving.changes();
-    const { colour } = await saving.status();
-    draw(colour);
+    draw(await saving.status());
   }
 
   async function press(line) {
@@ -55,24 +54,31 @@ export async function unsavedDialog({ saving, reload }) {
       said?.key === line.key && el('p', { class: 'problem', role: 'alert' }, said.lines[0]));
   }
 
-  function draw(colour) {
+  // With nothing to list. A written-over save is merged by Quick Save only where that goes to Drive.
+  function emptyText({ colour, waiting, destination }) {
+    if (colour === 'blue') return 'Nothing has changed since your last save.';
+    if (waiting?.length && destination !== 'drive') {
+      return 'Nothing to list. A save that was written over is waiting: press Merge written-over save to bring it in.';
+    }
+    return 'Nothing to list. Press Quick Save to bring the file up to date.';
+  }
+
+  function draw(status) {
     if (!listed.ok) {
       body.replaceChildren(el('p', { class: 'problem' }, listed.message));
       return;
     }
     const { lines } = listed;
     const apart = said && !lines.some(line => line.key === said.key);
-    const empty = colour === 'blue' ? 'Nothing has changed since your last save.'
-      : 'Nothing to list. Press Quick Save to bring the file up to date.';
     body.replaceChildren(...[
       apart && el('div', { role: 'status' }, said.lines.map(text => el('p', {}, text))),
-      !lines.length && el('p', {}, empty),
+      !lines.length && el('p', {}, emptyText(status)),
       lines.length && !listed.canUndo && el('p', { class: 'note' },
         'There is no Undo here: Quick Save has no saved file to go back to.'),
       lines.length && el('ul', {}, lines.slice(0, shown).map(item)),
       lines.length > shown && button(`Show more (${lines.length - shown} not shown)`, () => {
         shown += FIRST;
-        draw(colour);
+        draw(status);
       }, { class: 'button small' }),
     ].filter(Boolean));
   }

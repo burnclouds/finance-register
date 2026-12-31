@@ -297,8 +297,9 @@ async function stored(data) {
   return store;
 }
 const read = async store => (await store.load()).data;
-async function write(store, next) {
-  const done = await store.change(() => next);
+// An Undo's result is written with the saved copy it goes back to.
+async function write(store, next, saved) {
+  const done = await store.change(() => next, { saved });
   assert.equal(done.ok, true, done.message);
 }
 function undo(data, saved, id) {
@@ -323,7 +324,7 @@ test('one Undo takes back a whole import, and only what the import did', async (
   assert.equal(lines.length, 5);
   for (const line of lines) assert.equal(line.together.length, 5);
 
-  await write(store, undo(await read(store), saved, 'saved'));
+  await write(store, undo(await read(store), saved, 'saved'), saved);
   const after = await read(store);
   assert.deepEqual(liveEntries(after).map(r => r.id).sort(), ['edited', 'saved', 'typed']);
   for (const record of liveEntries(after)) {
@@ -333,9 +334,9 @@ test('one Undo takes back a whole import, and only what the import did', async (
   assert.equal(find(after, 'edited').memo, 'mine');
   assert.deepEqual(changeLines(after, saved).map(l => [l.id, l.kind]).sort(), [['edited', 'changed'], ['typed', 'added']]);
   assert.equal(S.reimports(after).length, 0);
-  // The same file again: the undone rows are new, under other IDs.
+  // The same file again: the undone rows are as if never imported.
   const again = run(after, [rows[3]], {}, t(300_000));
-  assert.equal(again.plan.items[0].deletedBefore, true);
+  assert.deepEqual([again.plan.items[0].class, again.plan.items[0].deletedBefore], ['new', undefined]);
   await write(store, again.data);
 });
 
@@ -353,21 +354,17 @@ test('Undo leaves a mark the user has since reconciled, and a second import join
   assert.equal(sum(gone), 0);
 });
 
-// A known gap, pinned so that it is not silent: see the handoff.
-test('Undo on one device takes back the same import made on another, and the merge says so', () => {
+test('Undo on one device leaves the same import made on another as it is', () => {
   const start = register({ entries: [entry('e1', { amountCents: -100 })] });
   const rows = [row({ fitid: 'M', cents: -100 }), row({ fitid: 'A', cents: -200 }), row({ fitid: 'B', cents: -300 })];
-  let phone = run(start, rows, { 0: 'match' }, t(1000)).data;
-  const edited = phone.entries.find(r => r.amountCents === -300);
-  phone = { ...phone, entries: phone.entries.map(r => (r.id === edited.id ? editRecord(r, { memo: 'mine' }, entries, t(2000)) : r)) };
+  const phone = run(start, rows, { 0: 'match' }, t(1000)).data;
   const laptop = undo(run(start, rows, { 0: 'match' }, t(3000)).data, start, 'e1');
+  assert.deepEqual(laptop.entries, start.entries);
   for (const [a, b] of [[phone, laptop], [laptop, phone]]) {
     const { result, report } = merged(a, b);
-    assert.deepEqual(liveEntries(result).map(r => r.id), ['e1']);
-    assert.equal(find(result, 'e1').fitid, undefined);
-    assert.equal(effectiveMark(find(result, 'e1'), entries, 'status'), 'unreconciled');
-    assert.equal(S.reimports(result).length, 0);
-    if (a === phone) assert.deepEqual(report.removed.map(r => r.id).sort(), phone.entries.filter(r => r.id !== 'e1').map(r => r.id).sort());
+    assert.equal(sum(result), 3);
+    assert.equal(find(result, 'e1').fitid, 'M');
+    assert.deepEqual(report.removed, []);
   }
 });
 
@@ -428,9 +425,9 @@ test('two devices importing one export in different formats make one record each
   }
 });
 
-test('formats that word or date a transaction differently still make one record, and the merge asks', () => {
-  const one = run(register(), [row({ txId: 'B1', payee: 'GROCER 42', date: '2026-02-02' })], {}, NOW).data;
-  const two = run(register(), [row({ fitid: 'B1', payee: 'Grocer', memo: 'card 42', date: '2026-02-03' })], {}, LATER).data;
+test('formats that word a transaction differently still make one record, and the merge asks', () => {
+  const one = run(register(), [row({ txId: 'B1', payee: 'GROCER 42' })], {}, NOW).data;
+  const two = run(register(), [row({ fitid: 'B1', payee: 'Grocer', memo: 'card 42' })], {}, LATER).data;
   for (const [a, b] of [[one, two], [two, one]]) {
     const { result, report } = merged(a, b);
     assert.equal(sum(result), 1);
@@ -439,6 +436,14 @@ test('formats that word or date a transaction differently still make one record,
     assert.deepEqual([record.txId, record.fitid, record.amountCents], ['B1', 'B1', -2500]);
     assert.equal(effectiveMark(record, entries, 'status'), 'cleared');
   }
+});
+
+test('formats that date a transaction a day apart make two records on two devices, named as one', () => {
+  const one = run(register(), [row({ txId: 'B1', date: '2026-02-02' })], {}, NOW).data;
+  const two = run(register(), [row({ fitid: 'B1', date: '2026-02-03' })], {}, LATER).data;
+  const { result, report } = merged(one, two);
+  assert.deepEqual([sum(result), report.conflicts], [2, []]);
+  assert.deepEqual(S.duplicateBankIds(result).map(d => [d.bankId, d.ids.length]), [['B1', 2]]);
 });
 
 test('deleted, then imported in the other format: new, said so, and one record on two devices', () => {
@@ -728,4 +733,141 @@ test('among repeating entries of a payee the same amount is taken first', () => 
     entry('rec:r2:2026-02-03', { date: '2026-02-03', amountCents: -999 }),
   ] });
   assert.equal(first(data, { cents: -999 }).target.id, 'rec:r2:2026-02-03');
+});
+
+// ---------------------------------------------------------------- an entry that moved accounts
+
+const moveTo = (data, id, changes, at = LATER) => ({
+  ...data, entries: data.entries.map(r => (r.id === id ? editRecord(r, changes, entries, at) : r)),
+});
+
+test('an entry moved to another account is offered, not added again, when that account’s file lists it', () => {
+  const imported = run(register(), [row({ fitid: 'B-1' })], {}, NOW, {}, 'a2').data;
+  const moved = moveTo(imported, liveEntries(imported)[0].id, { accountId: 'a1' });
+  const own = [row({ fitid: 'A-1' })];
+  const [item] = planImport(moved, 'a1', own).items;
+  assert.deepEqual([item.class, item.default, item.choices], ['possible', null, ['match', 'add']]);
+  const { data } = run(moved, own, { 0: 'match' }, LATER);
+  assert.equal(sum(data), 1);
+  assert.equal(data.entries[0].fitid, 'B-1', 'the other account’s ID is kept');
+  assert.deepEqual(classes(data, own), ['imported']);
+  assert.deepEqual(planImport(data, 'a2', [row({ fitid: 'B-1' })]).items.map(i => i.class), ['moved']);
+});
+
+test('Undo of a match on a moved entry forgets the ID it remembered', () => {
+  const first = run(register(), [row({ fitid: 'B-1' })], {}, NOW, {}, 'a2').data;
+  const saved = moveTo(first, liveEntries(first)[0].id, { accountId: 'a1' });
+  const { data } = run(saved, [row({ fitid: 'A-1' })], { 0: 'match' }, t(300_000), { importId: 'again' });
+  const back = undo(data, saved, saved.entries[0].id);
+  assert.deepEqual(classes(back, [row({ fitid: 'A-1' })]), ['possible']);
+});
+
+test('a transfer whose other side was retargeted is offered to that account’s file', () => {
+  const imported = run(register({ accounts: [account('a1'), account('a2'), account('a3')] }),
+    [row({ fitid: 'B-1', cents: 2500 })], {}, NOW, {}, 'a2').data;
+  const transfer = S.makeTransfer(
+    { fromAccountId: 'a1', toAccountId: 'a3', amountCents: 2500, date: '2026-02-02' }, t(3), 'move',
+  );
+  const moved = { ...imported, entries: [{ ...transfer, toFitid: 'B-1', toFitidCents: 2500, toFitidAccountId: 'a2',
+    toFitidUpdatedAt: t(3) }] };
+  const [item] = planImport(moved, 'a3', [row({ fitid: 'C-1', cents: 2500 })]).items;
+  assert.deepEqual([item.class, item.default], ['maybe', null]);
+});
+
+test('a repeating entry that moved accounts is still asked about', () => {
+  const imported = run(register(), [row({ fitid: 'B-1' })], {}, NOW, {}, 'a2').data;
+  const moved = { ...imported, entries: imported.entries.map(r => ({
+    ...r, accountId: 'a1', answers: 'rec:r1:2026-02-01', answersUpdatedAt: t(4),
+  })) };
+  const [item] = planImport(moved, 'a1', [row({ fitid: 'A-1', cents: -2700 })]).items;
+  assert.deepEqual([item.class, item.default], ['repeating', null]);
+});
+
+// ---------------------------------------------------------------- a bank ID used again
+
+const march = row({ date: '2026-03-01', payee: 'Example Gym', cents: -3000, fitid: '77' });
+const april = { ...march, date: '2026-04-01' };
+const shape = plan => plan.items.map(i => [i.class, i.choices, i.default]);
+
+test('a bank ID and amount used again more than 3 days later can be added or skipped, with no default', () => {
+  const { data } = run(register(), [march]);
+  const plan = planImport(data, 'a1', [april]);
+  assert.deepEqual(shape(plan), [['reused-id', ['skip', 'add'], null]]);
+  assert.equal(plan.items[0].dateDiffers, true);
+  assert.equal(applyImport(data, plan, {}, LATER).code, 'undecided');
+  assert.equal(applyImport(data, plan, { 0: 'skip' }, LATER).skipped, 1);
+  const added = applyImport(data, plan, { 0: 'add' }, LATER, { importId: 'april' });
+  assert.equal(sum(added.data), 2);
+  // A month apart: the ID used again, not one transaction twice.
+  assert.equal(added.duplicateBankIds.length, 0);
+  // Each row now finds its own entry, whichever comes first.
+  for (const rows of [[march, april], [april, march], [april], [march]]) {
+    const again = planImport(added.data, 'a1', rows);
+    assert.deepEqual(again.items.map(i => [i.class, i.target.date]), rows.map(r => ['imported', r.date]));
+  }
+});
+
+test('the 3 days: the same ID within them is imported; beyond them it is asked about', () => {
+  const { data } = run(register(), [march]);
+  assert.deepEqual(classes(data, [{ ...march, date: '2026-03-04' }]), ['imported']);
+  assert.deepEqual(classes(data, [{ ...march, date: '2026-03-05' }]), ['reused-id']);
+});
+
+test('a newest-first file gives the old entry to the row of its date', () => {
+  const { data } = run(register(), [march]);
+  const plan = planImport(data, 'a1', [april, march]);
+  assert.deepEqual(shape(plan), [['new', ['add', 'skip'], null], ['imported', ['skip'], 'skip']]);
+});
+
+test('an edited date, or an ID the app made, does not ask again', () => {
+  for (const one of [march, { ...march, fitid: undefined }]) {
+    const { data } = run(register(), [one]);
+    const edited = moveTo(data, data.entries[0].id, { date: '2026-04-20' });
+    assert.deepEqual(classes(edited, [one]), ['imported']);
+  }
+});
+
+test('a used-again ID still finds an entry typed for it, and can still be skipped', () => {
+  const imported = run(register(), [march]).data;
+  const data = { ...imported,
+    entries: [...imported.entries, entry('typed', { date: '2026-04-01', payee: 'Example Gym', amountCents: -3000 })] };
+  const plan = planImport(data, 'a1', [april]);
+  assert.deepEqual(shape(plan), [['possible', ['match', 'add', 'skip'], null]]);
+  assert.equal(plan.items[0].target.id, 'typed');
+});
+
+// ---------------------------------------------------------------- payees by group
+
+test('payees that differ only in numbering count as the same', () => {
+  const was = entry('was', { payee: 'NETFLIX.COM 4471029', date: '2026-02-02' });
+  const data = register({ entries: [was] });
+  const next = row({ payee: 'NETFLIX.COM 8812290', fitid: 'N' });
+  assert.deepEqual(classes(data, [next]), ['possible']);
+  assert.deepEqual(classes(register({ entries: [{ ...was, payee: 'CHECK 101' }] }), [row({ payee: 'CHECK 102' })]),
+    ['maybe']);
+  const repeating = register({ entries: [{ ...was, id: 'rec:r1:2026-02-02' }] });
+  assert.deepEqual(classes(repeating, [{ ...next, date: '2026-02-08', cents: -2700 }]), ['repeating']);
+  const gone = { ...data, entries: [deleteRecord(was, entries, t(10))] };
+  assert.equal(planImport(gone, 'a1', [next]).items[0].deletedBefore, true);
+});
+
+test('the payee as written is preferred over another of its group', () => {
+  const data = register({ entries: [
+    entry('other', { payee: 'EXAMPLE MART 2002', date: '2026-02-02' }),
+    entry('exact', { payee: 'EXAMPLE MART 1001', date: '2026-02-01' }),
+  ] });
+  assert.equal(planImport(data, 'a1', [row({ payee: 'Example Mart 1001' })]).items[0].target.id, 'exact');
+});
+
+// ---------------------------------------------------------------- size
+
+test('planning a large file against a large register stays quick', () => {
+  const day = i => new Date(Date.UTC(2020, 0, 1 + (i % 1500))).toISOString().slice(0, 10);
+  const data = register({ entries: Array.from({ length: 10_000 }, (_, i) => entry(`e${i}`,
+    { date: day(i), amountCents: -(100 + (i % 4000)), payee: `Example Shop ${i % 50}` })) });
+  const rows = Array.from({ length: 3000 }, (_, i) => row({ date: day(i), cents: -(100 + i), fitid: `F${i}` }));
+  const began = performance.now();
+  assert.equal(planImport(data, 'a1', rows).items.length, 3000);
+  const took = performance.now() - began;
+  assert.ok(took < 2500, `took ${Math.round(took)} ms`);
 });

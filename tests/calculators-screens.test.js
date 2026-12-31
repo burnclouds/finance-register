@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { memoryBackend, openStore } from '../app/kit/store.js';
 import * as C from '../app/js/calculators.js';
 import { today } from '../app/js/draft.js';
+import { acceptItem, addAccountWithRule, ruleToken, saveRule } from '../app/js/recurringcommands.js';
+import { undoQuestion } from '../app/js/savewording.js';
+import { changeLines, undoLine } from '../app/js/unsaved.js';
 import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import { startApp } from '../app/js/ui/start.js';
@@ -270,11 +273,11 @@ test('the predictor’s months stop at the last complete month with entries', as
   assert.deepEqual(rows, [ago(5), ago(4), ago(3)].map(date => date.slice(0, 7)));
 });
 
-test('too little history is unknown, not zero, and typed figures replace it', async () => {
+test('no complete month is unknown, not zero, and typed figures replace it', async () => {
   const s = await page();
   await s.open('Emergency savings');
   assert.match(s.said(), /Monthly expensesUnknown.*Goal \(6 months of expenses\)Unknown.*Time to reach itUnknown/);
-  assert.match(s.said(), /Needs 3 complete months of history; 0 available/);
+  assert.match(s.said(), /Needs at least one complete month of history/);
   assert.match(s.box().querySelector('.calc-table').textContent, /Not in records/);
   s.set('expenses', '2000');
   s.set('deposit', '500');
@@ -325,4 +328,188 @@ test('the predictor averages the last complete months, with a typed figure in pl
     `${ago(1).slice(0, 7)}$200.00-$200.001`]);
   s.set('deposit', '200');
   assert.match(s.said(), /average of 3 months.*\$200\.00 \(typed\).*3 months/);
+});
+
+test('fewer complete months than asked are averaged, and said', async () => {
+  const [year, month] = today().split('-').map(Number);
+  const ago = n => new Date(Date.UTC(year, month - 1 - n, 1)).toISOString().slice(0, 10);
+  const two = await page(await register({ entries: [[ago(2), -10000], [ago(1), -30000], [today(), -99999]] }));
+  await two.open('Emergency savings');
+  two.pick('window', '12');
+  assert.match(two.said(), /Monthly expenses\$200\.00 \(average of 2 months\)/);
+  assert.ok(two.box().textContent.includes(`Based on 2 months, ${ago(2).slice(0, 7)} to ${ago(1).slice(0, 7)}; 12 asked.`));
+  two.set('deposit', '100');
+  assert.match(two.said(), /average of 2 months.*\$100\.00 \(typed\)/);
+  assert.match(two.said(), /Based on 2 months/);
+
+  const one = await page(await register({ entries: [[ago(1), -30000]] }));
+  await one.open('Emergency savings');
+  assert.match(one.said(), /Monthly expenses\$300\.00 \(average of 1 month\)/);
+  assert.ok(one.box().textContent.includes(`Based on 1 month, ${ago(1).slice(0, 7)}; 3 asked.`));
+});
+
+async function loanForm(s) {
+  await s.open('Loan payment and payoff');
+  s.set('amount', '1,200');
+  s.set('apr', '12');
+  s.set('term', '12');
+  click(buttonNamed(s.box(), 'Create Account'));
+  const form = () => document.querySelector('[name=name]')?.parentElement;
+  await settle(form);
+  const node = name => document.querySelector(`dialog [name=${name}]`);
+  const tick = () => {
+    node('addRule').checked = true;
+    node('addRule').fire('change');
+  };
+  const submit = async () => {
+    let box = node('name');
+    while (box.tagName !== 'FORM') box = box.parentElement;
+    box.fire('submit');
+    await settle();
+  };
+  return { node, tick, submit };
+}
+const rulesOf = async store => (await store.load()).data.recurringRules;
+
+test('the payment rule is offered unticked, pre-filled, and saved with its account in one change', async () => {
+  const s = await page();
+  const f = await loanForm(s);
+  assert.equal(f.node('addRule').checked, false);
+  assert.equal(f.node('ruleAmount').value, '106.62');
+  assert.match(document.querySelector('dialog').textContent, /No interest is worked out/);
+  type(f.node('name'), 'Sample Loan');
+  f.tick();
+  await f.submit();
+  assert.match(document.querySelector('dialog').textContent, /Choose the account to pay from/);
+  assert.equal((await accounts(s.store)).length, 1);
+  f.node('fromAccountId').value = s.account;
+  type(f.node('ruleAmount'), '110');
+  type(f.node('ruleDate'), '2030-01-31');
+  await f.submit();
+  const loan = (await accounts(s.store)).find(a => a.name === 'Sample Loan');
+  const [rule] = await rulesOf(s.store);
+  assert.deepEqual(rule.template, {
+    type: 'transfer', fromAccountId: s.account, toAccountId: loan.id, amountCents: 11000, chargeCents: 0,
+    chargeCategoryId: '', memo: '',
+  });
+  assert.equal(rule.pattern.anchorDate, '2030-01-31');
+  assert.deepEqual(rule.pattern.days, [31]);
+  assert.equal(rule.createdAt, loan.createdAt);
+});
+
+test('left unticked, only the account is added', async () => {
+  const s = await page();
+  const f = await loanForm(s);
+  type(f.node('name'), 'Sample Loan');
+  await f.submit();
+  assert.equal((await accounts(s.store)).length, 2);
+  assert.equal((await rulesOf(s.store) ?? []).length, 0);
+});
+
+test('with no open account to pay from, the rule is not offered', async () => {
+  const s = await register();
+  await s.ok(R.closeAccount, { id: s.account, closedDate: '2026-01-01' });
+  const p = await page(s);
+  const f = await loanForm(p);
+  assert.equal(f.node('addRule'), null);
+});
+
+test('the monthly figure: with a monthly extra, savings deposits, and none without a deposit', () => {
+  const account = (id, values) => C.CALCULATORS.find(c => c.id === id).work(values, {})
+    .groups.find(g => g.account).account;
+  const loan = { amount: '1200', apr: '0', by: 'term', term: '12' };
+  assert.equal(account('payment', loan).monthlyCents, 10000);
+  assert.equal(account('extra', { ...loan, extraMonthly: '25' }).monthlyCents, 12500);
+  assert.equal(account('amortization', { ...loan, extraMonthly: '25' }).monthlyCents, 12500);
+  const goal = { apy: '0', months: '10', target: '1000' };
+  const id = 'savings';
+  assert.equal(account(id, { ...goal, find: 'deposit' }).monthlyCents, 10000);
+  assert.equal(account(id, { ...goal, find: 'grow' }).monthlyCents, undefined);
+  assert.equal(account(id, { ...goal, find: 'grow', monthly: '50' }).monthlyCents, 5000);
+});
+
+test('the command writes nothing unless both can be, and Undo takes both or neither', async () => {
+  const s = await register();
+  const input = {
+    account: { name: 'Sample Loan', type: 'loan', owedCents: 120000, openingDate: '2026-01-01' },
+    rule: { fromAccountId: s.account, amountCents: 10000, date: '2026-02-01' }, today: '2026-01-01',
+  };
+  const saved = (await s.store.load()).data;
+  for (const rule of [{ fromAccountId: 'gone' }, { amountCents: 0 }, { date: '' }]) {
+    const refused = addAccountWithRule(saved, { ...input, rule: { ...input.rule, ...rule } }, now());
+    assert.equal(refused.ok, false, JSON.stringify(rule));
+  }
+  const made = addAccountWithRule(saved, input, now());
+  assert.ok(made.ok, made.message);
+  const lines = changeLines(made.data, saved);
+  assert.equal(lines.length, 2);
+  for (const line of lines) {
+    assert.equal(line.together.length, 2);
+    const undone = undoLine(made.data, saved, line);
+    assert.ok(undone.ok, undone.message);
+    assert.deepEqual(changeLines(undone.data, saved), []);
+    assert.match(undoQuestion({ lines, data: made.data, saved }, line).join(' '), /added together/);
+  }
+  // Once the payment is accepted, the account is in use.
+  const [rule] = made.data.recurringRules;
+  const accepted = acceptItem(made.data, {
+    ruleId: rule.id, key: '2026-02-01', date: '2026-02-01', shown: ruleToken(rule), today: '2026-02-01',
+  }, now());
+  assert.ok(accepted.ok, accepted.message);
+  const line = changeLines(accepted.data, saved).find(one => one.collection === 'accounts');
+  assert.equal(undoLine(accepted.data, saved, line).code, 'in-use');
+  // A rule added later for a new account keeps its own Undo.
+  const alone = R.addAccount(saved, input.account, now());
+  const later = saveRule(alone.data, {
+    template: { ...rule.template, toAccountId: alone.id }, pattern: rule.pattern, today: '2026-01-01',
+  }, now());
+  for (const one of changeLines(later.data, saved)) assert.equal(one.together.length, 1);
+});
+
+test('the last "Show more" leaves the focus on the count of rows', async () => {
+  const s = await page();
+  await s.open('Amortization table');
+  s.set('amount', '100000');
+  s.set('apr', '6');
+  s.set('term', '200');
+  const more = buttonNamed(s.box(), 'Show more');
+  click(more);
+  assert.equal(more.hidden, true);
+  assert.equal(document.activeElement.textContent, 'Showing 200 of 200 rows.');
+  assert.equal(document.activeElement.getAttribute('tabindex'), '-1');
+});
+
+test('an untouched first date keeps the day of today, not of a shorter month', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 31, 12).getTime() });
+  const s = await page();
+  const f = await loanForm(s);
+  type(f.node('name'), 'Sample Loan');
+  f.tick();
+  assert.equal(f.node('ruleDate').value, '2026-02-28');
+  f.node('fromAccountId').value = s.account;
+  await f.submit();
+  const [rule] = await rulesOf(s.store);
+  assert.deepEqual([rule.pattern.anchorDate, rule.pattern.days], ['2026-02-28', [31]]);
+});
+
+test('cancelling Edit account or Close account returns the focus to its button', async () => {
+  const s = await page();
+  globalThis.location.hash = `#a/${s.account}`;
+  const root = document.createElement('div');
+  document.body.append(root);
+  const env = { location: globalThis.location, history: { replaceState() {} }, scrollTo() {} };
+  await startApp({ root, store: s.store, env, folder: '/t/', save: () => {} }).started;
+  await settle();
+  for (const label of ['Edit account', 'Close account']) {
+    click(buttonNamed(root, label));
+    click(buttonNamed(document.querySelector('dialog'), 'Cancel'));
+    await settle(() => !document.querySelector('dialog'));
+    assert.equal(document.activeElement, buttonNamed(root, label), label);
+  }
+  // Written: the header is drawn again, and the new button takes the focus.
+  click(buttonNamed(root, 'Edit account'));
+  type(document.querySelector('dialog [name=name]'), 'Example Main');
+  document.querySelector('dialog form').fire('submit');
+  await settle(() => !document.querySelector('dialog'));
+  assert.equal(document.activeElement, buttonNamed(root, 'Edit account'));
 });
