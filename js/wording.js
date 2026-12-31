@@ -4,7 +4,13 @@ import { formatCents } from './money.js';
 import { DEBT_TYPES } from './register.js';
 import { categoryLabels } from './view.js';
 
-export const TYPE_NAMES = { checking: 'Checking', savings: 'Savings', credit: 'Credit card', cash: 'Cash', loan: 'Loan' };
+export const TYPE_NAMES = {
+  checking: 'Checking', savings: 'Savings', credit: 'Credit card', cash: 'Cash', loan: 'Loan',
+  wallet: 'Payment app or store balance', '401k': '401(k)', tsp: 'TSP', ira: 'IRA',
+  investment: 'Investment or brokerage', bitcoin: 'Bitcoin',
+};
+// As default account names have them.
+export const SHORT_TYPE_NAMES = { ...TYPE_NAMES, wallet: 'Payment app', investment: 'Investment' };
 
 // Unknown is not zero.
 export const money = cents => (Number.isSafeInteger(cents) ? formatCents(cents) : 'unknown');
@@ -16,6 +22,10 @@ export function balanceText(type, cents) {
 
 export const FIELD_NAMES = {
   name: 'name', type: 'type', openingBalanceCents: 'opening balance', openingDate: 'opening date',
+  balanceDate: 'date of the typed balance', openingSats: 'opening Bitcoin',
+  openingCostUnknown: 'opening dollar cost not given', priceCents: 'price per Bitcoin', priceDate: 'date of the price',
+  iraKind: 'kind of IRA', sats: 'quantity of Bitcoin', fromSats: 'quantity of Bitcoin sold',
+  toSats: 'quantity of Bitcoin bought', flow: 'kind of balance record',
   creditLimitCents: 'credit limit', targetCents: 'target', aprBps: 'interest rate', apyBps: 'yield',
   termMonths: 'term', statementCloseDay: 'statement closing day', dueDay: 'due day', closedDate: 'closing date',
   date: 'date', amountCents: 'amount', chargeCents: 'charge', chargeCategoryId: 'charge category',

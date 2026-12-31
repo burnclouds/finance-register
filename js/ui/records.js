@@ -1,5 +1,6 @@
 // A record in a few words, and the warnings over the whole data.
 
+import { formatSats } from '../btc.js';
 import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
 import { el } from './dom.js';
@@ -32,7 +33,8 @@ export function warningLines(data, found, accountId) {
   }
   for (const one of found.closedWithBalance) {
     if (accountId && one.accountId !== accountId) continue;
-    lines.push(`${name(one.accountId)} is closed but has a balance of ${money(one.balanceCents)}.`);
+    lines.push(`${name(one.accountId)} is closed but has a balance of ${
+      one.sats === undefined ? money(one.balanceCents) : formatSats(one.sats)}.`);
   }
   const before = found.beforeOpening.filter(one => !accountId || one.accountId === accountId);
   if (before.length) {

@@ -2,7 +2,7 @@
 
 import { liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
-import { manifest, normalizePayee } from './schema.js';
+import { balanceOnly, manifest, normalizePayee } from './schema.js';
 import { categoryLabels, isReservedCategoryName } from './view.js';
 
 const liveOf = (data, name, live = liveIds(data, manifest)) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
@@ -28,7 +28,7 @@ export function namer(data, live = liveIds(data, manifest)) {
 function history(data, live) {
   const name = namer(data, live);
   return liveOf(data, 'entries', live)
-    .filter(r => r.type === 'entry' && r.payee?.trim())
+    .filter(r => r.type === 'entry' && !balanceOnly(r) && r.payee?.trim())
     .sort(newestFirst)
     .map(record => ({ record, payee: name(record.payee), key: normalizePayee(name(record.payee)) }));
 }
@@ -50,7 +50,9 @@ export function payeeSuggestions(data, typed = '', { limit = 10 } = {}) {
 export function accountSuggestions(data, typed = '', { excludeId } = {}) {
   const wanted = normalizePayee(typed);
   return liveOf(data, 'accounts')
-    .filter(a => a.status !== 'closed' && a.id !== excludeId && normalizePayee(a.name).includes(wanted))
+    // Money reaches a Bitcoin account only with its quantity, so it is not offered here.
+    .filter(a => a.type !== 'bitcoin' && a.status !== 'closed' && a.id !== excludeId
+      && normalizePayee(a.name).includes(wanted))
     .sort((a, b) => a.name.localeCompare(b.name) || compare(a.id, b.id))
     .map(({ id, name, type }) => ({ id, name, type }));
 }

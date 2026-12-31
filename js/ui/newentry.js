@@ -5,6 +5,7 @@ import { today } from '../draft.js';
 import { NEW_ENTRY } from '../drafts.js';
 import { blankForm, formHasContent } from '../forms.js';
 import * as commands from '../register.js';
+import { MONEY_TYPES } from '../schema.js';
 import { accountList, filterRows, registerView } from '../view.js';
 import { button, el } from './dom.js';
 import { entryForm } from './entryform.js';
@@ -34,14 +35,14 @@ export function newEntry(app) {
   }
   app.failed.onChange(showFailed);
 
-  const openAccounts = () => accountList(app.data());
+  const openAccounts = () => accountList(app.data()).filter(a => MONEY_TYPES.includes(a.type));
   const isOpen = id => openAccounts().some(a => a.id === id);
   // The account on screen, or else the one an entry was last added to, if it can take one.
   const defaultAccount = () => [app.accountId(), app.lastAccount.get()].find(id => id && isOpen(id)) ?? '';
 
   // A command that refuses an account, on either side of it, closed or removed since the form last heard of it.
   const ifOpen = (command, accountId) => (data, input, now) => {
-    const open = new Set(accountList(data).map(a => a.id));
+    const open = new Set(accountList(data).filter(a => a.type !== 'bitcoin').map(a => a.id));
     const shut = [accountId, input.fromAccountId, input.toAccountId].find(id => id !== undefined && !open.has(id));
     if (shut === undefined) return command(data, input, now);
     const name = data.accounts.find(a => a.id === shut)?.name ?? 'That account';

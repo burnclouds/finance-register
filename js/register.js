@@ -8,8 +8,10 @@ import {
   ACCOUNT_TYPES, canCloseAccount, closeAccount as closed, convertToEntry, convertToTransfer, makeAccount, makeCategory,
   makeEntry, makeTransfer, manifest, openingFromOwed, reopenAccount as reopened, accountBalanceCents,
   annualBudgetId, budgetMonthId, isDate, makeAnnualBudget, makeBudgetCover, makeBudgetMonth, makeCheckpoint,
+  INVESTMENT_TYPES, balanceOnly,
 } from './schema.js';
 import { formatCents } from './money.js';
+import { entryEffects, fromCurrent, inSats } from './balance.js';
 import { reconcileView, tickedShown } from './reconcile.js';
 import { budgetOverrides, budgetView, coverSources, isMonth } from './budget.js';
 import { isReservedCategoryName, nameKey } from './view.js';
@@ -115,12 +117,13 @@ function takenName(data, collection, { name, parentId, id }) {
 const balanceChanged = balanceCents =>
   refused('balance-changed', 'The balance changed while you were choosing.', { balanceCents });
 
-const OPTIONAL_ACCOUNT = ['creditLimitCents', 'aprBps', 'termMonths', 'statementCloseDay', 'dueDay', 'targetCents', 'apyBps'];
-const ACCOUNT_FIELDS = ['name', 'type', 'openingBalanceCents', 'openingDate', ...OPTIONAL_ACCOUNT];
+const OPTIONAL_ACCOUNT = ['creditLimitCents', 'aprBps', 'termMonths', 'statementCloseDay', 'dueDay', 'targetCents', 'apyBps',
+  'iraKind', 'openingCostUnknown'];
+const ACCOUNT_FIELDS = ['name', 'type', 'openingBalanceCents', 'openingDate', 'openingSats', ...OPTIONAL_ACCOUNT];
 export const DEBT_TYPES = ['credit', 'loan'];
 
 // `owedCents` ("amount owed", loan and credit) in place of `openingBalanceCents`.
-function accountFields(input, type) {
+function typedFields(input, type) {
   const fields = pick(input, ACCOUNT_FIELDS, OPTIONAL_ACCOUNT);
   if (input.owedCents === undefined) return { fields };
   if (!DEBT_TYPES.includes(type)) return { problem: refused('invalid', 'Only a loan or credit account has an amount owed.') };
@@ -131,16 +134,70 @@ function accountFields(input, type) {
   return { fields: { ...fields, openingBalanceCents: openingFromOwed(input.owedCents) } };
 }
 
+// With `balanceDate` a day, the figure given is the balance at the end of that day, and the opening balance and date
+// are worked out from the entries up to it; `shownOpeningCents` is the figure the user was shown. `balanceDate` null,
+// or another opening balance or date typed, takes the day off the account.
+function accountFields(data, input, type, old) {
+  const { fields, problem } = typedFields(input, type);
+  if (problem) return { problem };
+  const coin = type === 'bitcoin';
+  const figure = coin ? 'openingSats' : 'openingBalanceCents';
+  if (typeof input.balanceDate === 'string') {
+    if (!isDate(input.balanceDate)) return { problem: refused('invalid', 'Give the date of the balance.') };
+    if (fields[figure] === undefined) return { problem: refused('invalid', 'Give the balance on that date.') };
+    const effects = old ? entryEffects(data, old.id) : [];
+    const found = fromCurrent(fields[figure], input.balanceDate, coin ? inSats(effects) : effects, old?.openingDate);
+    if (!found) return { problem: refused('balance-out-of-range', 'The starting balance cannot be worked out exactly.') };
+    if (input.shownOpeningCents !== undefined && input.shownOpeningCents !== found.openingBalanceCents) {
+      return { problem: balanceChanged(found.openingBalanceCents) };
+    }
+    const { openingBalanceCents, openingDate } = found;
+    const worked = { openingDate, balanceDate: input.balanceDate, [figure]: openingBalanceCents };
+    // The dollar cost typed beside it is that of what is held, so it is worked back in the same way.
+    if (coin) {
+      const cost = fields.openingCostUnknown === true ? { openingBalanceCents: 0 }
+        : fields.openingBalanceCents === undefined ? null
+          : fromCurrent(fields.openingBalanceCents, input.balanceDate, effects, openingDate);
+      if (cost) worked.openingBalanceCents = cost.openingBalanceCents;
+    }
+    return { fields: { ...fields, ...worked } };
+  }
+  const retyped = old?.balanceDate !== undefined && (input.balanceDate === null
+    || [figure, 'openingDate'].some(key => fields[key] !== undefined && fields[key] !== old[key]));
+  return { fields: retyped ? { ...fields, balanceDate: undefined } : fields };
+}
+
+// A change of type keeps what the entries mean: money accounts, balance-only ones and Bitcoin are read differently.
+const classOf = type => (type === 'bitcoin' ? 'bitcoin' : INVESTMENT_TYPES.includes(type) ? 'investment' : 'money');
+
+function retypeProblem(data, old, type) {
+  if (type === undefined || classOf(type) === classOf(old.type)) return null;
+  if (classOf(old.type) === 'bitcoin' || classOf(type) === 'bitcoin') {
+    return refused('invalid', 'An account cannot be changed to or from Bitcoin. Add a new account.');
+  }
+  const live = liveIds(data, manifest);
+  const used = data.entries.some(r => live.get('entries').has(r.id)
+    && [r.accountId, r.fromAccountId, r.toAccountId].includes(old.id));
+  return used ? refused('invalid', 'This account has entries, so it cannot change between an everyday account and a '
+    + 'retirement or investment one: they would stop, or start, counting as spending and income.') : null;
+}
+
 export function addAccount(data, input, now) {
   if (!ACCOUNT_TYPES.includes(input.type)) return refused('invalid', 'Choose an account type.');
-  const { fields, problem } = accountFields(input, input.type);
+  const { fields, problem } = accountFields(data, input, input.type);
+  if (input.type === 'bitcoin' && !problem) {
+    fields.openingSats ??= 0;
+    fields.openingBalanceCents ??= 0;
+  }
   return problem ?? takenName(data, 'accounts', fields) ?? made(data, 'accounts', () => makeAccount(fields, now, input.id));
 }
 
 export function editAccount(data, input, now) {
   const old = liveRecord(data, 'accounts', input.id);
   if (!old) return refused('not-found', 'That account is not there.');
-  const { fields, problem } = accountFields(input, input.type ?? old.type);
+  const wrong = retypeProblem(data, old, input.type);
+  if (wrong) return wrong;
+  const { fields, problem } = accountFields(data, input, input.type ?? old.type, old);
   if (problem) return problem;
   const changes = changed(old, fields);
   // Only a name that changes is checked, so that two left by a merge can still be edited.
@@ -166,7 +223,8 @@ export function closeAccount(data, input, now) {
       'nonzero-balance': 'The account still has a balance.',
       'balance-out-of-range': 'The balance of this account cannot be worked out exactly.',
     };
-    return refused(can.code, messages[can.code], can.balanceCents === undefined ? {} : { balanceCents: can.balanceCents });
+    return refused(can.code, messages[can.code], can.balanceCents === undefined ? {}
+      : { balanceCents: can.balanceCents, ...(can.sats !== undefined && { sats: can.sats }) });
   }
   const record = closed(liveRecord(data, 'accounts', id), { closedDate, closedReason: closedReason || undefined }, now);
   return invalid('accounts', record) ?? done(replaced(data, 'accounts', record), id);
@@ -181,6 +239,10 @@ function settleAndClose(data, input, now) {
   if (!can.ok && can.code !== 'nonzero-balance') return closeAccount(data, plain, now);
   if (balanceCents !== can.balanceCents) return balanceChanged(can.balanceCents);
   if (can.ok) return closeAccount(data, plain, now);
+  const type = liveRecord(data, 'accounts', id).type;
+  if (type === 'bitcoin') {
+    return refused('invalid', 'Record the Bitcoin sold or sent on the account first, or close and keep what it holds.');
+  }
   let moved;
   if (settle === 'transfer') {
     const other = liveRecord(data, 'accounts', otherAccountId);
@@ -195,10 +257,14 @@ function settleAndClose(data, input, now) {
       return refused('balance-out-of-range', 'The balance of the other account could not be held exactly.');
     }
   } else if (settle === 'adjust') {
-    moved = addEntry(data, {
+    const fields = {
       accountId: id, date: closedDate, payee: 'Balance adjustment', memo: 'Closing balance',
       amountCents: 0 - balanceCents,
-    }, now);
+    };
+    // On a retirement or investment account it is a change in value, not spending or income.
+    moved = INVESTMENT_TYPES.includes(type)
+      ? made(data, 'entries', () => makeEntry({ ...fields, payee: 'Value change', flow: 'value' }, now))
+      : addEntry(data, fields, now);
   } else {
     return refused('invalid', 'Choose how to bring the balance to zero.');
   }
@@ -326,7 +392,7 @@ export function setYearBudget(data, input, now) {
 // An ID made from what a record holds, so that the same act on two devices makes one record. The number is the first
 // not in the data, deleted records counted: a second one made on purpose is kept, and a deleted one is not brought
 // back. These IDs are never read back.
-function freeId(list, stem) {
+export function freeId(list, stem) {
   const taken = new Set((list ?? []).map(r => r.id));
   let n = 1;
   while (taken.has(`${stem}:${n}`)) n += 1;
@@ -418,7 +484,21 @@ function changed(old, fields) {
 // `categoryId` is short for one split of the whole amount; '' is uncategorised.
 const oneSplit = (categoryId, amountCents, memo = '') => (blank(categoryId) ? [] : [{ categoryId, amountCents, memo }]);
 
+// Why an ordinary entry cannot go to an account, or a transfer touch it, or null.
+function notHere(data, accountId) {
+  const type = data.accounts.find(a => a.id === accountId)?.type;
+  if (type === 'bitcoin') return refused('bitcoin-account', 'Record this from the Bitcoin account, with its quantity.');
+  return INVESTMENT_TYPES.includes(type) ? refused('balance-account', 'A retirement or investment account takes no '
+    + 'ordinary entry. Use Update value or Add contribution on its register, or record a transfer.') : null;
+}
+const noBitcoin = (data, ids) => ids.map(id => (data.accounts.find(a => a.id === id)?.type === 'bitcoin'
+  ? notHere(data, id) : null)).find(Boolean) ?? null;
+const holdsCoin = record => record.sats !== undefined || record.fromSats !== undefined || record.toSats !== undefined;
+const BY_BITCOIN = () => refused('bitcoin-record', 'Change a Bitcoin record from the Bitcoin account’s register.');
+
 export function addEntry(data, input, now) {
+  const elsewhere = notHere(data, input.accountId);
+  if (elsewhere) return elsewhere;
   const fields = pick(input, ['accountId', 'date', 'payee', 'memo', 'amountCents', 'splits', 'enteredBy']);
   if (input.categoryId !== undefined) {
     if (fields.splits?.length) return refused('invalid', 'Give a category or splits, not both.');
@@ -440,6 +520,7 @@ function chargeProblem(data, categoryId) {
 }
 
 export const addTransfer = (data, input, now) => chargeProblem(data, input.chargeCategoryId)
+  ?? noBitcoin(data, [input.fromAccountId, input.toAccountId])
   ?? made(data, 'entries', () => makeTransfer(pick(input, TRANSFER_FIELDS), now));
 
 const MARK_GROUPS = { entry: ['status'], transfer: ['from', 'to'] };
@@ -464,7 +545,7 @@ function target(data, id, type) {
   return { old };
 }
 
-function confirmedEdit(data, old, fields, input, now) {
+export function confirmedEdit(data, old, fields, input, now) {
   const changes = changed(old, fields);
   // Worked out first, so that nobody confirms a change that is then refused.
   const result = edited(data, 'entries', old, changes, now);
@@ -477,7 +558,24 @@ function confirmedEdit(data, old, fields, input, now) {
 export function editEntry(data, input, now) {
   const { old, problem } = target(data, input.id, 'entry');
   if (problem) return problem;
+  if (old.sats !== undefined) return BY_BITCOIN();
   const fields = pick(input, ['accountId', 'date', 'payee', 'memo', 'amountCents', 'splits']);
+  if (old.flow !== undefined) {
+    const type = data.accounts.find(a => a.id === (fields.accountId ?? old.accountId))?.type;
+    if (!INVESTMENT_TYPES.includes(type)) {
+      return refused('invalid', 'This records a balance, so it stays on a retirement or investment account.');
+    }
+    if (input.categoryId || input.splits?.length) {
+      return refused('invalid', 'This is not spending or income, so it has no category.');
+    }
+    delete fields.splits;
+    if ((fields.amountCents ?? old.amountCents) === 0) return refused('invalid', 'Delete it instead of making it zero.');
+    return confirmedEdit(data, old, fields, input, now);
+  }
+  if (fields.accountId !== undefined && fields.accountId !== old.accountId) {
+    const elsewhere = notHere(data, fields.accountId);
+    if (elsewhere) return elsewhere;
+  }
   if (input.categoryId !== undefined) {
     if (input.splits !== undefined) return refused('invalid', 'Give a category or splits, not both.');
     const held = old.splits ?? [];
@@ -501,6 +599,10 @@ const hasSideData = record => ['from', 'to'].some(side => SIDE_FIELDS.some(name 
 export function editTransfer(data, input, now) {
   const { old, problem } = target(data, input.id, 'transfer');
   if (problem) return problem;
+  if (holdsCoin(old)) return BY_BITCOIN();
+  const coin = noBitcoin(data, [input.fromAccountId, input.toAccountId].filter(id => id !== undefined
+    && id !== old.fromAccountId && id !== old.toAccountId));
+  if (coin) return coin;
   const fields = pick(input, TRANSFER_FIELDS.filter(f => f !== 'enteredBy'), ['chargeCategoryId']);
   const from = fields.fromAccountId ?? old.fromAccountId;
   const to = fields.toAccountId ?? old.toAccountId;
@@ -555,6 +657,9 @@ function converted(data, action, input, result) {
 }
 
 export const toTransfer = (data, input, now) => chargeProblem(data, input.chargeCategoryId)
+  ?? noBitcoin(data, [input.otherAccountId])
+  ?? (data.entries.some(r => r.id === input.id && balanceOnly(r))
+    ? refused('invalid', 'This records a balance. Delete it and record the transfer instead.') : null)
   ?? converted(data, 'toTransfer', input, convertToTransfer(data, input.id, {
     otherAccountId: input.otherAccountId,
     chargeCents: input.chargeCents ?? 0,
@@ -564,6 +669,9 @@ export const toTransfer = (data, input, now) => chargeProblem(data, input.charge
 export function toEntry(data, input, now) {
   const { old, problem } = target(data, input.id, 'transfer');
   if (problem) return problem;
+  if (holdsCoin(old)) return BY_BITCOIN();
+  const elsewhere = notHere(data, input.accountId);
+  if (elsewhere) return elsewhere;
   let { splits } = input;
   if (input.categoryId !== undefined) {
     if (splits !== undefined) return refused('invalid', 'Give a category or splits, not both.');
@@ -602,17 +710,19 @@ export function finishReconcile(data, input, now) {
   if (canonical(tickedShown(view)) !== canonical(input.ticked ?? null)) return refused('changed-elsewhere', MOVED);
   if (view.differenceCents !== 0) return refused('difference', 'The difference is not zero, so it is not done.');
   const marking = new Map(view.ticked.map(row => [row.id, groupOf(row)]));
+  // The line's amount is never shown or checked; in Bitcoin there is none in cents to keep.
+  const stored = view.unit === 'sats' ? 0 : input.endingBalanceCents;
   const next = {
     ...data,
     entries: data.entries.map(r => (marking.has(r.id)
       ? setMark(r, spec('entries'), marking.get(r.id), 'reconciled', now) : r)),
   };
   const id = freeId(data.statementCheckpoints,
-    `stmt:${input.accountId}:${input.statementDate}:${input.endingBalanceCents}`);
+    `stmt:${input.accountId}:${input.statementDate}:${stored}`);
   return made(next, 'statementCheckpoints', () => makeCheckpoint({
     accountId: input.accountId,
     statementDate: input.statementDate,
-    endingBalanceCents: input.endingBalanceCents,
+    endingBalanceCents: stored,
     reconciledAt: new Date(now).toISOString(),
     entryIds: [...marking.keys()].sort(),
   }, now, id));
@@ -671,7 +781,8 @@ export function addAdjustment(data, input, now) {
   const id = freeId(data.entries, `adj:${input.accountId}:${input.statementDate}:${view.differenceCents}`);
   const added = made(data, 'entries', () => makeEntry({
     accountId: input.accountId, date: input.statementDate, payee: ADJUSTMENT_PAYEE, memo: reason,
-    amountCents: view.differenceCents,
+    ...(view.unit === 'sats' ? { amountCents: 0, sats: view.differenceCents } : { amountCents: view.differenceCents }),
+    ...(INVESTMENT_TYPES.includes(view.account.type) && { flow: 'value' }),
   }, now, id));
   if (!added.ok) return added;
   return setStatus(added.data, { id: added.id, accountId: input.accountId, value: 'cleared' }, now);

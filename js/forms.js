@@ -3,10 +3,13 @@
 // changed is sent: the commands compare with the stored record, and another tab may have changed it since.
 
 import { assignRemainder, amountFromInputs, splitAmountFromInput, splitState, transferFromSigned } from './draft.js';
+import { balanceThrough, entryEffects, fromCurrent, inSats, satsThrough } from './balance.js';
+import { formatSats, parseSats, plainSats } from './btc.js';
 import { formatCents, parseCents } from './money.js';
 import * as commands from './register.js';
-import { isDate } from './schema.js';
+import { INVESTMENT_TYPES, isDate } from './schema.js';
 import { transferText } from './suggest.js';
+import { balanceText } from './wording.js';
 import { isReservedCategoryName, registerView } from './view.js';
 
 const blank = text => String(text ?? '').trim() === '';
@@ -386,6 +389,7 @@ export const ACCOUNT_OPTIONS = {
 const BY_TYPE = {
   checking: ['apyPercent', 'target'], savings: ['apyPercent', 'target'], cash: ['target'],
   credit: ['creditLimit', 'aprPercent', 'statementCloseDay', 'dueDay'], loan: ['aprPercent', 'termMonths', 'dueDay'],
+  wallet: ['target'],
 };
 
 // The optional boxes to show: those of the type, and any other that holds something.
@@ -393,23 +397,79 @@ export const accountFieldsFor = values => Object.keys(ACCOUNT_OPTIONS)
   .filter(name => BY_TYPE[values.type]?.includes(name) || !blank(values[name]));
 
 export const blankAccount = date => ({
-  name: '', type: 'checking', openingDate: date, amount: '',
+  institution: '', name: '', type: 'checking', balanceKind: 'opening', openingDate: date, amount: '', cost: '', iraKind: '',
   ...Object.fromEntries(Object.keys(ACCOUNT_OPTIONS).map(name => [name, ''])),
 });
 
 const isDebt = type => commands.DEBT_TYPES.includes(type);
 
-export const accountValues = record => ({
-  name: record.name, type: record.type, openingDate: record.openingDate,
-  amount: plain((isDebt(record.type) ? 0 - record.openingBalanceCents : record.openingBalanceCents) || 0),
+// The boxes that hold the balance. `balanceKind` 'current': the amount is the balance at the end of the date, which is
+// the day it was typed as of, or `today`. 'opening': the stored opening balance and date.
+export function balanceValues(record, data, today, kind = record.balanceDate === undefined ? 'opening' : 'current') {
+  const date = kind === 'current' ? record.balanceDate ?? today : record.openingDate;
+  if (record.type === 'bitcoin') {
+    const sats = kind === 'current' ? satsThrough(data, record.id, date) : record.openingSats ?? 0;
+    const cost = kind === 'current' ? balanceThrough(data, record.id, date) : record.openingBalanceCents;
+    return {
+      balanceKind: kind, openingDate: date, amount: sats === null ? '' : plainSats(sats),
+      cost: cost === null || record.openingCostUnknown === true ? '' : plain(cost),
+    };
+  }
+  const cents = kind === 'current' ? balanceThrough(data, record.id, date) : record.openingBalanceCents;
+  return {
+    balanceKind: kind, openingDate: date,
+    amount: cents === null ? '' : plain((isDebt(record.type) ? 0 - cents : cents) || 0),
+  };
+}
+
+export const accountValues = (record, data, today) => ({
+  name: record.name, type: record.type, iraKind: record.iraKind ?? '', ...balanceValues(record, data, today),
   ...Object.fromEntries(Object.entries(ACCOUNT_OPTIONS)
     .map(([name, option]) => [name, option.write(record[option.field])])),
 });
+
+const balanceName = (type, current) => {
+  if (type === 'bitcoin') return current ? 'Bitcoin held now' : 'Bitcoin held at the start';
+  if (INVESTMENT_TYPES.includes(type)) return current ? 'Current value' : 'Opening value';
+  if (isDebt(type)) return current ? 'Amount owed now' : 'Amount owed';
+  return current ? 'Current balance' : 'Opening balance';
+};
+export const balanceLabels = values => {
+  const current = values.balanceKind === 'current';
+  return { amount: balanceName(values.type, current), date: current ? 'Balance date' : 'Opening date' };
+};
+export const BALANCE_KINDS = [['opening', 'Opening balance'], ['current', 'Current balance']];
+
+// What the two kinds mean, and for a current balance the starting figure worked out from it, to be shown before saving:
+// {words, openingCents?}. `data` and `record` are those of an account that exists.
+export function startingWords(values, data, record) {
+  if (values.balanceKind !== 'current') return { words: 'The balance before the first transaction on that date.' };
+  const coin = values.type === 'bitcoin';
+  const amount = coin ? parseSats(values.amount) : parseCents(values.amount);
+  if (!amount.ok || !isDate(values.openingDate)) {
+    return { words: 'The balance at the end of that date, with that day’s transactions in it.' };
+  }
+  const cents = coin ? amount.sats : (isDebt(values.type) ? 0 - amount.cents : amount.cents) || 0;
+  const effects = record ? entryEffects(data, record.id) : [];
+  const found = fromCurrent(cents, values.openingDate, coin ? inSats(effects) : effects, record?.openingDate);
+  if (!found) return { words: 'The starting balance cannot be worked out exactly.' };
+  const many = (n, verb) => `${n} ${n === 1 ? `entry ${verb[0]}` : `entries ${verb[1]}`}`;
+  return {
+    openingCents: found.openingBalanceCents,
+    words: `Starting balance worked out: ${coin ? formatSats(found.openingBalanceCents)
+      : balanceText(values.type, found.openingBalanceCents)} on ${found.openingDate}. ${
+      found.count ? `${many(found.count, ['is', 'are'])} dated up to ${values.openingDate}.`
+        : `Nothing is entered up to ${values.openingDate}.`}${
+      found.later ? ` ${many(found.later, ['is', 'are'])} dated later and not in the figure you typed.` : ''}`,
+  };
+}
 
 // A change of type. For an account that exists (`keepBalance`), the number is turned round where "amount owed" and
 // "opening balance" change places, so that the stored balance stays.
 export function retypeAccount(values, type, keepBalance) {
   const next = { ...values, type };
+  // A figure in Bitcoin says nothing in dollars, and the other way round.
+  if ((values.type === 'bitcoin') !== (type === 'bitcoin')) return { ...next, amount: '', cost: '' };
   const found = parseCents(values.amount);
   if (keepBalance && isDebt(values.type) !== isDebt(type) && found.ok) next.amount = plain(0 - found.cents || 0);
   return next;
@@ -417,11 +477,27 @@ export function retypeAccount(values, type, keepBalance) {
 
 function readAccount(values, names) {
   if (blank(values.name)) return fail('name', 'Enter a name.');
-  if (!isDate(values.openingDate)) return fail('openingDate', 'Enter the opening date.');
+  const current = values.balanceKind === 'current';
+  if (!isDate(values.openingDate)) return fail('openingDate', `Enter the ${current ? 'date of the balance' : 'opening date'}.`);
+  if (values.type === 'bitcoin') {
+    if (blank(values.amount)) return fail('amount', 'Enter the Bitcoin held; 0 if there is none.');
+    const held = parseSats(values.amount);
+    if (!held.ok || held.sats < 0) return fail('amount', held.reason ?? 'This cannot be less than zero.');
+    // Blank: not known, unless there is none to have cost anything.
+    let cost = held.sats === 0 ? 0 : null;
+    if (!blank(values.cost)) {
+      const found = money('cost').read(values.cost);
+      if (!found.ok) return fail('cost', found.reason);
+      cost = found.value;
+    }
+    const figures = { openingSats: held.sats, openingCostUnknown: cost === null, openingBalanceCents: cost ?? 0 };
+    return { ok: true, name: values.name.trim(), opening: held.sats, figures, options: {} };
+  }
   const amount = parseCents(values.amount);
   if (!amount.ok) {
     return fail('amount', blank(values.amount)
-      ? `Enter the ${isDebt(values.type) ? 'amount owed' : 'opening balance'}; 0 if there is none.` : amount.reason);
+      ? `Enter the ${isDebt(values.type) ? 'amount owed' : current ? 'balance' : 'opening balance'}; 0 if there is none.`
+      : amount.reason);
   }
   const options = {};
   for (const name of names) {
@@ -441,8 +517,10 @@ export function addAccountCommand(values) {
   const read = readAccount(values, accountFieldsFor(values));
   if (!read.ok) return read;
   return { ok: true, command: 'addAccount', input: {
-    name: read.name, type: values.type, openingDate: values.openingDate,
-    [isDebt(values.type) ? 'owedCents' : 'openingBalanceCents']: read.amount, ...read.options,
+    name: read.name, type: values.type,
+    [values.balanceKind === 'current' ? 'balanceDate' : 'openingDate']: values.openingDate,
+    ...(read.figures ?? { [isDebt(values.type) ? 'owedCents' : 'openingBalanceCents']: read.amount }), ...read.options,
+    ...(values.type === 'ira' && values.iraKind && { iraKind: values.iraKind }),
   } };
 }
 
@@ -457,9 +535,30 @@ export function editAccountCommand(opened, values, id) {
   const input = { id };
   if (read.name !== opened.name.trim()) input.name = read.name;
   if (values.type !== opened.type) input.type = values.type;
-  if (values.openingDate !== opened.openingDate) input.openingDate = values.openingDate;
-  if (!before.ok || before.opening !== read.opening) {
-    input[isDebt(values.type) ? 'owedCents' : 'openingBalanceCents'] = read.amount;
+  if ((values.iraKind ?? '') !== (opened.iraKind ?? '')) input.iraKind = values.iraKind || null;
+  if (values.type === 'bitcoin') {
+    const switched = values.balanceKind !== opened.balanceKind;
+    const moved = values.openingDate !== opened.openingDate;
+    const changed = !before.ok || JSON.stringify(before.figures) !== JSON.stringify(read.figures);
+    if (values.balanceKind === 'current') {
+      if (switched || moved || changed) Object.assign(input, { balanceDate: values.openingDate, ...read.figures });
+    } else {
+      if (switched) input.balanceDate = null;
+      if (switched || moved) input.openingDate = values.openingDate;
+      if (switched || changed) Object.assign(input, read.figures);
+    }
+    return finished('editAccount', input);
+  }
+  const figure = isDebt(values.type) ? 'owedCents' : 'openingBalanceCents';
+  const switched = values.balanceKind !== opened.balanceKind;
+  const moved = values.openingDate !== opened.openingDate;
+  const retyped = !before.ok || before.opening !== read.opening;
+  if (values.balanceKind === 'current') {
+    if (switched || moved || retyped) Object.assign(input, { balanceDate: values.openingDate, [figure]: read.amount });
+  } else {
+    if (switched) input.balanceDate = null;
+    if (switched || moved) input.openingDate = values.openingDate;
+    if (switched || retyped) input[figure] = read.amount;
   }
   for (const name of names) {
     const { field } = ACCOUNT_OPTIONS[name];

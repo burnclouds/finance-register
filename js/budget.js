@@ -7,7 +7,7 @@
 import { liveIds, selfLive } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { splitAnnualCents } from './money.js';
-import { manifest } from './schema.js';
+import { balanceOnly, manifest } from './schema.js';
 
 const FIRST_MONTH = '1900-01';
 const LAST_MONTH = '9999-12';
@@ -37,8 +37,10 @@ const less = (a, b) => (a === null || b === null ? null : total([a, -b]));
 const add = (map, key, cents) => map.set(key, (map.get(key) ?? 0n) + BigInt(cents));
 
 // What one record moves, for the budget and for history: [{categoryId, cents}], negative for money out, `categoryId`
-// null for money in no category. A transfer moves only its charge.
+// null for money in no category. A transfer moves only its charge. A value change, a contribution and a Bitcoin movement
+// record a balance, and are neither.
 export function countedParts(record) {
+  if (balanceOnly(record)) return [];
   if (record.type === 'transfer') {
     const charge = record.chargeCents ?? 0;
     return charge ? [{ categoryId: record.chargeCategoryId || null, cents: -charge }] : [];

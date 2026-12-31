@@ -2,9 +2,11 @@
 
 import { effectiveMark, liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
+import { formatSats, valueCents } from './btc.js';
 import { formatCents } from './money.js';
 import {
-  doubleCounted, duplicateBankIds, entriesBeforeOpening, manifest, missingReferences,
+  INVESTMENT_TYPES, closedFigure, doubleCounted, duplicateBankIds, entriesBeforeOpening, manifest, missingReferences,
+  satsOn,
 } from './schema.js';
 
 const liveOf = (data, name, live) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
@@ -29,18 +31,122 @@ export function balances(data, live = liveIds(data, manifest)) {
   return new Map([...sums].map(([id, sum]) => [id, exact(sum)]));
 }
 
+// The satoshis of every live Bitcoin account: Map of ID to satoshis, or null.
+function satBalances(data, live) {
+  const sums = new Map(liveOf(data, 'accounts', live).filter(a => a.type === 'bitcoin')
+    .map(a => [a.id, BigInt(a.openingSats ?? 0)]));
+  if (sums.size) {
+    for (const record of liveOf(data, 'entries', live)) {
+      for (const [accountId] of effects(record)) {
+        if (sums.has(accountId)) sums.set(accountId, sums.get(accountId) + BigInt(satsOn(record, accountId)));
+      }
+    }
+  }
+  return new Map([...sums].map(([id, sum]) => [id, exact(sum)]));
+}
+
+// The latest price per Bitcoin there is: the one typed on the account, or that of its latest trade, the typed one where
+// both are of one day. Null with neither. Nothing is fetched. {cents, date, typed}.
+export function priceOf(data, account, live = liveIds(data, manifest)) {
+  let found = account.priceCents === undefined ? null
+    : { cents: account.priceCents, date: account.priceDate, typed: true };
+  let at = '';
+  for (const record of liveOf(data, 'entries', live)) {
+    if (record.priceCents === undefined || !effects(record).some(([id]) => id === account.id)) continue;
+    // Of two trades of one day, the one made later.
+    const stamp = `${record.date} ${record.createdAt} ${record.id}`;
+    if (!found || record.date > found.date || (record.date === found.date && !found.typed && stamp > at)) {
+      found = { cents: record.priceCents, date: record.date, typed: false };
+      at = stamp;
+    }
+  }
+  return found;
+}
+
+// What a Bitcoin account shows: {sats, costCents, costKnown, price, valueCents, differenceCents}. `costCents` is the
+// dollars put in, buys less sells: not a tax cost basis. With no price the value is null, which is unknown, not zero.
+export function bitcoinFigures(data, accountId) {
+  const live = liveIds(data, manifest);
+  const account = liveOf(data, 'accounts', live).find(a => a.id === accountId);
+  if (!account || account.type !== 'bitcoin') return null;
+  const sats = satBalances(data, live).get(accountId);
+  const costCents = balances(data, live).get(accountId);
+  const price = priceOf(data, account, live);
+  const value = sats === 0 ? 0 : price ? valueCents(sats, price.cents) : null;
+  const costKnown = account.openingCostUnknown !== true;
+  return {
+    sats, costCents, costKnown, price, valueCents: value,
+    differenceCents: value === null || costCents === null || !costKnown ? null : exact(BigInt(value) - BigInt(costCents)),
+  };
+}
+
+// What an investment account came to, in all and in `year`. value = started with + moved in (less moved out) +
+// employee and employer contributions + change in value. A plain entry on such an account counts as change.
+export function investmentFigures(data, accountId, year) {
+  const live = liveIds(data, manifest);
+  const account = liveOf(data, 'accounts', live).find(a => a.id === accountId);
+  if (!account || !INVESTMENT_TYPES.includes(account.type)) return null;
+  const blank = () => ({ transferred: 0n, employee: 0n, match: 0n, change: 0n });
+  const [all, inYear] = [blank(), blank()];
+  for (const record of liveOf(data, 'entries', live)) {
+    for (const [touched, cents] of effects(record)) {
+      if (touched !== accountId) continue;
+      const part = record.type === 'transfer' ? 'transferred'
+        : record.flow === 'employee' || record.flow === 'match' ? record.flow : 'change';
+      all[part] += BigInt(cents);
+      if (record.date.startsWith(`${year}-`)) inYear[part] += BigInt(cents);
+    }
+  }
+  const said = sums => ({
+    transferredCents: exact(sums.transferred), employeeCents: exact(sums.employee), matchCents: exact(sums.match),
+    contributedCents: exact(sums.transferred + sums.employee + sums.match), changeCents: exact(sums.change),
+  });
+  return {
+    startCents: account.openingBalanceCents, valueCents: balances(data, live).get(accountId),
+    all: said(all), year: said(inYear),
+  };
+}
+
+// The groups of the accounts list. A total leaves out what cannot be told, and says which.
+export const GROUPS = [
+  { id: 'cash', title: 'Cash', types: ['checking', 'savings', 'cash', 'wallet'] },
+  { id: 'debts', title: 'Debts', types: ['credit', 'loan'] },
+  { id: 'invested', title: 'Retirement and investments', types: [...INVESTMENT_TYPES, 'bitcoin'] },
+];
+// [{id, title, accounts, totalCents, estimate, unknown: [names]}] for the groups that have an account, from
+// `accountList`. A total is null where nothing in it can be told.
+export function accountGroups(accounts) {
+  return GROUPS.map(({ id, title, types }) => {
+    const mine = accounts.filter(a => types.includes(a.type));
+    const known = mine.filter(a => a.balanceCents !== null);
+    return {
+      id, title, accounts: mine,
+      totalCents: known.length ? exact(known.reduce((sum, a) => sum + BigInt(a.balanceCents), 0n)) : null,
+      estimate: known.some(a => a.type === 'bitcoin' && a.sats !== 0),
+      unknown: mine.filter(a => a.balanceCents === null).map(a => a.name),
+    };
+  }).filter(group => group.accounts.length);
+}
+
 const byName = (a, b) => a.name.localeCompare(b.name) || compare(a.id, b.id);
 
 // The accounts list. Closed accounts only with `showClosed`.
 export function accountList(data, { showClosed = false } = {}) {
   const live = liveIds(data, manifest);
   const sums = balances(data, live);
+  const coins = satBalances(data, live);
+  // A Bitcoin account's balance in the list is its estimated value, and null where that is not known.
+  const coin = a => {
+    const sats = coins.get(a.id);
+    const price = priceOf(data, a, live);
+    return { sats, balanceCents: sats === 0 ? 0 : price ? valueCents(sats, price.cents) : null };
+  };
   return liveOf(data, 'accounts', live)
     .filter(a => showClosed || a.status !== 'closed')
     .sort(byName)
     .map(a => ({
       id: a.id, name: a.name, type: a.type, status: a.status ?? 'active', closedDate: a.closedDate,
-      balanceCents: sums.get(a.id),
+      ...(a.type === 'bitcoin' ? coin(a) : { balanceCents: sums.get(a.id) }),
     }));
 }
 
@@ -64,6 +170,15 @@ const bankIds = (record, side, accountId) => ['fitid', 'txId'].flatMap(kind => {
   const field = side ? `${side}${kind[0].toUpperCase()}${kind.slice(1)}` : kind;
   return record[field] !== undefined && record[`${field}AccountId`] === accountId ? [{ kind, id: record[field] }] : [];
 });
+
+export const FLOW_WORDS = { value: 'Value change', employee: 'Employee contribution', match: 'Employer match' };
+// What a balance record is, in place of a category, or ''.
+export function balanceWords(record) {
+  if (record.flow !== undefined) return FLOW_WORDS[record.flow] ?? '';
+  if (record.sats === undefined) return '';
+  if (record.amountCents) return record.sats > 0 ? 'Bitcoin bought' : 'Bitcoin sold';
+  return record.sats > 0 ? 'Bitcoin received' : 'Bitcoin sent';
+}
 
 const createdMs = record => Date.parse(record.createdAt) || 0;
 // Date, then row order, then when it was made. Rows without a row order follow those with one.
@@ -100,7 +215,13 @@ export function registerView(data, accountId) {
         otherAccountId,
         splits,
         categoryId,
-        category: transfer ? TRANSFER_CATEGORY : splits.length > 1 ? 'Split' : labels.get(categoryId) ?? '',
+        category: transfer ? TRANSFER_CATEGORY : splits.length > 1 ? 'Split'
+          : balanceWords(record) || (labels.get(categoryId) ?? ''),
+        flow: record.flow,
+        // Satoshis, as this account sees them; only a Bitcoin account and a Bitcoin record have them.
+        sats: account.type === 'bitcoin' || record.sats !== undefined ? satsOn(record, accountId) : undefined,
+        isCoin: record.sats !== undefined || record.fromSats !== undefined || record.toSats !== undefined,
+        priceCents: record.priceCents,
         chargeCents: transfer ? charge : 0,
         chargeCategoryId: transfer && charge ? record.chargeCategoryId : undefined,
         status: effectiveMark(record, manifest.collections.entries, side || 'status'),
@@ -113,12 +234,18 @@ export function registerView(data, accountId) {
     }
   }
   rows.sort(inOrder);
+  const coin = account.type === 'bitcoin';
   let sum = BigInt(account.openingBalanceCents);
+  let held = BigInt(account.openingSats ?? 0);
   for (const row of rows) {
     sum += BigInt(row.amountCents);
     row.runningCents = exact(sum);
+    if (coin) {
+      held += BigInt(row.sats);
+      row.runningSats = exact(held);
+    }
   }
-  return { account, balanceCents: exact(sum), rows };
+  return { account, balanceCents: exact(sum), ...(coin && { balanceSats: exact(held) }), rows };
 }
 
 // The category and all under it.
@@ -139,6 +266,7 @@ export function filterRows(data, rows, filters = {}) {
   const labels = categoryLabels(data);
   const words = row => [
     row.payee, row.memo, row.category, labels.get(row.chargeCategoryId) ?? '', formatCents(row.amountCents),
+    ...(row.sats ? [formatSats(row.sats)] : []),
     ...row.splits.flatMap(s => [labels.get(s.categoryId) ?? '', s.memo ?? '']),
   ];
   const passed = rows.filter(row => (!status || row.status === status)
@@ -177,12 +305,14 @@ export function duplicateNames(data, live = liveIds(data, manifest)) {
 export function warnings(data) {
   const live = liveIds(data, manifest);
   const sums = balances(data, live);
+  const coins = satBalances(data, live);
   return {
     beforeOpening: entriesBeforeOpening(data),
     // As schema's closedWithBalance, without a pass over every entry for each account.
     closedWithBalance: liveOf(data, 'accounts', live)
-      .filter(a => a.status === 'closed' && sums.get(a.id) !== 0)
-      .map(a => ({ accountId: a.id, balanceCents: sums.get(a.id) })),
+      .filter(a => a.status === 'closed')
+      .map(a => closedFigure(a, () => sums.get(a.id), () => coins.get(a.id)))
+      .filter(Boolean),
     doubleCounted: doubleCounted(data),
     duplicateBankIds: duplicateBankIds(data),
     missingReferences: missingReferences(data),

@@ -3,17 +3,22 @@
 
 import { liveIds } from '../../kit/merge.js';
 import { canonical } from '../../kit/records.js';
+import { formatSats } from '../btc.js';
 import { statementsOf } from '../reconcile.js';
 import { registerCsv } from '../csv.js';
 import { today } from '../draft.js';
 import { editCommand, formFromRow, parseCharge, resolveName } from '../forms.js';
 import * as commands from '../register.js';
-import { manifest } from '../schema.js';
+import { INVESTMENT_TYPES, manifest } from '../schema.js';
 import { searchCategories } from '../suggest.js';
 import { startLabel, taxYears } from '../taxyear.js';
 import { TRANSFER_CATEGORY, accountList, categoryLabels, filterRows, registerView, warnings } from '../view.js';
 import { TYPE_NAMES, balanceText, droppedLines, money } from '../wording.js';
 import { accountDialog, closeDialog, closedTag } from './accounts.js';
+import {
+  actionButton, bitcoinDialog, bitcoinSummary, contributionDialog, flowDialog, investmentSummary, priceDialog,
+  updateValueDialog,
+} from './balances.js';
 import { categoryBox } from './category.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { entryForm } from './entryform.js';
@@ -46,7 +51,9 @@ export function registerScreen(app, accountId) {
     limit += PAGE;
     drawRows();
   });
-  const node = el('section', { class: 'register' }, header, warningSlot, closedSlot, yearSlot, filterSlot, notice, yearNote,
+  // The figures of a retirement, investment or Bitcoin account, above the rows.
+  const summarySlot = el('div', { class: 'account-facts' });
+  const node = el('section', { class: 'register' }, header, summarySlot, warningSlot, closedSlot, yearSlot, filterSlot, notice, yearNote,
     elsewhereSlot, count, setupButton, list, more);
 
   let view = null;
@@ -59,6 +66,22 @@ export function registerScreen(app, accountId) {
   let reopened = '';
 
   const rowsById = () => new Map(view.rows.map(r => [r.id, r]));
+  const isCoin = () => view.account.type === 'bitcoin';
+  const isInvestment = () => INVESTMENT_TYPES.includes(view.account.type);
+  // A balance in the account's own unit.
+  const figure = cents => (isCoin() ? formatSats(cents) : balanceText(view.account.type, cents));
+
+  // A balance record is changed in its own window.
+  async function editRecordOf(row) {
+    const record = app.data().entries.find(r => r.id === row.id);
+    if (row.flow) await flowDialog(app, record);
+    else {
+      const ends = [record.accountId, record.fromAccountId, record.toAccountId];
+      const account = app.data().accounts.find(a => ends.includes(a.id) && a.type === 'bitcoin');
+      await bitcoinDialog(app, account, record);
+    }
+    app.refresh();
+  }
   // Read afresh each time, so that a page left open over New Year turns with it.
   const thisYear = () => (app.today?.() ?? today()).slice(0, 4);
   const inScope = date => scope === 'all' || (scope ? date.startsWith(`${scope}-`) : years.inScope(date.slice(0, 4)));
@@ -150,6 +173,7 @@ export function registerScreen(app, accountId) {
   }
 
   async function startEdit(row) {
+    if (row.flow || row.isCoin) return editRecordOf(row);
     if (pending() && !await dialog({
       title: 'Discard the changes to the other entry?', action: 'Discard them', danger: true,
     })) return;
@@ -202,7 +226,8 @@ export function registerScreen(app, accountId) {
       const row = current(id);
       if (!row) return;
       const asked = asWritten(app.data(), id);
-      const what = `${row.date} ${row.payee || '(no payee)'} ${money(row.amountCents)}`;
+      const what = `${row.date} ${row.payee || '(no payee)'} ${money(row.amountCents)}${
+        row.sats ? `, ${formatSats(row.sats)}` : ''}`;
       // A reconciled one is asked about by the command itself.
       if (row.status !== 'reconciled' && !await dialog({
         title: row.type === 'transfer' ? 'Delete this transfer?' : 'Delete this entry?', action: 'Delete', danger: true,
@@ -287,7 +312,7 @@ export function registerScreen(app, accountId) {
   function startNode({ label, cents }) {
     return el('li', { class: 'row start-line' },
       el('span', { class: 'r-what' }, label),
-      el('span', { class: 'r-balance' }, balanceText(view.account.type, cents)));
+      el('span', { class: 'r-balance' }, figure(cents)));
   }
 
   // The rows and statement lines, with a heading over each open year and the starting balance under the years it
@@ -333,7 +358,7 @@ export function registerScreen(app, accountId) {
       problemFor = () => (category.text && !category.id ? 'Choose a category from the list, or clear the box.' : '');
       request = () => ({ id: row.id, accountId, payee: payee.value, categoryId: category.id });
     } else {
-      const others = accountList(app.data()).filter(a => a.id !== accountId);
+      const others = accountList(app.data()).filter(a => a.id !== accountId && a.type !== 'bitcoin');
       const other = select('otherAccountId', [['', 'Choose…'], ...others.map(a => [a.id, a.name])], '');
       const charge = amountInput('charge');
       let category = { id: '', text: '' };
@@ -430,7 +455,7 @@ export function registerScreen(app, accountId) {
     const passed = filterRows(data, view.rows, held);
     const rows = withStatements(data, [...passed.rows].reverse(), true, held).map(({ row, line }) => {
       if (line) return [line.statementDate, `Statement reconciled on ${today(new Date(line.reconciledAt))}`,
-        '', '', '', '', '', ''];
+        '', '', '', '', '', '', ...(isCoin() ? [''] : [])];
       const transfer = row.type === 'transfer';
       const category = transfer ? [row.category, row.chargeCents > 0
         && `charge ${money(row.chargeCents)}, ${labels.get(row.chargeCategoryId) ?? 'missing category'}`]
@@ -441,14 +466,15 @@ export function registerScreen(app, accountId) {
       const out = row.amountCents < 0;
       return [row.date, row.payee || (transfer ? 'a missing account' : '(no payee)'), category, row.memo,
         out ? money(0 - row.amountCents) : '', out ? '' : money(row.amountCents),
-        row.status === 'unreconciled' ? '' : row.status, money(row.runningCents)];
+        row.status === 'unreconciled' ? '' : row.status,
+        ...(isCoin() ? [formatSats(row.sats), formatSats(row.runningSats)] : [money(row.runningCents)])];
     });
     return {
       title: `${view.account.name}: register`,
       notes: [filterWords(held).join(' '), `${passed.shown} of ${passed.total} entries, newest first. `
-        + `${balanceText(view.account.type, view.balanceCents)} now. Printed ${today()}.`],
+        + `${figure(isCoin() ? view.balanceSats : view.balanceCents)} now. Printed ${today()}.`],
       tables: [table('', [['Date', 'date'], 'Payee', 'Category', 'Memo', ['Out', 'num'], ['In', 'num'], ['Mark', 'date'],
-        ['Balance', 'num']], rows)],
+        ...(isCoin() ? [['BTC', 'num'], ['BTC balance', 'num']] : [['Balance', 'num']])], rows)],
     };
   }
 
@@ -463,26 +489,32 @@ export function registerScreen(app, accountId) {
       ? row.splits.map(s => `${labels.get(s.categoryId) ?? 'missing category'} ${
         money((row.amountCents < 0 ? 0 - s.amountCents : s.amountCents) || 0)}`).join(', ')
       : row.category || 'No category';
-    const out = row.amountCents < 0;
+    // On a Bitcoin account the figures are the Bitcoin's, with the trade's dollars beside them.
+    const moved = isCoin() ? row.sats : row.amountCents;
+    const out = moved < 0;
+    const said = isCoin() ? formatSats : money;
     return el('li', { class: 'row', 'data-id': row.id },
       el('span', { class: 'r-date' }, row.date),
       el('div', { class: 'r-what' },
         el('strong', {}, payee || '(no payee)'),
         category && el('span', { class: 'r-category' }, category),
         row.memo && el('span', { class: 'note' }, row.memo),
+        isCoin() && row.amountCents !== 0 && el('span', { class: 'note' },
+          `${row.amountCents > 0 ? 'Paid' : 'Received'} ${money(Math.abs(row.amountCents))}`),
         row.chargeCents > 0 && el('span', { class: 'note' },
           `Charge ${money(row.chargeCents)}, ${labels.get(row.chargeCategoryId) ?? 'missing category'}`),
         row.status !== 'unreconciled' && el('span', { class: 'badge' },
           row.status === 'reconciled' ? '✓✓ reconciled' : '✓ cleared'),
         row.beforeOpening && el('span', { class: 'badge warn' }, 'before the opening date')),
       el('span', { class: `r-amount ${out ? 'out' : 'in'}` },
-        el('span', { class: 'r-label' }, out ? 'Out ' : 'In '), money(out ? 0 - row.amountCents : row.amountCents)),
-      el('span', { class: 'r-balance' }, el('span', { class: 'r-label' }, 'Balance '), money(row.runningCents)),
+        el('span', { class: 'r-label' }, out ? 'Out ' : 'In '), said(out ? 0 - moved : moved)),
+      el('span', { class: 'r-balance' }, el('span', { class: 'r-label' }, isInvestment() ? 'Value ' : 'Balance '),
+        said(isCoin() ? row.runningSats : row.runningCents)),
       el('div', { class: 'r-actions' },
         row.status === 'reconciled' && button('Unreconcile', () => unreconcile(row),
           { class: 'button small', 'aria-label': `Unreconcile ${row.date} ${payee}` }),
         button('Edit', () => startEdit(row), { class: 'button small', 'data-action': 'edit', 'aria-label': `Edit ${row.date} ${payee}` }),
-        button('Repeat', () => ruleDialog(app, { entry: app.data().entries.find(r => r.id === row.id) }),
+        !row.flow && !row.isCoin && !isCoin() && button('Repeat', () => ruleDialog(app, { entry: app.data().entries.find(r => r.id === row.id) }),
           { class: 'button small', 'data-action': 'repeat', 'aria-label': `Repeat ${row.date} ${payee}` }),
         button('Delete', () => remove(row), { class: 'button small danger', 'aria-label': `Delete ${row.date} ${payee}` })));
   }
@@ -519,8 +551,7 @@ export function registerScreen(app, accountId) {
 
     const closedYear = years.closed.find(y => y.year === scope);
     yearNote.textContent = closedYear ? `${scope}: ${startLabel(view, scope).replace(/^./, c => c.toLowerCase())}, ${
-      balanceText(view.account.type, closedYear.startCents)}; ending balance, 31 December ${scope}, ${
-      balanceText(view.account.type, closedYear.endCents)}.`
+      figure(closedYear.startCents)}; ending balance, 31 December ${scope}, ${figure(closedYear.endCents)}.`
       // Open years whose headings are further down than the rows shown.
       : [...years.open].filter(([year]) => !scope && !narrowed && !headed.has(year))
         .map(([year, left]) => `${year}: ${left} left to reconcile.`).join(' ');
@@ -563,10 +594,17 @@ export function registerScreen(app, accountId) {
       el('div', { class: 'title' }, el('h2', {}, account.name),
         account.status === 'closed' && closedTag(), ' ',
         el('span', { class: 'note' }, TYPE_NAMES[account.type])),
-      el('p', { class: 'balance' }, balanceText(account.type, balanceCents)),
+      el('p', { class: 'balance' }, figure(isCoin() ? view.balanceSats : balanceCents)),
       el('div', { class: 'actions' },
         el('a', { href: `#r/${accountId}`, class: 'button small' }, 'Reconcile'),
-        account.status !== 'closed' && button('Import bank file', () => app.startImport(accountId), { class: 'button small' }),
+        account.status !== 'closed' && !isCoin() && !isInvestment()
+          && button('Import bank file', () => app.startImport(accountId), { class: 'button small' }),
+        account.status !== 'closed' && isInvestment() && [
+          actionButton('Update value', () => updateValueDialog(app, account).then(() => app.refresh())),
+          actionButton('Add contribution', () => contributionDialog(app, account).then(() => app.refresh()))],
+        account.status !== 'closed' && isCoin() && [
+          actionButton('Record Bitcoin', () => bitcoinDialog(app, account).then(() => app.refresh())),
+          actionButton('Set price', () => priceDialog(app, account).then(() => app.refresh()))],
         button('Export CSV', exportCsv, { class: 'button small' }),
         button('Print', () => app.print(), { class: 'button small' }),
         button('Edit account', () => accountDialog(app, app.data().accounts.find(a => a.id === accountId)),
@@ -598,6 +636,8 @@ export function registerScreen(app, accountId) {
     view = registerView(data, accountId);
     if (!view) return false;
     drawHeader();
+    summarySlot.replaceChildren(...(isInvestment() ? investmentSummary(data, view.account, thisYear())
+      : isCoin() ? bitcoinSummary(data, view.account) : []));
     if (checked.data !== data) checked = { data, found: warnings(data) };
     warningSlot.replaceChildren(warningBox(warningLines(data, checked.found, accountId)));
     drawClosed();
