@@ -2,6 +2,7 @@
 
 ## Open
 
+- [System review and quality-of-life recommendations](handoff/system-review-2026-12-31.md) (2026-12-31; first pass by the main session, not yet reviewed by Sonnet or Opus; no code changed, not committed). Top items: the origin of the static copy, calculator rounding, and the unreviewed backlog. The owner set the schema and untested-platform items aside.
 - [Review: import, budget setup, layout and quality of life](handoff/review-import-setup-2026-12-31.md) (2026-12-31; review only, no code changed, not committed). Top item: changing one import column throws away the row choices.
 - [Header help moved into File, Tools](handoff/help-screen-2026-12-31.md) (2026-12-31; built in worktree `help-menu`, help and import-screen tests pass; not committed, not merged, phone check not done). The per-screen `?` link is gone.
 - [Phone layout check from owner screenshots](handoff/phone-layout-2026-12-31.md) (2026-12-31; fixes committed in 59d2d7f and on main; full sweep 1547 pass; copied to the static site as e6032d5441ec. Browser check on the import form and header with a register open not done).
