@@ -216,7 +216,7 @@ A suggestion is chosen in this order:
 
 It is worked out from your entries each time, so it changes as you categorise. Nothing is stored for it, and a suggestion is never applied until you press it. The bank's category comes from imported files (see [Importing](import.md)), so entries typed by hand have none of their own.
 
-It is offered as a **Use …** button on setup step 3, the **Payees** screen, the import preview, a new or edited entry, and **Set category…** (when all the ticked entries with no category have the same suggestion). On setup step 3 and **Payees**, a button such as **Dining out: 5 payees…** lists every payee with that suggestion. Untick any you do not want, then press **Apply**. Only entries with no category that are not reconciled are changed.
+It is offered as a **Use …** button on setup step 3, the **Payees** screen, the import preview, a new or edited entry, and **Set category…** (when all the ticked entries with no category have the same suggestion). On setup step 3 and **Payees**, a button such as **Dining out: 5 payees · Show me** lists every payee with that suggestion, its total and, under **Show entries**, each entry. Untick any you do not want, then press **Apply**. Card payments are left out of these buttons. Only entries with no category that are not reconciled are changed.
 
 ## Setting one category on many entries
 Press **Select entries**, tick rows (or **Select all shown**, which takes only the rows on screen, after any search or filter), then **Set category…**. Press **Done selecting** to stop. The **Payees** screen and budget setup step 3 have the same **Set category…**.

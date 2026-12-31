@@ -3,9 +3,9 @@
 import { addCategory } from '../register.js';
 import { resolveName } from '../forms.js';
 import { searchCategories } from '../suggest.js';
-import { categoryLabels, placeCategory } from '../view.js';
+import { categoryLabels, isReservedCategoryName, placeCategory } from '../view.js';
 import { combo } from './combo.js';
-import { dialog, el, field, input, select } from './dom.js';
+import { button, dialog, el, field, input, select } from './dom.js';
 
 // {id, label} of the category made, or with `reuse` of the one already there, or null. `line` makes it the window for
 // a budget line: {fields, build(category) → {command, input} or {reason}}.
@@ -60,6 +60,28 @@ export async function newCategory(app, typed, kindFirst = 'expense', parentFirst
     },
   });
   return made;
+}
+
+// The category the typed text names now, or ''.
+export const typedMatch = (data, text) => resolveName(searchCategories(data, '', { charge: true }), text);
+
+// The red flag under text that matches no category, with the ways out. `outcome` ends the sentence.
+export function categoryFlag(app, { name, text, kind, outcome, onChoose, onClear }) {
+  const known = searchCategories(app.data(), '', { charge: true });
+  const typed = text.trim();
+  const twins = known.filter(c => c.name.trim().toLowerCase() === typed.toLowerCase()).length > 1;
+  const pick = select(name, [['', 'Choose…'], ...known.map(c => [c.id, c.label])], '');
+  pick.addEventListener('change', () => { if (pick.value) onChoose(pick.value); });
+  return el('div', { class: 'category-flag', tabindex: '-1' },
+    el('p', { class: 'problem' }, twins ? `⚑ More than one category is called “${typed}”, so ${outcome}.`
+      : `⚑ “${typed}” doesn’t match any of your categories, so ${outcome}.`),
+    field('Choose a category', pick),
+    el('div', { class: 'budget-actions' },
+      !twins && !isReservedCategoryName(typed) && button(`Create “${typed}”`, async () => {
+        const made = await newCategory(app, typed, kind);
+        if (made) onChoose(made.id);
+      }, { class: 'button small' }),
+      button('Clear the box', onClear, { class: 'button small' })));
 }
 
 // `onChange(id, text)`: id is '' while the text names no one category. `filter` leaves out "New…".

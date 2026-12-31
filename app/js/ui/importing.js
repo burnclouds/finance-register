@@ -19,7 +19,7 @@ import { suggester } from '../learned.js';
 import { accountList, categoryLabels, registerView } from '../view.js';
 import { MONEY_TYPES, makeAccount } from '../schema.js';
 import { TYPE_NAMES, balanceText, money } from '../wording.js';
-import { categoryBox } from './category.js';
+import { categoryBox, categoryFlag, typedMatch } from './category.js';
 import { offer } from './suggestions.js';
 import { newAccountFields } from './newaccount.js';
 import { combo } from './combo.js';
@@ -59,6 +59,9 @@ export function importScreen(app) {
   let limit = PAGE;
   let heldLimit = PAGE;
   let onlyUndecided = false;
+  // "Show me": only the rows whose typed category matches nothing.
+  let onlyUnmatched = false;
+  const filterNote = el('div');
   const rowNodes = new Map();
   // The balance after each row, by row index, as words; and the registers it is worked out over.
   let afterRows = new Map();
@@ -115,7 +118,7 @@ export function importScreen(app) {
   const include = el('div');
   let asked = '';
   // What decides the import, and Import itself, come before the rows, of which there may be hundreds.
-  const work = el('div', {}, source, columns, problem, summary, newAccount.bitcoinNode, tools, include, footer, list,
+  const work = el('div', {}, source, columns, problem, summary, newAccount.bitcoinNode, tools, include, footer, filterNote, list,
     more);
   const node = el('section', { class: 'register importing' }, head, notice, result, work);
 
@@ -422,10 +425,23 @@ export function importScreen(app) {
     const choice = state.choices[item.index];
     const id = choice?.categoryId !== undefined ? choice.categoryId : item.categoryId;
     const text = choice?.categoryText ?? (id ? categoryLabels(app.data()).get(id) ?? '' : '');
-    const wrong = el('p', { class: 'field-problem', role: 'alert' });
+    const wrong = el('div');
+    const settle = categoryId => {
+      const held = choiceOf(item.index);
+      delete held.categoryText;
+      held.categoryId = categoryId;
+      keep();
+      matchTyped();
+      redrawRow(item);
+      drawFooter();
+      rowNodes.get(item.index)?.querySelector('.category-open')?.focus();
+    };
     const sayWrong = () => {
-      wrong.textContent = state.choices[item.index]?.categoryText === undefined ? ''
-        : 'This names no category. Pick one, or clear the box.';
+      const typed = state.choices[item.index]?.categoryText;
+      wrong.replaceChildren(...(typed === undefined ? [] : [categoryFlag(app, {
+        name: `instead-${item.index}`, text: typed, kind: item.row.cents > 0 ? 'income' : 'expense',
+        outcome: 'this row can’t be imported yet', onChoose: settle, onClear: () => settle(null),
+      })]));
     };
     const open = () => {
       const box = categoryBox(app, {
@@ -605,17 +621,49 @@ export function importScreen(app) {
 
   // ---- the list and what goes with it
 
+  // Text typed before its category existed is that category now. Not while a window is open over the box.
+  function matchTyped() {
+    if (document.querySelector('dialog[open]')) return;
+    let matched = 0;
+    for (const [index, held] of Object.entries(state.choices)) {
+      const id = held.categoryText !== undefined && typedMatch(app.data(), held.categoryText);
+      if (!id) continue;
+      delete held.categoryText;
+      held.categoryId = id;
+      matched += 1;
+      const item = plan?.items[index];
+      if (item && rowNodes.has(item.index)) fillRow(rowNodes.get(item.index), item);
+    }
+    if (!matched) return;
+    keep();
+    notice.textContent = `${plural(matched, 'typed category', 'typed categories')} now ${
+      matched === 1 ? 'matches' : 'match'} a category, and ${matched === 1 ? 'is' : 'are'} selected.`;
+  }
+
+  const unmatched = item => actionOf(item, state.choices[item.index]) === 'add'
+    && state.choices[item.index]?.categoryText !== undefined;
+
   function drawList() {
     rowNodes.clear();
     const items = plan?.items ?? [];
-    const shown = onlyUndecided ? items.filter(item => actionOf(item, state.choices[item.index]) === null) : items;
-    list.replaceChildren(...shown.slice(0, limit).map(item => {
+    const flagged = items.filter(unmatched);
+    if (!flagged.length) onlyUnmatched = false;
+    const shown = onlyUnmatched ? flagged
+      : onlyUndecided ? items.filter(item => actionOf(item, state.choices[item.index]) === null) : items;
+    const most = onlyUnmatched ? shown.length : limit;
+    filterNote.replaceChildren(...(onlyUnmatched ? [el('p', { class: 'note' },
+      `Showing only the ${plural(shown.length, 'row')} with a typed category to fix.`), button('Show all', () => {
+      onlyUnmatched = false;
+      drawList();
+      footer.querySelector('[data-action=show-categories]')?.focus();
+    }, { class: 'button small', name: 'show-all-rows' })] : []));
+    list.replaceChildren(...shown.slice(0, most).map(item => {
       const li = el('li', {});
       rowNodes.set(item.index, li);
       fillRow(li, item);
       return li;
     }));
-    more.hidden = shown.length <= limit;
+    more.hidden = shown.length <= most;
     more.textContent = `Show more (${shown.length - limit} not shown)`;
   }
 
@@ -671,6 +719,7 @@ export function importScreen(app) {
     only.checked = onlyUndecided;
     only.addEventListener('change', () => {
       onlyUndecided = only.checked;
+      onlyUnmatched = false;
       limit = PAGE;
       drawList();
     });
@@ -779,8 +828,7 @@ export function importScreen(app) {
       || Boolean(accounts.why) || (state.accountId === 'new' && !adds) || unsaid;
     // A reason about something elsewhere on the page comes with the way to it.
     const undecided = () => {
-      const item = plan.items.find(one => actionOf(one, state.choices[one.index]) === null
-        || (actionOf(one, state.choices[one.index]) === 'add' && state.choices[one.index]?.categoryText !== undefined));
+      const item = plan.items.find(one => actionOf(one, state.choices[one.index]) === null);
       if (!item) return;
       if (!rowNodes.has(item.index)) {
         onlyUndecided = true;
@@ -793,17 +841,26 @@ export function importScreen(app) {
     const why = !file || !plan ? ''
       : !plan.items.length ? 'No rows can be imported.'
         : found.undecided ? `${plural(found.undecided, 'row still needs', 'rows still need')} a choice.`
-          : found.badCategory ? `${plural(found.badCategory, 'row has', 'rows have')} category text that names no category.`
+          : found.badCategory ? `${plural(found.badCategory, 'row has', 'rows have')} a typed category that doesn’t match any of your categories.`
             : !state.institution.trim() ? 'Enter the institution.'
               : state.accountId === 'new' && !adds ? 'No row is being added, so there is no account to make.'
                 : accounts.why || (unsaid ? 'Say whether the balance already includes the earlier rows.' : '');
+    const showUnmatched = !found?.undecided && found?.badCategory > 0;
     const to = !why || !plan?.items.length ? null
-      : found.undecided || found.badCategory ? undecided
+      : found.undecided ? undecided
+        : found.badCategory ? () => {
+          onlyUnmatched = true;
+          drawList();
+          const first = list.querySelector('.category-flag');
+          first?.focus({ preventScroll: true });
+          first?.scrollIntoView?.({ block: 'center' });
+        }
         : !state.institution.trim() ? () => institution.node.querySelector('input').focus()
           : accounts.why ? accounts.control && (() => accounts.control.focus())
             : unsaid ? () => include.querySelector('input')?.focus() : null;
     footer.replaceChildren(...[why && el('p', { class: 'problem why' }, why),
-      to && button('Go to it', to, { class: 'button small', 'data-action': 'go-to' }),
+      to && button(showUnmatched ? 'Show me' : 'Go to it', to,
+        { class: 'button small', 'data-action': showUnmatched ? 'show-categories' : 'go-to' }),
       file && el('p', { class: 'note' }, UNDO_NOTE),
       el('div', { class: 'actions' }, file && go, cancel)].filter(Boolean));
   }
@@ -811,6 +868,7 @@ export function importScreen(app) {
   function drawAll() {
     problem.textContent = '';
     replan();
+    matchTyped();
     drawAccounts();
     drawFile();
     drawColumns();
@@ -833,6 +891,7 @@ export function importScreen(app) {
     limit = PAGE;
     heldLimit = PAGE;
     onlyUndecided = false;
+    onlyUnmatched = false;
     institution.set('');
   }
 
@@ -997,11 +1056,12 @@ export function importScreen(app) {
       const before = plan;
       problem.textContent = '';
       const changed = replan();
+      matchTyped();
       drawAccounts();
       drawFile();
       if (read && !read.ok) problem.textContent = read.reason;
       drawSummary();
-      const same = before && plan && before.items.length === plan.items.length && !onlyUndecided;
+      const same = before && plan && before.items.length === plan.items.length && !onlyUndecided && !onlyUnmatched;
       if (same) {
         for (const item of plan.items) {
           const old = before.items[item.index];

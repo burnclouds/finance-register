@@ -98,7 +98,7 @@ test('setup step 3: all payees with one suggestion are named, counted and applie
   const s = await page(seeded(PAST, ['New One', 'New Two', 'New Three']), '#setup');
   await press(named('step-payees'));
   assert.match(card(s, 'New One').textContent, WHY);
-  await press(buttonNamed(s.root, 'Dining out: 3 payees…'));
+  await press(buttonNamed(s.root, 'Dining out: 3 payees · Show me'));
   for (const name of ['New One', 'New Two', 'New Three']) assert.match(box().textContent, new RegExp(name));
   assert.match(box().textContent, /3 entries of 3 payees will get “Dining out”/);
   assert.equal(await s.category('New One'), '');
@@ -113,10 +113,10 @@ test('setup step 3: all payees with one suggestion are named, counted and applie
 test('payees screen: the reason is shown, and one action applies only to entries with no category', async () => {
   const s = await page(seeded(PAST, ['New One', 'New Two']), '#payees');
   assert.match(card(s, 'New One').textContent, WHY);
-  await press(buttonNamed(s.root, 'Dining out: 2 payees…'));
+  await press(buttonNamed(s.root, 'Dining out: 2 payees · Show me'));
   await confirm();
   for (const name of ['New One', 'New Two', 'Diner Ant']) assert.equal(await s.category(name), 'dine');
-  assert.ok(!buttonNamed(s.root, 'Dining out: 2 payees…'));
+  assert.ok(!buttonNamed(s.root, 'Dining out: 2 payees · Show me'));
 });
 
 test('payees screen: one payee’s suggestion opens the same window', async () => {

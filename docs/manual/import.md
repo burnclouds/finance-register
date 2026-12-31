@@ -100,7 +100,7 @@ Each row shows its date, payee and amount, and a label:
 - **Same bank ID, different amount**: choose **Skip** or **Add as new**.
 - **Already on an entry in another account**: choose **Skip** or **Add as new**.
 
-**Match** puts the row's ID and posted date on the existing entry. It is marked **✓ cleared** if it was not already reconciled. **Add as new** adds the row as an entry. Added rows can have a category; press the category button on the row. A category box that names no category blocks **Import** until you pick one or clear it.
+**Match** puts the row's ID and posted date on the existing entry. It is marked **✓ cleared** if it was not already reconciled. **Add as new** adds the row as an entry. Added rows can have a category; press the category button on the row. A category box whose text matches none of your categories blocks **Import**. The row shows a red flag quoting the text, with a list to choose from, **Create** and **Clear the box**; **Show me** by the Import button lists only those rows.
 
 A row can also carry flags, such as **Pending at the bank**, a date more than 3 days from the matching entry's, or a date before the account's opening date. Read them before you choose.
 

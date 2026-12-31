@@ -78,7 +78,8 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
     redraw();
   }
 
-  async function makeTransfers(pairs) {
+  // `shown` is what the window lists of the pairs.
+  async function makeTransfers(pairs, shown = []) {
     // Tried first without writing, to say what a transfer cannot hold.
     const trial = applyPairs(app.data(), { pairs }, new Date());
     if (!trial.ok) {
@@ -91,7 +92,7 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
     });
     if (!await dialog({
       title: `Mark ${plural(pairs.length, 'transfer')}?`, action: 'Mark them',
-      body: [el('p', {}, 'Each pair becomes one transfer, dated the day the money left. No balance changes.'),
+      body: [el('p', {}, 'Each pair becomes one transfer, dated the day the money left. No balance changes.'), shown,
         lost.length > 0 && el('p', {}, 'A transfer does not hold these, so they will be left behind:'),
         lost.length > 0 && el('ul', { class: 'overrides' }, lost.map(text => el('li', {}, text))),
         undoNote('One Undo takes back all of them.')],
@@ -384,7 +385,7 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
         button('Bring back', () => setAside(row.back), { class: 'button small', name: `back-${i}` })))));
   }
 
-  return function parts(year) {
+  function parts(year) {
     const data = found(year);
     if (data.stale.length) {
       for (const id of data.stale) delete held().picks[id];
@@ -442,7 +443,10 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
       asidePart(data),
       neverPart(),
     ].filter(Boolean);
-  };
+  }
+  // For a card payment on the categories step.
+  parts.mark = makeTransfers;
+  return parts;
 }
 
 // The screen reached from the accounts.

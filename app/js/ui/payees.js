@@ -1,5 +1,6 @@
 // The payee screen: every payee, a search of the bank's texts, and giving several one name and category.
 
+import { looksLikeCardPayment } from '../cardpayments.js';
 import { suggester } from '../learned.js';
 import { payeeList, planGroup, removeFromGroup, removeGroup, saveGroup } from '../payeegroups.js';
 import { normalizePayee } from '../schema.js';
@@ -144,8 +145,10 @@ export function payeesScreen(app) {
     const data = app.data();
     if (memo.data !== data) {
       const suggest = suggester(data);
+      const isCard = looksLikeCardPayment(data);
+      const byId = new Map(data.entries.map(r => [r.id, r]));
       memo = { data, items: payeeGroups(data).groups.filter(group => group.label.trim()).map(group => ({
-        key: group.key, ids: group.ids, name: `${group.label}${group.direction === 'in' ? ', money in' : ''}`,
+        key: group.key, ids: group.ids, card: isCard(group.ids.map(id => byId.get(id))), name: `${group.label}${group.direction === 'in' ? ', money in' : ''}`,
         suggestion: suggest({ payee: group.label, bankCategory: group.bankCategory?.name, direction: group.direction }),
       })) };
       memo.byEntry = new Map(memo.items.flatMap(item => item.ids.map(id => [id, item])));
@@ -159,6 +162,8 @@ export function payeesScreen(app) {
     refresh();
     applied.textContent = said;
   }
+  // A card payment is a transfer, so it is in no batch.
+  const batched = () => suggested().filter(item => !item.card);
   // A suggestion for one payee's entries that have no category.
   function offers(payee) {
     const own = new Set(payee.entries.map(e => e.id));
@@ -285,7 +290,7 @@ export function payeesScreen(app) {
     summary.textContent = [many(payees.length, 'payee'),
       blank && `${many(blank, 'entry', 'entries')} with no payee not listed`].filter(Boolean).join('. ');
     body.replaceChildren(...payees.map(row));
-    const buttons = batchButtons(app, suggested(), categoryId => applyFor(categoryId, suggested));
+    const buttons = batchButtons(app, batched(), categoryId => applyFor(categoryId, batched));
     batchSlot.replaceChildren(...(buttons ? [buttons] : []));
     count();
     return true;

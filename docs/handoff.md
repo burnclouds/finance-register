@@ -93,6 +93,7 @@
 - [Slice 16 task 3, commands, Undo and review](handoff/slice-16-task3-2026-12-31.md) (2026-12-31; built, uncommitted, not reviewed). One new stored field, `limitYear`. Next: task 4, then 5.
 - [Slice 16 task 4: import and matching, never a transfer](handoff/slice-16-task4-2026-12-31.md): built, not reviewed.
 - [Slice 16 task 5: screens and manual](handoff/slice-16-task5-2026-12-31.md) (2026-12-31; built, uncommitted, not reviewed). Next: review, a real phone.
+- [Show me, category flags, card payments](handoff/show-me-suggestions-2026-12-31.md) (2026-12-31; built, uncommitted, not reviewed). Next: review, a real phone.
 
 ## Closed
 

@@ -2,6 +2,7 @@
 // work is in setup.js. The guide's place and what is chosen but not yet written are kept for the tab.
 
 import { canonical } from '../../kit/records.js';
+import { cardImported, cardMatches, looksLikeCardPayment } from '../cardpayments.js';
 import { today } from '../draft.js';
 import { plain, resolveName } from '../forms.js';
 import {
@@ -15,7 +16,7 @@ import { categoryLabels } from '../view.js';
 import { TYPE_NAMES, money } from '../wording.js';
 import { accountDialog } from './accounts.js';
 import { bulkBar } from './bulkcategory.js';
-import { categoryBox, newCategory } from './category.js';
+import { categoryBox, categoryFlag, newCategory, typedMatch } from './category.js';
 import { readingTag } from './budgetchart.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { transferMatching, undoNotes } from './matching.js';
@@ -60,7 +61,7 @@ export function applyChoices(data, { items }, now) {
 }
 
 const blank = () => ({
-  active: true, step: 'year', year: null, mode: 'proposed', picks: {}, hand: {}, payees: {}, rules: {}, lines: {}, written: null,
+  active: true, step: 'year', year: null, mode: 'proposed', picks: {}, hand: {}, payees: {}, notCard: {}, rules: {}, lines: {}, written: null,
 });
 
 export function setupScreen(app) {
@@ -75,6 +76,8 @@ export function setupScreen(app) {
   const limits = {};
   let search = '';
   let onlyOpen = false;
+  // "Show me": only the cards whose typed category matches nothing.
+  let onlyFlagged = false;
   // Worked out for the data on show, and only for the step that asks.
   let memo = { data: null, found: new Map() };
   const computed = (name, work) => {
@@ -100,6 +103,7 @@ export function setupScreen(app) {
     state.year = year();
     state.step = step;
     state.active = true;
+    onlyFlagged = false;
     notice.textContent = '';
     problem.textContent = '';
     bulk.reset();
@@ -248,12 +252,22 @@ export function setupScreen(app) {
   const picks = new Set();
   const expanded = new Set();
   const groupsNow = () => computed(`payees${year()}`, data => payeeGroups(data, { year: year() })).groups;
+  // Payee groups guessed to be card payments, whether or not the guess was turned down.
+  const cardKeys = () => computed(`cards${year()}`, data => {
+    const is = looksLikeCardPayment(data);
+    const byId = new Map(data.entries.map(r => [r.id, r]));
+    return new Set(groupsNow().filter(group => group.direction === 'out' && is(group.ids.map(id => byId.get(id))))
+      .map(group => group.key));
+  });
+  // A card payment is a transfer: no category is chosen for it here.
+  const isCard = group => cardKeys().has(group.key) && !state.notCard?.[group.key];
+  const categorisable = () => groupsNow().filter(group => !isCard(group));
   let onShow = [];
   let redrawList = () => {};
   const bulk = bulkBar(app, {
     picked: () => {
       if (!picks.size) return [];
-      const there = new Set(groupsNow().flatMap(group => group.ids));
+      const there = new Set(categorisable().flatMap(group => group.ids));
       return [...picks].filter(id => there.has(id));
     },
     shown: () => onShow.flatMap(group => group.ids),
@@ -276,8 +290,8 @@ export function setupScreen(app) {
     },
   });
 
-  // The group's tick box and, when asked for, its entries with one each.
-  function tickParts(group, i) {
+  // The group's tick box and, when asked for, its entries with one each. `plain`: none of the boxes.
+  function tickParts(group, i, plain = false) {
     const boxes = [];
     const all = el('input', { type: 'checkbox', name: `pick-group-${i}`, 'data-pick': 'group',
       'aria-label': `Select all entries of ${group.label || 'no payee'}` });
@@ -305,6 +319,7 @@ export function setupScreen(app) {
       const found = group.ids.map(id => byId.get(id)).filter(Boolean)
         .sort((a, b) => b.date.localeCompare(a.date));
       entriesList = el('ul', { class: 'overrides pick-entries' }, found.map((r, j) => {
+        if (plain) return el('li', {}, `${r.date} ${money(r.amountCents)} ${r.payee ?? ''} · ${accountName(r.accountId)}`);
         const box = el('input', { type: 'checkbox', name: `pick-entry-${i}-${j}`, 'data-pick': 'entry' });
         box.addEventListener('change', () => {
           picks[box.checked ? 'add' : 'delete'](r.id);
@@ -320,6 +335,43 @@ export function setupScreen(app) {
     return { pick: el('label', { class: 'check' }, all, 'Select all'), toggle, entriesList };
   }
 
+  const entryLine = r => `${r.date} ${money(r.amountCents)} ${r.payee || r.memo || '(no payee)'} · ${accountName(r.accountId)}`;
+
+  // What a card payment's card offers instead of a category.
+  function cardPaymentParts(group) {
+    const data = app.data();
+    const byId = new Map(data.entries.map(r => [r.id, r]));
+    const toImport = () => button('Import the card', () => {
+      state.active = true;
+      keep();
+      app.startImport('');
+    }, { class: 'button small' });
+    const out = button('This isn’t a card payment', () => {
+      state.notCard = { ...state.notCard, [group.key]: true };
+      keep();
+      draw();
+    }, { class: 'button small' });
+    const said = note('This looks like a card payment. That is a transfer to the card, so it has no category; interest '
+      + 'and fees are lines on the card’s own statement.');
+    if (!cardImported(data)) {
+      return [said, note('Import the card’s bank file first, then mark these as transfers.'),
+        el('div', { class: 'budget-actions' }, toImport(), out)];
+    }
+    const { pairs, unsure, refused, unmatched } = cardMatches(data, group.ids, app.aside.get());
+    const listed = (words, list) => list.length > 0 && el('ul', { class: 'overrides' },
+      list.map(r => el('li', {}, `${entryLine(r)}: ${words}`)));
+    const shown = () => el('ul', { class: 'overrides' }, pairs.map(({ outId, inId }) => el('li', {},
+      el('div', {}, `From: ${entryLine(byId.get(outId))}`), el('div', {}, `To: ${entryLine(byId.get(inId))}`))));
+    return [said,
+      pairs.length > 0 && note(`${plural(pairs.length, 'entry has', 'entries have')} a matching card entry.`),
+      listed('no matching entry on a card account.', unmatched),
+      listed('more than one could match. Choose under Transfers (step 2).', unsure),
+      listed('you said this is not a transfer. See Transfers (step 2).', refused),
+      el('div', { class: 'budget-actions' },
+        pairs.length > 0 && button('Mark as transfer…', () => matching.mark(pairs, shown()), { class: 'button small primary' }),
+        unmatched.length > 0 && toImport(), out)].filter(Boolean);
+  }
+
   function payeeStep() {
     const { groups, reconciledLeftOut } = computed(`payees${year()}`, data => payeeGroups(data, { year: year() }));
     // A category staged and since removed or archived is not kept.
@@ -332,10 +384,26 @@ export function setupScreen(app) {
       }
     }
     if (gone) notice.textContent = `${plural(gone, 'choice')} named a category that is no longer offered, and was cleared.`;
+    // Text typed before its category existed is that category now. Not while a window is open over the box.
+    let matched = 0;
+    for (const group of document.querySelector('dialog[open]') ? [] : groups) {
+      const id = staged(group)?.text !== undefined && typedMatch(app.data(), staged(group).text);
+      if (!id) continue;
+      state.payees[group.key] = { id };
+      matched += 1;
+    }
+    if (matched) {
+      keep();
+      notice.textContent = `${plural(matched, 'typed category', 'typed categories')} now ${
+        matched === 1 ? 'matches' : 'match'} a category, and ${matched === 1 ? 'is' : 'are'} selected.`;
+    }
+    const flagged = () => groups.filter(group => !isCard(group) && staged(group)?.text !== undefined);
+    if (!flagged().length) onlyFlagged = false;
+    const filterNote = el('div');
 
     const list = el('div');
     const bars = [el('div'), el('div')];
-    const ready = () => groups.filter(group => staged(group)?.id);
+    const ready = () => groups.filter(group => !isCard(group) && staged(group)?.id);
     // What is chosen on a card and not yet written counts towards what is suggested for the others.
     const suggestNow = () => {
       const suggest = suggester(app.data(), ready().map(group => ({ categoryId: staged(group).id, ids: group.ids })));
@@ -348,7 +416,7 @@ export function setupScreen(app) {
     // Every group with no choice yet, also those behind "Show more".
     const items = (list = groups) => {
       const suggest = suggestNow();
-      return list.filter(group => !staged(group)).map(group => ({ key: group.key, ids: group.ids,
+      return list.filter(group => !staged(group) && !isCard(group)).map(group => ({ key: group.key, ids: group.ids,
         name: `${group.label || '(no payee)'}${group.direction === 'in' ? ', money in' : ''}`, suggestion: suggest(group) }));
     };
     async function applyAll(categoryId) {
@@ -364,13 +432,13 @@ export function setupScreen(app) {
     function redrawSuggestions() {
       suggestion = suggestNow();
       for (const [group, card] of drawn) {
-        if (!card.open() && JSON.stringify(suggestion(group)) !== card.said) card.fill();
+        if (!isCard(group) && !card.open() && JSON.stringify(suggestion(group)) !== card.said) card.fill();
       }
       drawBatches();
     }
     function drawBars() {
       const chosen = ready();
-      const typed = groups.filter(group => staged(group)?.text !== undefined).length;
+      const typed = flagged().length;
       const entries = chosen.reduce((so, group) => so + group.count, 0);
       for (const bar of bars) {
         const go = button(`Categorise ${plural(entries, 'entry', 'entries')} (${plural(chosen.length, 'payee')})`, () => write(
@@ -385,28 +453,70 @@ export function setupScreen(app) {
           }), { class: 'button primary', 'data-action': 'categorise' });
         go.disabled = !chosen.length;
         bar.replaceChildren(...[typed > 0 && el('p', { class: 'problem' },
-          `${plural(typed, 'box has', 'boxes have')} text that names no category, and will not be applied.`),
+          `${plural(typed, 'payee has', 'payees have')} a typed category that doesn’t match any of your categories, so ${
+            typed === 1 ? 'it' : 'they'} won’t be saved.`),
+        typed > 0 && el('div', { class: 'actions' }, button('Show me', showFlagged, { class: 'button small', name: 'show-flagged' })),
         el('div', { class: 'actions' }, go)].filter(Boolean));
       }
     }
 
+    function showFlagged() {
+      onlyFlagged = true;
+      search = '';
+      searchBox.value = '';
+      drawList();
+      const first = list.querySelector('.category-flag');
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView?.({ block: 'center' });
+    }
+
     function row(group, i) {
       const li = card();
+      const flag = el('div');
+      const drawFlag = () => {
+        const text = staged(group)?.text;
+        flag.replaceChildren(...(text === undefined ? [] : [categoryFlag(app, {
+          name: `instead-${i}`, text, kind: group.direction === 'in' ? 'income' : 'expense', outcome: 'it won’t be saved',
+          onChoose: id => {
+            state.payees[group.key] = { id };
+            keep();
+            // A new category may be the one other cards typed.
+            draw();
+            body.querySelector(`[name=${name}]`)?.focus();
+          },
+          onClear: () => {
+            set(null);
+            fill();
+            li.querySelector('.category-open')?.focus();
+          },
+        })]));
+      };
       const name = `category-${i}`;
       const set = held => {
         if (held) state.payees[group.key] = held;
         else delete state.payees[group.key];
         keep();
+        drawFlag();
         drawBars();
         redrawSuggestions();
       };
       let boxOpen = false;
+      const heading = () => el('div', { class: 'budget-name' }, el('h4', {}, group.label || '(no payee)'),
+        el('strong', {}, `${group.direction === 'in' ? 'In' : 'Out'} ${money(group.totalCents === null ? null : Math.abs(group.totalCents))}`),
+        el('span', { class: 'note' }, plural(group.count, 'entry', 'entries')));
       const choose = id => {
         set({ id });
         fill();
         li.querySelector('.category-open')?.focus();
       };
       function fill() {
+        if (isCard(group)) {
+          drawn.get(group).said = 'null';
+          const listing = tickParts(group, i, true);
+          li.replaceChildren(...[heading(), ...cardPaymentParts(group),
+            el('div', { class: 'budget-actions' }, listing.toggle), listing.entriesList].filter(Boolean));
+          return;
+        }
         const held = staged(group);
         const labels = categoryLabels(app.data());
         const slot = el('div', { class: 'import-category' });
@@ -434,7 +544,8 @@ export function setupScreen(app) {
         const offered = suggestion(group);
         drawn.get(group).said = JSON.stringify(offered);
         const from = { payee: ' (last time)', bank: ' (bank)', learned: '' };
-        const suggestions = held ? [button('Clear', () => {
+        // A flagged card has its own ways out.
+        const suggestions = held?.text !== undefined ? [] : held ? [button('Clear', () => {
           set(null);
           fill();
           li.querySelector('.category-open')?.focus();
@@ -453,17 +564,22 @@ export function setupScreen(app) {
         const tickable = tickParts(group, i);
         li.replaceChildren(...[
           tickable.pick,
-          el('div', { class: 'budget-name' }, el('h4', {}, group.label || '(no payee)'),
-            el('strong', {}, `${group.direction === 'in' ? 'In' : 'Out'} ${money(group.totalCents === null ? null : Math.abs(group.totalCents))}`),
-            el('span', { class: 'note' }, plural(group.count, 'entry', 'entries'))),
+          heading(),
           group.payees.length > 1 && el('details', {}, el('summary', {}, `${group.payees.length} names grouped`),
             el('ul', { class: 'overrides' }, group.payees.map(text => el('li', {}, text || '(no payee)')))),
           bank && note(`The bank calls it “${bank.name}”.`),
           slot,
+          flag,
           el('div', { class: 'budget-actions' }, suggestions),
+          cardKeys().has(group.key) && el('div', { class: 'budget-actions' }, button('Treat as a card payment', () => {
+            delete state.notCard[group.key];
+            keep();
+            draw();
+          }, { class: 'button small' })),
           el('div', { class: 'budget-actions' }, tickable.toggle),
           tickable.entriesList,
         ].filter(Boolean));
+        drawFlag();
       }
       drawn.set(group, { fill, open: () => boxOpen, said: '' });
       fill();
@@ -472,12 +588,18 @@ export function setupScreen(app) {
 
     function drawList() {
       const wanted = search.trim().toLowerCase();
-      const shown = groups.filter(group => (!wanted || group.payees.some(p => p.toLowerCase().includes(wanted))
+      const shown = onlyFlagged ? flagged() : groups.filter(group => (!wanted || group.payees.some(p => p.toLowerCase().includes(wanted))
         || group.label.toLowerCase().includes(wanted)) && (!onlyOpen || !staged(group)?.id));
-      onShow = shown.slice(0, limits.payees ?? PAGE);
+      onShow = (onlyFlagged ? shown : shown.slice(0, limits.payees ?? PAGE)).filter(group => !isCard(group));
+      filterNote.replaceChildren(...(onlyFlagged ? [note(`Showing only the ${
+        plural(shown.length, 'payee')} with a typed category to fix.`), button('Show all', () => {
+        onlyFlagged = false;
+        drawList();
+        filterNote.parentElement?.querySelector('[name=search]')?.focus();
+      }, { class: 'button small', name: 'show-all' })] : []));
       drawn.clear();
       suggestion = suggestNow();
-      list.replaceChildren(...paged('payees', shown, row).filter(Boolean),
+      list.replaceChildren(...(onlyFlagged ? [cards(shown.map(row))] : paged('payees', shown, row).filter(Boolean)),
         ...(shown.length ? [] : [note('No payee matches.')]));
       bulk.update();
     }
@@ -487,6 +609,7 @@ export function setupScreen(app) {
     searchBox.value = search;
     searchBox.addEventListener('input', () => {
       search = searchBox.value;
+      onlyFlagged = false;
       limits.payees = PAGE;
       drawList();
     });
@@ -504,10 +627,11 @@ export function setupScreen(app) {
         field('Find a payee', searchBox),
         check('onlyOpen', onlyOpen, 'Show only those without a choice', on => {
           onlyOpen = on;
+          onlyFlagged = false;
           limits.payees = PAGE;
           drawList();
         }),
-        batchSlot, bars[0], bulk.node, list, undoNote('Categories are undone one entry at a time.'), bars[1],
+        batchSlot, bars[0], bulk.node, filterNote, list, undoNote('Categories are undone one entry at a time.'), bars[1],
       ] : [el('p', {}, `Every entry in ${year()} has a category.`)]),
       el('div', { class: 'actions' }, nextButton('repeating'))];
   }

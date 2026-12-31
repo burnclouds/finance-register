@@ -217,7 +217,8 @@ test('a new category made in the preview is given to the row; text naming none b
   const box = li.querySelector('input[role=combobox]');
   type(box, 'Snacks');
   assert.equal(go(s).disabled, true);
-  assert.match(why(s), /names no category/);
+  assert.match(why(s), /1 row has a typed category that doesn’t match any of your categories/);
+  assert.match(li.querySelector('.category-flag').textContent, /“Snacks” doesn’t match any of your categories/);
   click(li.querySelectorAll('li').find(one => one.textContent === 'New…'));
   await settle(() => document.querySelector('dialog'));
   click(buttonNamed(document.querySelector('dialog'), 'Add category'));
@@ -228,6 +229,24 @@ test('a new category made in the preview is given to the row; text naming none b
   await submit(s);
   const data = await s.data();
   assert.equal(data.entries.find(e => e.payee === 'Invented Cafe').splits[0].categoryId, data.categories[0].id);
+});
+
+test('Show me lists only the rows whose typed category matches nothing, and the flag clears it', async () => {
+  const s = await page();
+  await start(s);
+  click(buttonNamed(s.root, 'Match all suggested'));
+  const li = rowFor(s, 'Invented Cafe');
+  click(li.querySelector('.category-open'));
+  type(li.querySelector('input[role=combobox]'), 'Snacks');
+  const all = rows(s).length;
+  click(s.root.querySelector('[data-action=show-categories]'));
+  assert.equal(rows(s).length, 1);
+  assert.match(rows(s)[0].textContent, /Invented Cafe/);
+  click(named('show-all-rows'));
+  assert.equal(rows(s).length, all);
+  click(buttonNamed(rowFor(s, 'Invented Cafe'), 'Clear the box'));
+  assert.equal(rowFor(s, 'Invented Cafe').querySelector('.category-flag'), null);
+  assert.equal(go(s).disabled, false);
 });
 
 test('held rows are shown with their line and reason; unsettled dates are asked for', async () => {
