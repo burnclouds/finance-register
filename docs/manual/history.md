@@ -2,7 +2,7 @@
 
 Press **History** on the accounts screen. It opens on the years in your records, newest first, with spending, income and net for each year. Press a year to see its months and weeks; press a month or a week to go further down. **‹ Accounts** and the **‹** back button on each step return to the step before.
 
-## What is shown
+## How to read history
 Each period has three figures:
 
 | Figure | Means |
@@ -15,7 +15,7 @@ Press a figure to see the entries behind it. **—** means no entries in that pe
 
 History counts what the budget counts. Money moved between your accounts is not counted; only its charge is, under the payee **Transfer charges**.
 
-## Export and print
+## How to export or print history
 On a year, **Export CSV** gives each category's own money in each month of that year, spending and income apart, with totals. It counts what the figures above count. [About CSV files](register.md#export-csv).
 
 **Print** prints the figures of the step on show as tables, with every category, payee or entry. Charts and the costliest and busiest lists are not printed.
@@ -29,15 +29,15 @@ On a year, **Export CSV** gives each category's own money in each month of that 
 
 Weeks with no entries are left out of lists.
 
-## Categories and payees
+## How to see categories and payees
 Each period lists **Spending by category**, **Income by category**, **Spending by payee** and **Income by payee**. Press a line to see its entries. A payee list shows ten at first; **Show all** shows the rest.
 
 Category lines stand alone; a parent's line does not include its subcategories here. A missing category is counted as spending, as in the budget.
 
-## Entries
+## How to see the entries behind a figure
 Press a figure or a line to see the entries. Each entry shows its date, account, categories and memo. **Edit** opens it in the register's editor; a transfer charge opens in the account that paid. **Show more** shows the next page.
 
-## History charts and trends
+## How to use the charts and trends
 | Where | Chart |
 |---|---|
 | History (all years) | **Spending since 1 January** (this year against last), **Spending and income by year**, then **Trends** |

@@ -2,11 +2,13 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = '50df7f3020a5';
+const VERSION = '9f25d430147e';
 const FILES = [
   './',
   'css/app.css',
+  'css/help.css',
   'favicon.svg',
+  'help.html',
   'index.html',
   'js/balance.js',
   'js/bankfile.js',
@@ -26,6 +28,9 @@ const FILES = [
   'js/files.js',
   'js/filters.js',
   'js/forms.js',
+  'js/help.js',
+  'js/helpdata.js',
+  'js/helplinks.js',
   'js/history.js',
   'js/importaccount.js',
   'js/importing.js',
@@ -73,6 +78,7 @@ const FILES = [
   'js/ui/entryform.js',
   'js/ui/failed.js',
   'js/ui/gateway.js',
+  'js/ui/helplink.js',
   'js/ui/history.js',
   'js/ui/importing.js',
   'js/ui/keeping.js',
@@ -108,6 +114,8 @@ const FILES = [
   'js/wording.js',
   'kit/backends.js',
   'kit/envelopes.js',
+  'kit/helptext.js',
+  'kit/helpview.js',
   'kit/merge.js',
   'kit/records.js',
   'kit/store.js',

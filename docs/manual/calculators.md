@@ -16,7 +16,7 @@ Figures are worked out as you type. Rates are percentages, such as 6.25.
 ## Keeping what you type
 What you type stays on this device until you clear it. It is not in your saved file. **Clear entries** clears one calculator. Remove, Start new and Open another also clear the entries.
 
-## Create Account
+## How to make an account from a result
 Some results have **Create Account**, which opens the account form filled in from the result. The name is left blank. A loan takes the amount, rate and term; savings take the starting balance, yield and goal.
 
 - From a result with a monthly payment or deposit you can also add a monthly transfer (below).

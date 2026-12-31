@@ -1,0 +1,21 @@
+.help { max-width: 46rem; margin: 0 auto; padding: 0 .75rem 3rem; }
+.help-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem 0; }
+.help-top a, .help-main > p a { display: inline-block; padding: .5rem 0; }
+.help-search label { display: block; font-weight: 600; margin-bottom: .25rem; }
+.help-status { min-height: 1.45em; color: var(--ink-soft); }
+.help-main h2 { margin: 1.25rem 0 .5rem; }
+.help-main h3 { margin: 1.25rem 0 .4rem; font-size: 1.1rem; line-height: 1.25; }
+.help-main h4, .help-main h5 { margin: 1rem 0 .3rem; font-size: 1rem; }
+.help-main ul, .help-main ol { padding-left: 1.25rem; }
+.help-main li { margin: .35rem 0; }
+.help-topic { font-weight: 700; }
+.help-results p { margin: .15rem 0 .9rem; color: var(--ink-soft); }
+.help-table { overflow-x: auto; margin: .5rem 0; }
+.help-table table { border-collapse: collapse; width: 100%; }
+.help-table th, .help-table td { border: 1px solid var(--rule); padding: .35rem .5rem; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.help-table th { background: var(--sheet); }
+.help code { font-size: .95em; }
+.help mark { background: var(--warn-paper); color: var(--warn-ink); }
+.help-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; text-decoration: none; margin-right: auto; }
+a.button[href^="help.html"] { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.menu-panel a.button[href^="help.html"] { display: flex; width: 100%; margin-bottom: .4rem; }
