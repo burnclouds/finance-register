@@ -611,7 +611,7 @@ export function importScreen(app) {
   const onItsOwn = item => item.class === 'repeating' || item.class === 'reused-id';
 
   function bulk(action) {
-    for (const item of plan.items.filter(one => !onItsOwn(one))) {
+    for (const item of plan.items.filter(one => !onItsOwn(one) && !(action === 'add' && one.addedHalf))) {
       if (actionOf(item, state.choices[item.index]) === null && item.choices.includes(action)) choiceOf(item.index).action = action;
     }
     keep();
@@ -660,7 +660,7 @@ export function importScreen(app) {
     });
     tools.replaceChildren(...[
       open.some(item => !onItsOwn(item) && item.choices.includes('match')) && button('Match all suggested', () => bulk('match'), { class: 'button small' }),
-      open.some(item => !onItsOwn(item) && item.choices.includes('add')) && button('Add all as new', () => bulk('add'), { class: 'button small' }),
+      open.some(item => !onItsOwn(item) && !item.addedHalf && item.choices.includes('add')) && button('Add all as new', () => bulk('add'), { class: 'button small' }),
       (open.length || onlyUndecided) && el('label', { class: 'check' }, only, `Show only undecided (${open.length})`),
     ].filter(Boolean));
     tools.setAttribute('class', 'actions');

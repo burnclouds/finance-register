@@ -209,10 +209,11 @@ export function openImports({ folder, storage } = {}) {
   };
 }
 
-// The budget setup guide, per tab: its place and what is chosen but not yet written.
-export function openSetup({ folder, storage } = {}) {
+// The budget setup guide, per tab: its place and what is chosen but not yet written. `name` 'match' is the matching
+// screen's choices.
+export function openSetup({ folder, storage, name = 'setup' } = {}) {
   if (!folder) throw new Error('Give the folder.');
-  const key = `gonkulator:${APP_ID}:${folder}:setup`;
+  const key = `gonkulator:${APP_ID}:${folder}:${name}`;
   let retired = false;
   const attempt = work => {
     try {
@@ -228,6 +229,36 @@ export function openSetup({ folder, storage } = {}) {
       s.setItem(key, JSON.stringify(value));
       return true;
     }) === true,
+    retire() { retired = true; },
+  };
+}
+
+// What was said not to be a transfer, on this device only: {refused: [pair keys], dismissed: [entry IDs]}. Never in
+// the data file.
+export function openAside({ folder, fileId, storage } = {}) {
+  if (!folder) throw new Error('Give the folder.');
+  const key = `gonkulator:${APP_ID}:${folder}:aside:${fileId}`;
+  // If storage fails, the page itself still holds it.
+  let held = null;
+  let retired = false;
+  const attempt = work => {
+    try {
+      return work(storage ?? globalThis.localStorage);
+    } catch {
+      return null;
+    }
+  };
+  const list = value => (Array.isArray(value) ? value : []);
+  return {
+    get() {
+      held ??= attempt(s => JSON.parse(s.getItem(key)));
+      return { refused: [...list(held?.refused)], dismissed: [...list(held?.dismissed)] };
+    },
+    set(value) {
+      if (retired) return;
+      held = value;
+      attempt(s => s.setItem(key, JSON.stringify(value)));
+    },
     retire() { retired = true; },
   };
 }

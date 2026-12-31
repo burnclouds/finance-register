@@ -5,7 +5,7 @@ import { selfLive } from '../kit/merge.js';
 import { canonical, groupsOf } from '../kit/records.js';
 import {
   closedWithBalance, deletedBankIds, doubleCounted, droppedAmounts, duplicateBankIds, entriesBeforeOpening,
-  lostConversions, manifest, missingReferences, notReAdded, reimports,
+  lostConversions, manifest, missingReferences, notReAdded, possibleDoubles, reimports, strandedEntries,
 } from './schema.js';
 import { overCovered } from './budget.js';
 
@@ -94,6 +94,8 @@ export function reviewChecks({ kind, base, incoming, result, report }, lastSynce
     weakenedMarks: weakenedMarks(saved, base, incoming, result, report),
     ...newProblems(base, final),
     lostConversions: lostConversions(base, incoming, result),
+    possibleDoubles: fresh(possibleDoubles(base), possibleDoubles(final)),
+    stranded: fresh(strandedEntries(base), strandedEntries(final)),
     // Not for a restore: the user picked those records.
     droppedAmounts: kind === 'restore' ? [] : droppedAmounts(base, incoming, result, lastSynced),
     ...(kind === 'restore' && { beforeOpening: fresh(entriesBeforeOpening(base), entriesBeforeOpening(final)) }),
