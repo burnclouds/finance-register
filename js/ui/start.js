@@ -198,13 +198,18 @@ export function startApp({ root, store, env, folder, save = download }) {
     const accountId = () => (/^#[ar]\//.test(env.location.hash) ? env.location.hash.slice(3) : '');
     // Which screen is beside the accounts: an account's ID, its reconciling ('#r/ID'), the budget, recurring, the bank import,
     // history, the budget setup, transfer matching, or ''.
-    const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup', '#match', '#payees', '#paychecks', '#categories'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
-      ? env.location.hash : accountId());
+    const wide = env.matchMedia?.('(min-width: 900px)');
+    const screenKey = () => {
+      if (env.location.hash === '' && wide?.matches) return '#budget';
+      return ['#budget', '#history', '#recurring', '#import', '#setup', '#match', '#payees', '#paychecks', '#categories'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
+      ? env.location.hash : accountId();
+    };
     const mine = app = {
       store,
       fileId: data.fileId,
       // Its register has gone: what finishes late records nothing.
       retire() {
+        wide?.removeEventListener?.('change', layoutChanged);
         mine.drafts.retire();
         mine.filters.retire();
         mine.failed.retire();
@@ -362,6 +367,10 @@ export function startApp({ root, store, env, folder, save = download }) {
         // The next write reads the data again, and says if it cannot.
       }
     };
+    function layoutChanged() {
+      if (env.location.hash === '') mine.refresh();
+    }
+    wide?.addEventListener?.('change', layoutChanged);
     env.onhashchange = () => mine.refresh();
 
     const repairs = (loaded.warnings ?? []).filter(w => !notRecordedThen(w)).map(w => (w.type === 'missingCollection'
