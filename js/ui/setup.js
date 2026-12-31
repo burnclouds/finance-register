@@ -944,7 +944,6 @@ export function setupScreen(app) {
             await write(removeExisting, { categoryId: line.categoryId, year: target, shown: line.existing },
               'Removing amounts…', () => 'Existing amounts removed.');
           })),
-        feedback(line.categoryId),
         check(`leave-${i}`, leftOut(line), 'Leave this out', on => set('leave', on)));
     }
     function summary(name, lines, line) {
@@ -985,6 +984,8 @@ export function setupScreen(app) {
               editor.querySelector('summary')?.focus();
             }));
           table.append(editor);
+          const result = feedback(line.categoryId);
+          if (result) table.append(result);
         }
       }
       table.append(el('strong', {}, summary(title + ' total', lines)));

@@ -172,6 +172,7 @@ export function importScreen(app) {
       && startingProfile(app.data(), state.institution, file.table);
     if (start?.remembered) {
       begin(start);
+      autoAccount();
       startOver();
     } else if (autoAccount()) startOver();
     else drawGate();
@@ -182,12 +183,14 @@ export function importScreen(app) {
     if (state.picked) return false;
     const rows = readRows();
     const statement = file?.format === 'ofx' ? file.statements[state.statement] : null;
+    const type = state.account.type ?? typeFromFile(statement?.accountType);
     const found = matchAccount(app.data(), {
-      institution: state.institution, type: state.account.type ?? typeFromFile(statement?.accountType),
+      institution: state.institution, type,
       rows: rows?.ok ? rows.rows : [], turned: rows?.ok && file.format === 'csv' && state.profile.amountCol ? turnedRows(rows.rows) : [],
     });
     const last = file && state.institution.trim() && app.lastImport.get(state.institution);
-    if (last && last !== found.id && accountList(app.data()).some(a => a.id === last && MONEY_TYPES.includes(a.type))) {
+    if (last && (!found.id || found.id === 'new') && accountList(app.data()).some(a =>
+      a.id === last && MONEY_TYPES.includes(a.type) && (!type || a.type === type))) {
       found.id = last;
       found.why = 'Last imported from this institution on this device.';
     }
