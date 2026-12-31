@@ -68,15 +68,6 @@ The window says what uses the line, and asks:
 
 **Unsaved changes** undoes the whole deletion at once. An entry you edit again after deleting keeps its own Undo. If another device had put an entry in the deleted line, merging brings the line back with that entry; delete it again.
 
-### How to merge two categories
-There is no separate merge button: deleting one category into another does it.
-
-1. On the **Budget** screen press **Delete** on the category you no longer want.
-2. Under **Move these to** choose the category to keep. It must be of the same kind, expense or income.
-3. Under **Its budget amounts** choose to add them to the new line.
-
-Its entries and the rest go to the category you kept. **Unsaved changes** undoes the whole merge at once.
-
 ## How to name and categorise payees
 Press **Payees** on the Budget screen for every payee, with its number of entries and total. **Search** looks in the names and in the text the bank wrote, so a check number or a part of a reference finds it. **Show entries** lists a payee's entries. Transfers and entries with no payee are not listed.
 
@@ -128,7 +119,7 @@ A **budget transfer** records that some of what was spent belongs to a different
 
 To make one: **+ New entry**, then **Budget transfer…**. Choose the account and date, the amount, **From category (will show less)**, **To category (will show more)** and, if you like, a note. A sentence shows the effect before you save: for $40.00 from Groceries to Dining out, “Dining out will show $40.00 more spent, and Groceries $40.00 less.” Between two income categories it says received instead of spent. A spending category and an income category cannot be mixed.
 
-What it is: one entry of $0.00 in the account, with two category lines. For spending categories the line of the **From** category is +$40.00 and the **To** line is -$40.00; for income categories the other way round. The account’s balance does not change. You can also type it yourself as a $0.00 entry split that way.
+What it is: one entry of $0.00 in the account, with two category lines. For spending categories the line of the **From** category is +$40.00 and the **To** line is -$40.00; for income categories the other way round. The account’s balance does not change.
 
 What counts it: the month view, history, the year review and next year’s budget all use the moved amounts. It appears in the register and in exports as **Budget transfer** with both categories. **Edit** opens the same window. It is on no bank statement, so it is not listed for reconciling, and it is never offered as a payee, a suggestion or a repeating payment.
 
@@ -137,8 +128,6 @@ How it differs:
 - A **transfer** moves money from one account to another, and has no category. A budget transfer moves no money.
 
 A $0.00 row in a bank file (some banks list card checks that way) may be offered as a match for a budget transfer. Choose **Add as new** or skip it.
-
-## Covering an overspent line
 
 ## How to cover an overspent line
 An overspent expense line has **Cover**. Choose any other expense category to take the money from, including a different top category. The amount starts at the shortfall. Covering is optional: a parent's total may still be in the black, and you can leave a line overspent and rebalance later.
@@ -183,7 +172,7 @@ If the new year already has amounts for a line, the list shows them. **Keep the 
 ## Saving and undoing budget changes
 Budget changes are saved, merged and listed under **Unsaved changes** like entries, and each can be undone. A **Cover** shows as one line, and undoing it restores both categories. Each cleared month amount has its own line, so undoing a yearly amount does not by itself bring back the months cleared with it.
 
-## The Categories screen
+## How to manage categories on the Categories screen
 **Categories**, at the top of the Budget screen, lists every category and subcategory with the number of entries and their total (and the total with subcategories). Totals are of the entries themselves (the Take-home reading), over all dates.
 
 ### Add, rename, move or delete a category

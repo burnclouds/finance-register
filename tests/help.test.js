@@ -36,6 +36,7 @@ test('every group has a topic, and every link in the help leads somewhere', () =
 
 test('the words someone would try find the right topic', () => {
   for (const [query, topic] of [
+    ['Transfer to…', 'budget-setup'], ['Categories screen', 'budget'], ['Money in and out are reversed', 'accounts'],
     ['atm cash', 'transfers'], ['budgetary transfer', 'budget-moves'], ['reconcile difference', 'reconcile'],
     ['import bank file', 'import'], ['quick save', 'saving'], ['paycheck', 'paychecks'], ['repeat', 'recurring'],
     ['petty cash', 'transfers'], ['merge categories', 'budget'], ['rename category', 'budget'],

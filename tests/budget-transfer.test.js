@@ -10,6 +10,7 @@ import { deleteCategory } from '../app/js/categorymanage.js';
 import { registerCsv } from '../app/js/csv.js';
 import { addCommand, blankForm, blankSplit, editCommand, formFromRow } from '../app/js/forms.js';
 import { figuresOf, historyRecords } from '../app/js/history.js';
+import { reversible, reverseAccount, turnedRecord } from '../app/js/reversal.js';
 import { planImport } from '../app/js/importing.js';
 import { payeeList } from '../app/js/payeegroups.js';
 import { reconcileView } from '../app/js/reconcile.js';
@@ -142,7 +143,7 @@ test('Undo takes it out, and it survives a merge', () => {
 
 // app/js/importing.js is owned by other work just now: a bank row of $0.00 can still be offered this entry. The fix
 // is one line where `standing` is built: skip a record for which `isBudgetTransfer` is true.
-test('a $0.00 bank row is not matched with it', { todo: 'needs a line in importing.js' }, () => {
+test('a $0.00 bank row is not matched with it', () => {
   const { data } = made(register());
   const [item] = ok(planImport(data, 'chk', [{ date: '2025-03-10', cents: 0, payee: 'Card check', fitid: 'z' }])).items;
   assert.equal(item.class, 'new');
@@ -221,4 +222,19 @@ test('it stays one when its two categories become one', () => {
   const merged = ok(deleteCategory(data, { id: 'food', to: 'dine' }, NOW)).data;
   assert.ok(isBudgetTransfer(merged.entries[0]));
   assert.deepEqual(reconcileView(merged, 'chk').rows, []);
+});
+
+test('turning a card leaves a budget transfer intact', () => {
+  const card = register();
+  card.accounts[0].type = 'credit';
+  const { data } = made(card);
+  const [move] = data.entries;
+  const before = structuredClone(move);
+  const next = ok(addEntry(data, { accountId: 'chk', date: '2025-03-11', payee: 'Shop',
+    amountCents: 250, categoryId: 'food' }, NOW)).data;
+  const { singles, shown } = reversible(next, 'chk');
+  assert.deepEqual(singles.map(r => r.amountCents), [250]);
+  const result = ok(reverseAccount(next, { accountId: 'chk', shown, entryIds: [singles[0].id] }, NOW));
+  assert.deepEqual(result.data.entries.find(r => r.id === move.id), before);
+  assert.deepEqual(turnedRecord(move, 'chk', { money: true }, NOW), before);
 });
