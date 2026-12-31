@@ -28,7 +28,7 @@ export function badDate(date) {
 
 // ---------------------------------------------------------------- names
 
-const folded = text => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const folded = text => String(text ?? '').trim().replace(/\s+/g, ' ').replace(/ ?: ?/g, ':').toLowerCase();
 
 // The ID of the one item that the text names, by full label first and then by name; '' if none or several.
 export function resolveName(list, text) {

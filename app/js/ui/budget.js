@@ -11,7 +11,7 @@ import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
 import { MONTHS, chartNodes, chartTables, chartTitle, entryNodes, entryTables, monthName } from './budgetchart.js';
 import { newCategory } from './category.js';
-import { editCategoryDialog } from './categoryedit.js';
+import { deleteCategoryDialog, editCategoryDialog } from './categoryedit.js';
 import { button, dialog, el, field, amountInput, select } from './dom.js';
 import { table } from './print.js';
 
@@ -463,10 +463,27 @@ export function budgetScreen(app) {
     el('p', {}, 'No budget yet. The guide builds one from a year of your bank files.'));
   const setupLeadButton = button('Set up a budget', openSetup, { class: 'button primary' });
   setupLead.append(setupLeadButton);
-  const addButton = button('Add category', async () => {
-    await newCategory(app, '');
+  // The floating button, in place of "New entry": a category, with an amount if one is typed, for what is on show.
+  async function addLine() {
+    const seen = charting ? charting.month : reviewing === null ? month : null;
+    const year = Number(seen?.slice(0, 4) ?? charting?.year ?? reviewing);
+    const amount = amountInput('amount');
+    const scope = select('scope', [...(seen ? [['month', `${monthName(seen)} only`]] : []),
+      ['monthly', `Each month of ${year}`], ['yearly', `All of ${year}`]], 'monthly');
+    await newCategory(app, '', 'expense', '', { reuse: false, line: {
+      fields: [field('Amount (optional)', amount), field('The amount is for', scope)],
+      build: category => {
+        const read = readBox(amount);
+        if (read.reason) return { reason: read.reason };
+        if (read.cents !== null && scope.value === 'monthly' && timesTwelve(read.cents) === null) {
+          return { reason: 'This amount is too large.' };
+        }
+        return { command: commands.addBudgetLine,
+          input: { category, cents: read.cents, scope: scope.value, month: seen, year } };
+      },
+    } });
     refresh();
-  }, { class: 'button small' });
+  }
   // Out of a month's entries to the chart, and out of the chart to the budget.
   const backButton = button('‹ Budget', () => {
     if (charting.month) {
@@ -486,7 +503,6 @@ export function budgetScreen(app) {
       backButton,
       reviewButton,
       setupButton,
-      addButton,
       el('a', { href: '#payees', class: 'button small' }, 'Payees'),
       printButton),
     el('div', { class: 'month-nav' }, previous, title, next),
@@ -563,11 +579,18 @@ export function budgetScreen(app) {
       await run();
       refocus(key);
     };
+    // Beside the name, on every line there is a category to change.
+    const label = categoryLabels(app.data()).get(row.id) ?? row.name;
+    const tools = !row.missing && !row.deleted && el('div', { class: 'line-tools' },
+      button('Edit', open(`edit:${row.id}`, () => editCategoryDialog(app, row.id)),
+        { class: 'button small', 'data-key': `edit:${row.id}`, 'aria-label': `Edit ${label}` }),
+      button('Delete', open(`edit:${row.id}`, () => deleteCategoryDialog(app, row.id)),
+        { class: 'button small danger', 'aria-label': `Delete ${label}` }));
     const source = sourceNote(row);
     return el('li', { class: `budget-row depth-${Math.min(row.depth, 3)}`, 'data-id': row.id },
       el('div', { class: 'budget-name' }, el('h4', {}, row.name),
         row.archived && el('span', { class: 'badge' }, 'Archived'),
-        row.deleted && el('span', { class: 'badge warn' }, 'Deleted')),
+        row.deleted && el('span', { class: 'badge warn' }, 'Deleted'), tools),
       source && el('p', { class: 'note' }, source),
       figures(row.kind, row.line),
       row.total && el('div', { class: 'subtotal' }, el('p', {}, `${row.name} with subcategories`),
@@ -579,8 +602,6 @@ export function budgetScreen(app) {
         button(row.source ? 'Change amount' : 'Set amount',
           open(`set:${row.id}`, () => setDialog(app, row.id, month)),
           { class: 'button small', 'data-key': `set:${row.id}`, 'aria-label': `Amount for ${row.name}` }),
-        button('Edit', open(`edit:${row.id}`, () => editCategoryDialog(app, row.id)),
-          { class: 'button small', 'data-key': `edit:${row.id}`, 'aria-label': `Edit ${row.name}` }),
         row.kind === 'expense' && el('label', { class: 'check' }, rollover, 'Carry over')));
   }
 
@@ -671,7 +692,6 @@ export function budgetScreen(app) {
     setupButton.hidden = !some || Boolean(charting);
     setupLead.hidden = some || Boolean(charting);
     backButton.hidden = !charting;
-    addButton.hidden = Boolean(charting);
     reviewButton.hidden = Boolean(charting);
     reviewButton.textContent = reviewing === null ? 'Year review' : 'Back to months';
     archivedLabel.hidden = reviewing !== null || Boolean(charting);
@@ -696,7 +716,7 @@ export function budgetScreen(app) {
     const part = (heading, rows, none) => [el('h3', {}, heading),
       rows.length ? el('ul', { class: 'budget-rows' }, rows.map(row => rowNode(row, view))) : el('p', { class: 'note' }, none)];
     body.replaceChildren(
-      ...part('Expenses', view.expense.rows, 'No expense categories yet. Add one with Add category.'),
+      ...part('Expenses', view.expense.rows, 'No expense categories yet. Add one with New budget line.'),
       el('div', { class: 'uncategorised' }, el('h3', {}, 'Uncategorised'),
         el('dl', { class: 'figures' }, figure('Money out', money(outCents)), figure('Money in', money(inCents))),
         el('p', { class: 'note' }, 'Money out is in total spending; money in is in total income.')),
@@ -774,5 +794,5 @@ export function budgetScreen(app) {
     };
   }
 
-  return { node, refresh, printView, pending: () => picks.size > 0, noteAdded: () => {} };
+  return { node, refresh, printView, addLine, pending: () => picks.size > 0, noteAdded: () => {} };
 }

@@ -15,7 +15,7 @@ import {
   makeCategory, manifest, rememberedFacts, unmatchTransfer,
 } from './schema.js';
 import { latestSplits, namer } from './suggest.js';
-import { categoryLabels, isReservedCategoryName, nameKey } from './view.js';
+import { categoryLabels, categoryTwin, isReservedCategoryName, nameKey, pathKey, placeCategory } from './view.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
 const spec = manifest.collections.entries;
@@ -221,14 +221,14 @@ const choosable = (data, live) => liveOf(data, 'categories', live)
 
 // The category the bank's word names: by its full label, else by a name only one has. Of the kind of the money first.
 function named(categories, labels, text, kind) {
-  const wanted = nameKey(text);
+  const wanted = pathKey(text);
   for (const list of [categories.filter(c => c.kind === kind), categories]) {
     for (const read of [c => labels.get(c.id), c => c.name]) {
-      const found = list.filter(c => nameKey(read(c)) === wanted);
+      const found = list.filter(c => pathKey(read(c)) === wanted);
       if (found.length === 1) return found[0].id;
     }
   }
-  return null;
+  return categoryTwin(categories, placeCategory(categories, { name: text }))?.id ?? null;
 }
 
 // {groups, reconciledLeftOut}, the largest total first. A group is {key, direction: 'out' | 'in', label, payees, ids,

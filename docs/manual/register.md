@@ -166,12 +166,12 @@ The balance is a quantity of Bitcoin, held in satoshis (100,000,000 to one BTC).
 - A Bitcoin account takes no ordinary entry, repeating item or bank file of its own. A payment app's file records its Bitcoin rows here (see [Import](import.md#a-payment-apps-export-cash-app-style)).
 
 ## Adding an entry
-Press **+ New entry**, at the bottom right of the accounts screen and of every account. A window opens over the page.
+Press **+ New entry**, at the bottom right of the accounts screen and of every account (on the Budget screen the button adds a [budget line](budget.md#categories) instead). A window opens over the page.
 
 - **Account** is required. It starts as the account on screen. With none on screen (or a closed one) it is the account you last added to on this device, if that is still open; otherwise choose one. Only open accounts are listed.
 - **Date:** type it, or step a day with − and +. It stays for the next entry.
 - **Payee:** matching earlier payees are offered. Choosing one fills in the category or split you last used for it, unless you have chosen your own. If you have also used another, it is offered as **Or: …**.
-- **Category:** type any part of the name, or choose **New…**.
+- **Category:** type any part of the name, or choose **New…**. **Parent: Child** typed there means **Child** under that parent; if it is already there, it is chosen rather than made again.
 - **Outflow** or **Inflow:** one of them. Simple sums work, such as `20-0.5+3`.
 - Press **Enter** or **Add entry**. The window stays open, empties and puts you back at the date, keeping the account, so you can type the next entry without waiting. It says what was added and where, and if your filters hide it. Pressing Enter on the empty form does nothing more.
 - **Close** or **Escape** closes the window (if a list of suggestions is open, the first **Escape** closes only the list). What you have typed is kept, with its account, and is there when you open it again, even from another account: check **Account** before you add. An empty window starts from the account on screen.

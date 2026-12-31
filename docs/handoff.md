@@ -2,6 +2,7 @@
 
 ## Open
 
+- [Category names, budget-line button, Edit and Delete](handoff/category-names-budget-lines-2026-12-31.md): built, all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Budget lines and payee groups](handoff/payees-budget-lines-2026-12-31.md): move and delete lines, payee screen with names, categories and rules; built in a worktree, all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Slice 15 transfer matching](handoff/slice-15-2026-12-30.md): matching screen, mark/unmark, other half not here; built, 1178 tests pass; not committed, not reviewed.
 - [Bitcoin in satoshis or BTC](handoff/bitcoin-units-2026-12-30.md): built; all test files pass; headless Chromium at 320 px. Not committed, not reviewed.

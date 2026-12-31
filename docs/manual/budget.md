@@ -46,12 +46,18 @@ If some months of that year have amounts of their own, they are listed, and you 
 A yearly amount is for its own year only; it does not continue into the next.
 
 ## Categories
-**Add category** adds a category, or a subcategory when you choose **Inside**. **Edit** on a line lets you:
+On the Budget screen, its year review and its charts, the button at the bottom right is **+ New budget line** (it does not add an entry; go back to the accounts for that). It adds a category, or a subcategory when you choose **Inside**, with an amount if you type one: for the month on show only, for every month of the year, or for the whole year.
+
+A name written **Parent: Child** means **Child** under the existing **Parent**, whatever the capitals. A parent's name is never repeated, and a category that is already there is not made a second time. A colon that names no category is kept as typed.
+
+Every line has **Edit** and **Delete** beside its name, archived ones too when **Show archived** is ticked. **Delete** asks where things go before anything is removed. **Edit** lets you:
 
 - rename it, or mark it **Archived** (not offered for new entries; entries already in it stay, and **Show archived** lists it again). **Transfer** cannot be used as a name;
 - move it: choose another line under **Inside**, or **None (top level)**. It must stay expense or income, and cannot go under its own subcategory;
 - **Add subcategory**;
-- **Delete…** it.
+- **Delete…** it, as with **Delete** on the line.
+
+If a line shows its parent twice (such as **Home: Home: Water**), press **Edit**, change **Name** to the last part only, and press **Update**. If that name is already there under the same parent, use **Delete** on the doubled line instead and move its things to the other one.
 
 ### Deleting a line
 The window says what uses the line, and asks:

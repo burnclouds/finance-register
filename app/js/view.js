@@ -291,6 +291,81 @@ export const isReservedCategoryName = name => String(name ?? '').normalize('NFKC
 // What makes two names the same: case and outer spaces do not count.
 export const nameKey = name => String(name ?? '').normalize('NFC').trim().toLowerCase();
 
+// A category's text with the spacing round its colons made even, for comparing.
+export const pathKey = name => nameKey(name).replace(/\s+/g, ' ').replace(/ ?: ?/g, ':');
+
+// What follows "prefix:" at the start of `name`, whatever the capitals and spacing, or null.
+function after(name, prefix) {
+  const wanted = String(prefix ?? '').normalize('NFC').trim().split(/(\s*:\s*|\s+)/).filter(Boolean)
+    .map(part => (part.includes(':') ? '\\s*:\\s*' : /^\s+$/.test(part) ? '\\s+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  const found = new RegExp(`^\\s*${wanted.join('')}\\s*:\\s*`, 'iu').exec(name);
+  return found && name.slice(found[0].length);
+}
+
+// `name` without the parent's name, or its whole label, in front of it, however often.
+export function withoutParent(categories, name, parentId) {
+  const parent = categories.find(c => c.id === parentId);
+  let rest = String(name).normalize('NFC').trim();
+  if (!parent) return rest;
+  const prefixes = [categoryLabels({ categories }).get(parentId), parent.name];
+  for (let found = 0; found !== null;) {
+    found = prefixes.map(prefix => after(rest, prefix)).find(next => next !== null) ?? null;
+    if (found !== null) rest = found;
+  }
+  return rest;
+}
+
+// Where a category typed as `name` goes, among the live `categories`: {name, parentId, repeats}. "Parent: Child" is
+// Child under Parent. A chosen `parentId` is only ever gone further down from. `id` is the category being renamed,
+// which cannot go under itself. A colon that names no category stays. `repeats`: nothing is left but the parent's name.
+export function placeCategory(categories, { name, parentId = '', id }) {
+  const labels = categoryLabels({ categories });
+  const own = new Set(id === undefined ? [] : [id]);
+  for (let size = -1; size !== own.size;) {
+    size = own.size;
+    for (const c of categories) if (own.has(c.parentId)) own.add(c.id);
+  }
+  const others = categories.filter(c => !own.has(c.id));
+  let text = String(name).normalize('NFC').trim();
+  let parent = parentId || '';
+  if (!parent) {
+    const longest = read => others.filter(c => after(text, read(c)) !== null)
+      .sort((a, b) => read(b).length - read(a).length || Boolean(a.archived) - Boolean(b.archived))[0];
+    const only = c => others.filter(one => pathKey(one.name) === pathKey(c.name)).length === 1;
+    const full = longest(c => labels.get(c.id));
+    const bare = full ? null : longest(c => c.name);
+    const found = full ?? (bare && only(bare) ? bare : null);
+    if (found) {
+      parent = found.id;
+      text = after(text, full ? labels.get(found.id) : found.name);
+    }
+  }
+  for (let going = Boolean(parent); going;) {
+    text = withoutParent(categories, text, parent);
+    const child = others.find(c => c.parentId === parent && after(text, c.name) !== null);
+    going = Boolean(child);
+    if (child) {
+      parent = child.id;
+      text = after(text, child.name);
+    }
+  }
+  const above = others.find(c => c.id === parent);
+  const repeats = Boolean(above) && [above.name, labels.get(above.id)].map(pathKey).concat('').includes(pathKey(text));
+  return { name: text, parentId: parent, repeats };
+}
+
+// The live category that a `name` under `parentId` would be a second one of, or undefined. One stored with its
+// parent's name in front counts as the one without.
+export function categoryTwin(categories, { name, parentId = '', id }) {
+  const others = categories.filter(c => c.id !== id);
+  const siblings = others.filter(c => (c.parentId || '') === (parentId || ''));
+  const wanted = pathKey(name);
+  const labels = categoryLabels({ categories });
+  return siblings.find(c => pathKey(c.name) === wanted)
+    ?? siblings.find(c => pathKey(withoutParent(categories, c.name, parentId)) === wanted)
+    ?? (parentId ? others.find(c => pathKey(labels.get(c.id)) === pathKey(`${labels.get(parentId)}: ${name}`)) : undefined);
+}
+
 // Names held by more than one live account, or category under one parent: [{collection, name, ids}]. The commands
 // refuse these, but a merge of two devices can still produce them.
 export function duplicateNames(data, live = liveIds(data, manifest)) {

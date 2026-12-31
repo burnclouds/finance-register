@@ -227,6 +227,8 @@ export function startApp({ root, store, env, folder, save = download }) {
       hash: () => env.location.hash,
       // Whether a change written now could be undone.
       canUndo: async () => (await saving.changes()).canUndo === true,
+      // The floating button on the Budget screen.
+      addLine: () => current?.addLine?.(),
       // The month the budget screen is asked to show.
       budgetAsked: null,
       calculators: openCalculatorState({ store, fileId: data.fileId }),
