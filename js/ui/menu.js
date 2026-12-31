@@ -1,6 +1,7 @@
 // The File menu, and handing a file to the browser.
 
 import { button, el } from './dom.js';
+import { helpLink } from './helplink.js';
 
 // The text as a file.
 export function download(text, name, type = 'application/json') {
@@ -83,6 +84,8 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     restoreItem,
     driveGroup,
     el('div', { class: 'menu-tools', role: 'group', 'aria-label': 'Tools' }, importItem),
+    // A link, so that it stays usable while something is being saved.
+    helpLink('Help', { class: 'button' }),
     !pickers && el('p', { class: 'note' },
       'Quick Save downloads a dated file. On another device, or after working elsewhere, open the newest file first.'),
     el('p', { class: 'note' },

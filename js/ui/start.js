@@ -18,6 +18,8 @@ import { paychecksScreen } from './paychecks.js';
 import { calculatorsButton } from './calculators.js';
 import { button, el } from './dom.js';
 import { failedPane } from './failed.js';
+import { helpHref } from '../helplinks.js';
+import { helpLink } from './helplink.js';
 import { historyScreen } from './history.js';
 import { importScreen } from './importing.js';
 import { createGateway } from './gateway.js';
@@ -40,7 +42,8 @@ export function startApp({ root, store, env, folder, save = download }) {
   const head = (...more) => el('header', { class: 'top' }, el('h1', {}, 'Finance Register'), ...more);
   const message = (title, ...body) => {
     version.reset();
-    root.replaceChildren(head(), update, el('main', { class: 'message' }, el('h2', {}, title), ...body, version.node));
+    root.replaceChildren(head(), update, el('main', { class: 'message' }, el('h2', {}, title), ...body,
+      el('p', {}, helpLink('Help', { class: 'button' })), version.node));
   };
 
   // What is on show: 'first', 'screens', 'unreadable' or nothing.
@@ -333,6 +336,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       accounts.refresh();
       failed.refresh();
       mine.entry.refresh();
+      help.setAttribute('href', helpHref(screen ? id : ''));
       // Last, when the page has its full height. On the first draw the browser's own restoring is left alone.
       if (changed && screen && drawn) env.scrollTo?.(0, scrolled.get(id) ?? 0);
       if (changed) screen?.shown?.();
@@ -363,7 +367,8 @@ export function startApp({ root, store, env, folder, save = download }) {
       ? `The stored data was missing its list of ${w.collection}; it reads as empty.` : w.message ?? w.type));
     const keeping = keepingNotice(env.navigator?.storage);
     const { buttons, bar } = ui.controls(calculatorsButton(mine));
-    root.replaceChildren(head(buttons), update, bar, keeping, marks, ui.said, failed.node, mine.entry.button, main);
+    const help = helpLink('?', { class: 'button help-link', 'aria-label': 'Help on this screen' });
+    root.replaceChildren(head(help, buttons), update, bar, keeping, marks, ui.said, failed.node, mine.entry.button, main);
     tell(repairs);
     mine.refresh();
     return ui.start();
