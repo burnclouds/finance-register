@@ -16,7 +16,7 @@ const app = new URL('../app/', import.meta.url);
 const source = readFileSync(new URL('sw.js', app), 'utf8');
 const SCOPE = 'https://example.test/finance/';
 // Served with the app but never asked for by the page.
-const NOT_SHIPPED = ['sw.js', 'drive-config.json', 'kit/KIT_HASH', 'kit/KIT_VERSION', 'kit/help-build.mjs'];
+const NOT_SHIPPED = ['sw.js', 'drive-config.json', 'kit/KIT_HASH', 'kit/KIT_VERSION', 'kit/help-build.mjs', 'kit/sw-stamp.mjs', 'kit/sw-template.js'];
 
 const walk = dir => readdirSync(new URL(dir, app)).flatMap(name => {
   const path = `${dir}${name}`;

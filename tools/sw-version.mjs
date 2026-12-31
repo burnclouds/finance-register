@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 
 const app = new URL('../app/', import.meta.url);
 // Served with the app but never asked for by the page. tests/sw.test.js holds the same list.
-const NOT_SHIPPED = ['sw.js', 'drive-config.json', 'kit/KIT_HASH', 'kit/KIT_VERSION', 'kit/help-build.mjs'];
+const NOT_SHIPPED = ['sw.js', 'drive-config.json', 'kit/KIT_HASH', 'kit/KIT_VERSION', 'kit/help-build.mjs', 'kit/sw-stamp.mjs', 'kit/sw-template.js'];
 
 // Holds the version itself, so it is listed but left out of what the version is made from.
 const UNHASHED = 'js/build.js';
