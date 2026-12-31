@@ -19,7 +19,9 @@ export function clearKept(folder, names = ['localStorage', 'sessionStorage']) {
       const storage = globalThis[name];
       const keys = [];
       for (let i = 0; i < storage.length; i += 1) keys.push(storage.key(i));
-      for (const key of keys) if (key.startsWith(prefix(folder))) storage.removeItem(key);
+      for (const key of keys) {
+        if (key.startsWith(prefix(folder)) || key.startsWith('register:last-import:')) storage.removeItem(key);
+      }
     } catch {
       all = false;
     }

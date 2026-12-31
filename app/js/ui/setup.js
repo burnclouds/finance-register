@@ -217,6 +217,13 @@ export function setupScreen(app) {
 
   const accountName = id => app.data().accounts.find(a => a.id === id)?.name ?? 'a missing account';
 
+  function matchingMessage(target, text) {
+    target.textContent = text;
+    if (state.step !== 'transfers') return;
+    action = 'matching';
+    queueMicrotask(() => target.scrollIntoView?.({ block: 'nearest' }));
+  }
+
   const matching = transferMatching(app, {
     held: () => state,
     keep,
@@ -225,13 +232,16 @@ export function setupScreen(app) {
       return write(...args);
     },
     redraw: bankChanged,
-    say: text => { notice.textContent = text; },
-    fail: text => { problem.textContent = text; },
+    say: text => matchingMessage(notice, text),
+    fail: text => matchingMessage(problem, text),
     undoNote: undoNotes(app, { transfers: true }),
   });
 
-  const transferStep = () => [el('h3', {}, '2. Mark transfers'), ...matching(year()), feedback('matching'),
-    el('div', { class: 'actions' }, nextButton('payees'))];
+  const transferStep = () => {
+    action = 'matching';
+    return [el('h3', {}, '2. Mark transfers'), ...matching(year(), feedback('matching')),
+      el('div', { class: 'actions' }, nextButton('payees'))];
+  };
 
   // ---- 3: categories
 
@@ -655,14 +665,17 @@ export function setupScreen(app) {
     drawList();
     drawBars();
     drawBatches();
-    return [bank.panel({ year: year(), write, released: state.bankReleased, returnToPayee: id => {
+    return [bank.panel({ year: year(), write: (...args) => {
+      action = 'bank';
+      return write(...args);
+    }, released: state.bankReleased, returnToPayee: id => {
       (state.bankReleased ??= {})[id] = true;
       keep();
       bankChanged();
     }, change: snapshot => {
       state.bank = snapshot;
       keep();
-    } }), el('h3', {}, '3. Categorise by payee'),
+    } }), feedback('bank'), el('h3', {}, '3. Categorise by payee'),
       starterPart(), feedback('starter'),
       note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. A choice '
         + 'on a card is written when you press Categorise; Set category… for ticked entries writes at once.'),
@@ -992,6 +1005,7 @@ export function setupScreen(app) {
     }
     drawTotal();
     const uncategorised = found.uncategorised;
+    budgetFeedback = el('div', {}, feedback('budget'));
     parts.push(
       ...(found.lines.length ? [table] : [el('p', {}, 'No categorised money to propose from. Categorise first.')]),
       (uncategorised.outCents !== 0 || uncategorised.inCents !== 0) && el('p', { class: 'problem' },
@@ -999,14 +1013,15 @@ export function setupScreen(app) {
       found.leftOut.length > 0 && el('details', {}, el('summary', {}, `Not proposed: ${found.leftOut.length}`), el('ul', { class: 'overrides' },
         found.leftOut.map(one => el('li', {}, `${one.label}: ${one.why}${one.actualCents === null ? '' : ` (${money(one.actualCents)})`}.`)))),
       ...(found.lines.length ? [total, undoNote('Each amount is undone on its own.'),
-        el('div', { class: 'actions' }, submit), feedback('budget')] : []));
+        el('div', { class: 'actions' }, submit), budgetFeedback] : []));
     return parts;
   }
 
+  let budgetFeedback;
   async function writeBudget(found, mode, target) {
     if (action !== 'budget') {
       action = 'budget';
-      draw();
+      budgetFeedback.append(messages);
     }
     const labels = [];
     const items = [];

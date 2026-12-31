@@ -698,3 +698,12 @@ test('storage that refuses is reported', () => {
   globalThis.sessionStorage = storage([]);
   assert.equal(clearKept('/t/'), false);
 });
+
+test('Remove data clears legacy import keys before a register opens', () => {
+  for (const name of ['localStorage', 'sessionStorage']) {
+    globalThis[name] = storage([['register:last-import:a', '1'], ['register:last-import:b', '2'], ['other', '3']]);
+  }
+  assert.ok(clearKept('/t/'));
+  assert.deepEqual(localStorage.keys(), ['other']);
+  assert.deepEqual(sessionStorage.keys(), ['other']);
+});

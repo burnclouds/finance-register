@@ -386,7 +386,7 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
         button('Bring back', () => setAside(row.back), { class: 'button small', name: `back-${i}` })))));
   }
 
-  function parts(year) {
+  function parts(year, feedback = false) {
     const data = found(year);
     if (data.stale.length) {
       for (const id of data.stale) delete held().picks[id];
@@ -451,6 +451,7 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
       nothing ? el('p', {}, year === undefined ? 'Nothing left to match.' : `Nothing left to match in ${year}.`)
         : el('p', { class: 'match-counts' }, `${counts.likely} likely, ${counts.check} to check, ${counts.unmatched} unmatched.`),
       data.cards.length > 0 && el('div', { class: 'actions' }, all),
+      feedback,
       ...drawn.cards,
       drawn.loose.length > 0 && el('h4', {}, 'Looks like a transfer, unmatched'),
       data.loose.length > 1 && batch,

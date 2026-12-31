@@ -387,3 +387,60 @@ test('removing the displayed year clears its overrides only after confirmation',
   assert.equal(live(await s.data(), 'annualBudgets').length, 0);
   assert.equal(live(await s.data(), 'budgetMonths').length, 0);
 });
+
+test('matching feedback follows the matching buttons', async () => {
+  const s = await page();
+  await step(s, 'transfers');
+  assert.match(text(s), /1 likely, 0 to check, 0 unmatched/);
+  assert.match(text(s), /You can take this back with Unmark, under Marked transfers/);
+  await press(action(s, 'pair'));
+  assert.match(document.querySelector('dialog[open]').textContent, /Payee "Transfer in"/);
+  await confirm();
+  assert.match(s.root.querySelector('.notice').textContent, /1 transfer marked/);
+  assert.match(text(s), /1 transfer marked.*Marked transfers/s);
+});
+
+test('bank feedback follows the panel', async () => {
+  const s = await page({ prepare: async ({ ok, ids }) => {
+    for (const payee of ['Invented Cinema', 'Invented Radio']) {
+      await ok((data, input, at) => R.made(data, 'entries', () => S.makeEntry({
+        accountId: ids.checking, date: '2026-01-02', payee, amountCents: -340, bankCategory: 'Media',
+      }, at)), {});
+    }
+  } });
+  await step(s, 'payees');
+  assert.equal(named('bank-choice'), null);
+  await press(buttonNamed(s.root, 'Media · 2Choose…'));
+  assert.ok(document.querySelector('dialog[open]'));
+  named('bank-choice').value = s.ids.food;
+  named('bank-choice').fire('change');
+  await press(buttonNamed(s.root, 'Preview changes'));
+  await press(buttonNamed(s.root, 'Confirm categories'));
+  assert.match(text(s), /Undo bank categories.*Categories applied.*3. Categorise by payee/s);
+});
+
+test('writing keeps the editor open until confirmation and redraws once', async () => {
+  const s = await page({ prepare: async ({ ok, ids }) => {
+    await ok(R.setYearBudget, { categoryId: ids.food, year: 2027, cents: 12300 });
+    await ok(R.setMonthBudget, { categoryId: ids.food, month: '2027-04', cents: 456 });
+  } });
+  await step(s, 'budget');
+  assert.match(s.root.querySelector('.proposal-table').textContent,
+    /Existing 2027.*123\.00.*4\.56/);
+  await press(buttonNamed(s.root, "Remove next year's existing amount"));
+  assert.equal(live(await s.data(), 'annualBudgets').length, 1);
+  await answer('Remove');
+  const editor = s.root.querySelector('.proposal-table').querySelector('details');
+  editor.open = true;
+  const body = s.root.querySelector('.setup-body');
+  const replace = body.replaceChildren.bind(body);
+  let draws = 0;
+  body.replaceChildren = (...parts) => {
+    draws += 1;
+    replace(...parts);
+  };
+  await press(action(s, 'write'));
+  assert.ok(body.contains(editor) && editor.open);
+  await confirm();
+  assert.equal(draws, 1);
+});
