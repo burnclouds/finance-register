@@ -7,6 +7,11 @@
 - [Header help moved into File, Tools](handoff/help-screen-2026-12-31.md) (2026-12-31; built in worktree `help-menu`, help and import-screen tests pass; not committed, not merged, phone check not done). The per-screen `?` link is gone.
 - [Phone layout check from owner screenshots](handoff/phone-layout-2026-12-31.md) (2026-12-31; fixes committed in 59d2d7f and on main; full sweep 1547 pass; copied to the static site as e6032d5441ec. Browser check on the import form and header with a register open not done).
 - [Debt payoff](handoff/debt-payoff-2026-12-31.md) covers calculator comparisons, device inputs and verification.
+- [Slice 17 owner feedback](handoff/slice-17-feedback-2026-12-31.md) covers repeating dates, transfer review and Accounts navigation.
+
+- [Slice 17 suggestions and budget summary](handoff/slice-17-summary-2026-12-31.md) covers device precedence, register votes, proposed totals and remaining checks.
+
+- [Slice 17 tasks 1 and 2](handoff/slice-17-task1-2-2026-12-31.md) covers bank categories in the guide and single-file import, device choices, grouped Undo, tests and browser limits.
 - [Release 2 merge checks](handoff/release-2-merge-2026-12-31.md) covers import matching, card reversal, manual and help.
 - [Card signs the wrong way round](handoff/flip-card-signs-2026-12-31.md): **Money in and out are reversed** on cards and loans, and Invert chosen by itself for card CSVs; built in a worktree, 68 related test files pass (full sweep not run), headless Chromium at 320 px. Not committed, not reviewed.
 - [categories-budget-transfer-2026-12-31](handoff/categories-budget-transfer-2026-12-31.md): budget transfers, Categories screen (merge, split, undo), "Select this group". Not committed or reviewed; one import-matching line still to add.

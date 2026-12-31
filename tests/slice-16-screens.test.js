@@ -183,7 +183,7 @@ test('never a transfer shows what it covers, from the matching screen, and can b
     await ids.ok(R.addEntry, { accountId: sav, date: '2026-03-02', amountCents: -5000, payee: 'Transfer to checking' });
     await ids.ok(R.addEntry, { accountId: ids.chk, date: '2026-03-02', amountCents: 5000, payee: 'ZELLE FROM PAT SMITH 12345' });
   });
-  const buttons = all(s.root, 'button').filter(b => b.textContent === 'Never a transfer');
+  const buttons = all(s.root, 'button').filter(b => b.textContent === 'Never for this payee');
   assert.equal(buttons.length, 2);
   click(buttons[1]);
   await settle(() => top());

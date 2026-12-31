@@ -412,14 +412,14 @@ export function accountsPane(app) {
     refresh();
   });
   const node = el('nav', { class: 'accounts', 'aria-label': 'Accounts' },
-    el('div', { class: 'pane-head' }, el('h2', {}, 'Accounts'),
-      button('Add account', () => accountDialog(app), { class: 'button primary' })),
     el('div', { class: 'actions' }, button('Budget', () => { location.hash = '#budget'; }),
       button('History', () => { location.hash = '#history'; }),
       button('Debt payoff', () => openPayoff(app)),
       button('Recurring', () => { location.hash = '#recurring'; }),
       button('Match transfers', () => { location.hash = '#match'; }),
       button('Paychecks', () => { location.hash = '#paychecks'; })),
+    el('div', { class: 'pane-head' }, el('h2', {}, 'Accounts'),
+      button('Add account', () => accountDialog(app), { class: 'button primary' })),
     importFirst, setup,
     list, closedSlot,
     el('label', { class: 'check' }, closed, 'Show closed'),

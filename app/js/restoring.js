@@ -40,7 +40,9 @@ export function restoreRows(differences) {
     else if (contents(collection, current) !== contents(collection, backup)) kind = 'changed';
     if (kind) {
       rows.push({
-        key: JSON.stringify([collection, id]), collection, id, kind, selectable: kind !== 'gone', current, backup,
+        key: JSON.stringify([collection, id]), collection, id,
+        kind: (kind === 'deleted' && current.convertedTo) || (kind === 'gone' && backup.convertedTo) ? 'paired' : kind,
+        selectable: kind !== 'gone', current, backup,
       });
     } else quiet += 1;
   }

@@ -201,6 +201,7 @@ export function startApp({ root, store, env, folder, save = download }) {
     const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup', '#match', '#payees', '#paychecks', '#categories'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
       ? env.location.hash : accountId());
     const mine = app = {
+      store,
       fileId: data.fileId,
       // Its register has gone: what finishes late records nothing.
       retire() {

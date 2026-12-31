@@ -577,3 +577,25 @@ test('a payee that differs only in numbering may be the time, the one as written
   const exact = await typed(s, { date: '2026-01-03', payee: 'NETFLIX.COM 4471029', amountCents: -5000 });
   assert.equal(due(await s.data())[0].match.id, exact);
 });
+
+test('skip overdue verifies the list and keeps today and future dates', async () => {
+  const s = await setup();
+  const id = await s.add();
+  const today = '2026-03-01';
+  const shown = E.queue(await s.data(), today).due.filter(one => one.date < today)
+    .map(one => [id, one.key, C.ruleToken(one.rule)]);
+  const result = await s.ok(C.skipOverdue, { today, shown, ruleId: id });
+  assert.deepEqual(keys(E.queue(await s.data(), today).due), [today]);
+  assert.equal(await s.balance(), 100000);
+  assert.equal((await s.run(C.skipOverdue, { today, shown })).ok, false);
+  await s.ok(C.undoOverdue, result.undo);
+  assert.equal(E.queue(await s.data(), today).due.length, 3);
+});
+
+test('an exact imported occurrence consumes only its own date', async () => {
+  const s = await setup();
+  await s.add();
+  const data = await s.data();
+  data.entries.push({ ...s.template, id: 'invented-import', date: '2026-02-01', imports: [{ id: 'example' }] });
+  assert.deepEqual(keys(E.queue(data, TODAY).due), ['2026-01-01', '2026-03-01']);
+});

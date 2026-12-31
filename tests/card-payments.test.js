@@ -185,7 +185,7 @@ test('a pair said not to be a transfer is not offered again', async () => {
   }
   const s = await setupPayees(data);
   await press(named('step-transfers'));
-  await press(buttonNamed(s.root, 'Not a transfer'));
+  await press(buttonNamed(s.root, 'Not this pair'));
   await press(named('step-payees'));
   assert.equal(marks(s).length, 0);
 });

@@ -3,13 +3,14 @@
 // `run` of register.js, one change each.
 
 import { editRecord, effectiveMark, liveIds, selfLive, setMark, unionOrder } from '../kit/merge.js';
-import { compare } from '../kit/records.js';
-import { budgetOverrides, budgetView, countedRecords, readingOf } from './budget.js';
+import { canonical, compare } from '../kit/records.js';
+import { budgetOverrides, budgetView, countedParts, countedRecords, readingOf } from './budget.js';
 import { choosable, named } from './learned.js';
 import { neverTransfer } from './nottransfers.js';
-import { addDays, liveRules, occurrences } from './recurring.js';
+import { cardLook } from './carddirection.js';
+import { addDays, liveRules, occurrences, preview } from './recurring.js';
 import { saveRule } from './recurringcommands.js';
-import { setYearBudgets } from './register.js';
+import { setYearBudget, setYearBudgets } from './register.js';
 import { newProblems } from './review.js';
 import { payeeGroupKey } from './payees.js';
 import {
@@ -47,7 +48,10 @@ export function ends(data, live, { withLinked = false } = {}) {
       && (withLinked || r.paycheckId === undefined));
 }
 
-const opposite = (out, into) => out.amountCents < 0 && into.amountCents === -out.amountCents
+export const reward = r => /\b(rewards?|cash\s*back)\b/i.test([r.payee, r.memo, r.bankCategory].join(' '));
+export const merchantPayment = r => /\b(cash app|venmo|paypal)\b.*\btransfer to \S/i.test([r.payee, r.memo].join(' '));
+
+const opposite = (out, into) => !reward(out) && !reward(into) && out.amountCents < 0 && into.amountCents === -out.amountCents
   && out.accountId !== into.accountId;
 export const possiblePair = (out, into) => opposite(out, into) && daysApart(out.date, into.date) <= PAIR_DAYS;
 
@@ -225,10 +229,10 @@ const uncategorised = (data, live) => liveOf(data, 'entries', live)
 
 // {groups, reconciledLeftOut}, the largest total first. A group is {key, direction: 'out' | 'in', label, payees, ids,
 // count, totalCents, bankCategory: {name, count, categoryId} | null, lastCategoryId}. Money in and out are apart.
-export function payeeGroups(data, { year } = {}) {
+export function payeeGroups(data, { year, omit } = {}) {
   const live = liveIds(data, manifest);
   const name = namer(data, live);
-  const all = uncategorised(data, live).filter(r => inYear(r, year));
+  const all = uncategorised(data, live).filter(r => inYear(r, year) && !omit?.has(r.id));
   const found = new Map();
   for (const record of all.filter(r => !reconciled(r))) {
     const payee = record.payee ?? '';
@@ -501,7 +505,7 @@ function coveringRule(data, rules, name, one) {
 // yearlyCents, firstDate, lastDate, nextDate, stopped, coveredBy, unavailable, maybeTransfer, preselect, accountId,
 // categoryId, ids, template, pattern}. Amounts are positive but for the template's. `cents` is the last amount, or
 // the middle one where it varies. `stopped`: the account's entries go on well past when the next was due.
-export function recurringPayments(data) {
+export function recurringPayments(data, today) {
   const live = liveIds(data, manifest);
   const { found, name } = payeeSeries(data, live);
   const rules = liveRules(data);
@@ -528,7 +532,11 @@ export function recurringPayments(data) {
       && last.splits.every(s => usable.has(s.categoryId)) ? structuredClone(last.splits)
       : categoryId ? [{ categoryId, amountCents: sign * cents, memo: '' }] : [];
     const pattern = nextPattern(schedule, records.map(r => r.date));
-    const stopped = dayNumber(ends.get(last.accountId)) - dayNumber(last.date) > schedule.days * 1.5 + schedule.slack;
+    const reversed = account?.type === 'credit' && sign > 0
+      && cardLook(records.map(r => ({ ...r, cents: r.amountCents }))) === 'reversed';
+    const through = today && today > ends.get(last.accountId) ? today : ends.get(last.accountId);
+    const stopped = dayNumber(through) - dayNumber(last.date) > schedule.days * 1.5 + schedule.slack;
+    if (today && pattern.anchorDate < today) pattern.anchorDate = preview(pattern, today, 1)[0];
     const coveredBy = coveringRule(data, rules, name, one)?.id ?? null;
     const unavailable = !account || !live.get('accounts').has(last.accountId) || account.status === 'closed';
     const certain = records.length >= 3;
@@ -541,7 +549,7 @@ export function recurringPayments(data) {
       },
       yearlyCents: exact(BigInt(cents) * BigInt(schedule.perYear)),
       firstDate: records[0].date, lastDate: last.date, nextDate: pattern.anchorDate, stopped, coveredBy, unavailable,
-      maybeTransfer, preselect: certain && !stopped && !coveredBy && !unavailable && !maybeTransfer,
+      maybeTransfer, reversed, preselect: !reversed && certain && !stopped && !coveredBy && !unavailable && !maybeTransfer,
       accountId: last.accountId, categoryId, ids: records.map(r => r.id),
       template: {
         type: 'entry', accountId: last.accountId, payee: last.payee, memo: '', amountCents: sign * cents, splits,
@@ -561,7 +569,8 @@ export function addRecurringRules(data, { items, today }, now) {
   const covered = [];
   for (const { key, nextDate, amountCents } of items) {
     const one = found.get(key);
-    if (!one || one.nextDate !== nextDate) {
+    const first = one && today && one.nextDate < today ? preview(one.pattern, today, 1)[0] : one?.nextDate;
+    if (!first || (nextDate !== one.nextDate && nextDate !== first)) {
       return refused('changed', 'The payments have changed since they were listed. Look at them again.', { key });
     }
     if (one.coveredBy) {
@@ -577,7 +586,8 @@ export function addRecurringRules(data, { items, today }, now) {
       if (template.splits.length > 1) return refused('has-splits', 'This one is split; keep its amount.', { key });
       template = { ...template, amountCents: signed, splits: template.splits.map(s => ({ ...s, amountCents: signed })) };
     }
-    const result = saveRule(next, { template, pattern: one.pattern, today }, now);
+    const pattern = { ...one.pattern, anchorDate: first };
+    const result = saveRule(next, { template, pattern, today }, now);
     if (!result.ok) return { ...result, key };
     next = result.data;
     added.push(result.id);
@@ -735,4 +745,28 @@ export function writeProposals(data, { year, items }, now) {
   const result = setYearBudgets(data, { year, items: writing }, now);
   if (!result.ok) return result;
   return { ok: true, data: result.data, set: writing.map(one => one.categoryId), kept };
+}
+
+export function removeExisting(data, { categoryId, year, shown }, now) {
+  const held = existing(data, liveIds(data, manifest), categoryId, year);
+  if (canonical(held) !== canonical(shown)) {
+    return refused('changed-elsewhere', 'The budget changed. Review the amounts again.');
+  }
+  return setYearBudget(data, { categoryId, year, cents: null, clear: true, overrides: held.months }, now);
+}
+
+export function suspectCards(data, year) {
+  const live = liveIds(data, manifest);
+  const expenses = new Set(liveOf(data, 'categories', live).filter(c => c.kind === 'expense').map(c => c.id));
+  const cards = liveOf(data, 'accounts', live).filter(a => a.type === 'credit');
+  const totals = new Map(cards.map(a => [a.id, 0n]));
+  for (const entry of liveOf(data, 'entries', live)) {
+    if (!totals.has(entry.accountId) || entry.type !== 'entry' || !entry.date.startsWith(year + '-')) continue;
+    for (const part of countedParts(entry)) {
+      if (expenses.has(part.categoryId)) {
+        totals.set(entry.accountId, totals.get(entry.accountId) + BigInt(part.cents));
+      }
+    }
+  }
+  return cards.filter(a => totals.get(a.id) > 0n);
 }

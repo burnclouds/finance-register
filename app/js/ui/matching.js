@@ -8,6 +8,7 @@ import { addOtherHalf, applyPairs, joinOtherHalf, unmarkTransfer } from '../setu
 import { transferBoard } from '../transfers.js';
 import { accountList } from '../view.js';
 import { balanceText, droppedLines, money } from '../wording.js';
+import { setCategoryDialog } from './bulkcategory.js';
 import { button, dialog, el, field, input, select } from './dom.js';
 import { matchCards } from './matchboard.js';
 import { notTransferList, removeNotTransfer } from '../nottransfers.js';
@@ -393,10 +394,14 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
       say('A choice you made is no longer possible, as an entry changed. Look again.');
     }
     const { counts } = data;
+    const selected = new Set();
+    const dismiss = ids => setAside(aside => aside.dismissed.push(...ids));
+    const batch = button('Not transfers this time (0)', () => dismiss([...selected]));
+    batch.disabled = true;
     const drawn = matchCards({
       found: data,
       words: {
-        a: 'Money out', b: 'Money in', away: 'Other half is not here', apply: 'Mark this transfer', refuse: 'Not a transfer',
+        a: 'Money out', b: 'Money in', away: 'Other half is not here', apply: 'Mark this transfer', refuse: 'Not this pair',
         weak: 'Little but the amount and date agree.', none: 'No entry of the same amount is free to pair it with.',
       },
       item: (id, heading) => half(data, id, heading),
@@ -413,7 +418,19 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
           const entry = app.data().entries.find(r => r.id === id);
           if (await neverDialog(app, entry.payee || entry.memo || '')) redraw();
         },
-        setAside: id => setAside(aside => aside.dismissed.push(id)),
+        setAside: id => dismiss([id]),
+        select: (id, checked) => {
+          if (checked) selected.add(id);
+          else selected.delete(id);
+          batch.disabled = !selected.size;
+          batch.textContent = `Not transfers this time (${selected.size})`;
+        },
+        categorise: async id => {
+          dismiss([id]);
+          const message = await setCategoryDialog(app, [id]);
+          if (message) say(message);
+          redraw();
+        },
       },
       limits,
       redraw,
@@ -436,6 +453,7 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
       data.cards.length > 0 && el('div', { class: 'actions' }, all),
       ...drawn.cards,
       drawn.loose.length > 0 && el('h4', {}, 'Looks like a transfer, unmatched'),
+      data.loose.length > 1 && batch,
       ...drawn.loose,
       !nothing && undoNote('One Undo takes back all the transfers made together; do that before undoing the import they came from.'),
       handPart(data),

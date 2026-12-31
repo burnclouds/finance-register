@@ -325,6 +325,7 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
     header = { save, menu, line, chip, count, download, got, merge };
     enable();
     return {
+      help: menu.help,
       buttons: el('div', { class: 'head-actions' }, calculators, menu.node, save),
       bar: el('div', { class: 'savebar' }, line, chip, download, got, merge),
     };

@@ -145,7 +145,9 @@ export function payeesScreen(app) {
     const data = app.data();
     if (memo.data !== data) {
       const suggest = suggester(data);
-      const isCard = looksLikeCardPayment(data);
+      const guess = looksLikeCardPayment(data);
+      const dismissed = new Set(app.aside?.get().dismissed);
+      const isCard = rows => guess(rows.filter(r => !dismissed.has(r.id)));
       const byId = new Map(data.entries.map(r => [r.id, r]));
       memo = { data, items: payeeGroups(data).groups.filter(group => group.label.trim()).map(group => ({
         key: group.key, ids: group.ids, card: isCard(group.ids.map(id => byId.get(id))), name: `${group.label}${group.direction === 'in' ? ', money in' : ''}`,

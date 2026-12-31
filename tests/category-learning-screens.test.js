@@ -162,7 +162,7 @@ test('editing an imported entry with no category offers one', async () => {
   assert.equal(await s.category('New One'), '');
 });
 
-test('import preview: the suggestion is offered, and applies only when pressed', async () => {
+test('import preview: the bank preview shows the register vote before import', async () => {
   const s = await page(seeded(PAST, []), '');
   await s.go('#import');
   type(named('institution'), 'Invented Bank');
@@ -176,11 +176,22 @@ test('import preview: the suggestion is offered, and applies only when pressed',
   named('bankFile').fire('change');
   await settle();
   const row = name => s.root.querySelectorAll('.import-row').find(li => li.textContent.includes(name));
-  assert.match(row('Invented Cafe').textContent, WHY);
-  assert.match(row('Invented Cafe').textContent, /Category: Uncategorised/);
-  await press(buttonNamed(row('Invented Cafe'), 'Use Dining out'));
+  assert.match(s.root.textContent, /from your entries/);
+  assert.ok(!(await s.data()).entries.some(r => r.payee === 'Invented Cafe'));
   assert.match(row('Invented Cafe').textContent, /Category: Dining out/);
   await press(s.root.querySelector('[data-action=import]'));
   assert.equal(await s.category('Invented Cafe'), 'dine');
-  assert.equal(await s.category('Invented Bar'), '');
+  assert.equal(await s.category('Invented Bar'), 'dine');
+});
+
+test('bank labels offer a name match without changing the payee cards', async () => {
+  const s = await page(seeded(PAST, ['Invented Oyster', 'Invented Lemon']), '#setup');
+  await press(named('step-payees'));
+  assert.match(s.root.querySelector('.bank-label').textContent, /→ Dining out.*from your entries/);
+  await press(s.root.querySelector('.bank-label'));
+  assert.ok(buttonNamed(document, 'Same name: Restaurants'));
+  assert.ok(card(s, 'Invented Oyster'));
+  await press(buttonNamed(document, 'Same name: Restaurants'));
+  assert.ok(buttonNamed(s.root, 'Preview changes'));
+  assert.equal(await s.category('Invented Oyster'), '');
 });

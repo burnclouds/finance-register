@@ -16,7 +16,7 @@ Money moved between your own accounts shows as money out of one and into another
 
 - Where more than one entry could fit, nothing is chosen: pick one under **Which go together?**. Picking an entry takes it from any other card.
 - **Mark this transfer** marks one. **Mark N likely transfers** marks all the likely ones together. You are told first what a transfer cannot hold (a payee or a category), and it is left behind. No balance changes.
-- **Not a transfer** sets the pair aside. It is remembered on this device only, not in your file; **Said not to be a transfer** brings it back.
+- **Not this pair** sets the pair aside. It is remembered on this device only, not in your file; **Said not to be a transfer** brings it back.
 - **Looks like a transfer, unmatched** lists entries that say transfer, or that lost their candidate to another card, with the same choices.
 - **Pick two entries by hand** marks any two with opposite amounts in two accounts, however far apart, after searching by amount, date, payee or account.
 - A transfer with a charge, such as a loan payment, is for the register. Reconciled entries are not marked.
@@ -30,6 +30,22 @@ Money moved between your own accounts shows as money out of one and into another
 **Taking it back.** **Marked transfers** lists them; **Unmark** brings the entries back as they were, with or without a saved file, and removes an added side. It is refused if a side is reconciled, the transfer was edited, or an import has since matched a row to it. With a saved file, Undo works too: one Undo takes back the transfers marked together; do that before undoing the import they came from.
 
 ## 3. Categories
+
+### Bank categories
+
+Tap a label to open its choices and **Show me**. Labels needing a choice come first, largest first within each group. The second line shows the proposed category or **Choose…**. A bank category is the label in the bank file. **Show me** lists the dates, accounts, payees, signed amounts, original labels and proposed changes. Open **Show more entries** for the rest. Counts cover the whole year. Entries with no label go to payee review. Entries with a category or split, reconciled or deleted entries, transfers, linked entries and balance adjustments stay as they are.
+
+Choose a category under **All accounts** or open **Choose by account** for an exception. Type part of a category path to narrow the list. **New category** lets you choose a name, parent and kind. **Cancel** drops it. Check the source beside each suggestion. A choice on this device comes first, with account exceptions taking priority. Otherwise each payee gets one vote from its latest entry with one usable category under that label. If at least two thirds agree, that category is suggested. Next comes a unique name match, such as Fast Food for Dining out, if the category exists. Otherwise the choice stays blank. **Leave for now** skips the suggestion. Suggestions are worked out again from the register on each device.
+
+One label covers purchases and refunds across accounts. The amount keeps its sign. Money into a spending category reduces spending, and money out of an income category reduces income. Check the entries marked as possible refunds or reversals. For unrelated income or spending, choose **Decide per payee** or use an account exception.
+
+Payment and transfer labels go to transfer review. You can also choose **It's a transfer**. Open **Show me** to review the entry or send it back to payee review. Choosing transfer leaves balances alone and creates no other entry.
+
+Press **Preview changes**, check the counts and entries, then **Confirm categories**. **Undo bank categories** reverses that group, including its new categories, while you are here and the register has had no later change. If only choices need saving, press **Save choices**.
+
+**Remember on this device** keeps choices for this register in this browser. Spaces and capital letters in the label can differ. Punctuation matters. Saving the file does not carry these choices to another device. **Forget** removes a choice when confirmed. Undo leaves device choices separate. If saving a choice fails, retry saving the choices alone. If another tab changed them, reopen the screen and check the latest choices.
+
+### By payee
 Entries without a category are grouped by payee, largest first. Choose a category for a group, or press the suggestion on its card: what you chose for that payee last time, what you usually choose for the bank’s category, or a category with the bank’s name (see [Suggested categories](register.md#suggested-categories)). Choices on cards count towards the other cards’ suggestions before you press **Categorise**. A button such as **Dining out: 5 payees · Show me** lists every payee with that suggestion, with its total; open **Show entries** under a payee to see each entry’s date, amount, bank text and account. Nothing is written until **Apply** (payees you have already chosen for are not listed). See [Changing a suggestion in the Show me window](register.md#changing-a-suggestion-in-the-show-me-window). **Find a payee** narrows a long list. Then press **Categorise**. To give several payees or single entries one category at once, tick **Select this group** on each group you want (each tick adds that group to what is already ticked), or **Show entries** and tick some, or press **Select all shown**, then **Set category…**. It is written at once. **Select all shown** takes the payees on screen, not those behind **Show more**. Reconciled entries are left as they are. A register with no categories is offered a starter list. Undo takes categories off one entry at a time.
 
 ### A typed category that matches nothing
@@ -51,7 +67,7 @@ Paying a credit card moves money to the card, so it is a transfer and has no cat
 
 - **Mark as transfer…** shows both sides, bank and card, and writes only after you confirm. It appears where one card entry of the same amount, within a few days, matches.
 - Entries with no matching card entry stay listed and say so. **Import the card** goes to import. If nothing has been imported for a card account yet, the card says to import the card first.
-- Entries that more than one card entry could match, and pairs you said are **Not a transfer**, are left for **Transfers** (step 2).
+- Entries that more than one card entry could match, and pairs you said are **Not this pair**, are left for **Transfers** (step 2).
 - **Transfer to…** (above) also works here, when the card’s side is not imported.
 - **This isn’t a card payment** brings back the normal category choice; **Treat as a card payment** undoes that.
 
@@ -63,7 +79,7 @@ Subscriptions, bills and regular income found in your history, with how often, h
 A charge that comes once a year shows only once in one year of history, so it is not found here.
 
 ## 5. The proposed budget
-Each category shows what was spent or received, month by month. A category paid in at least two thirds of the months on record, and in at least three, gets a monthly amount; others a yearly one. So rent paid in each of six months is offered monthly. You can switch, change the amount or **Leave this out**.
+Under each category, the left figure shows last year's recorded amount and the right shows the new year's proposal. Monthly lines show the amount each month. Parent totals include their children. Spending and income totals count each line once. The new column counts only amounts to write. A dash means no new amount. Tap a name to see the months and edit the line. Press **Done** to close it. Changes stay in this tab through a reload until you write or discard the draft. A category paid in at least two thirds of the months on record, and in at least three, gets a monthly amount; others a yearly one. So rent paid in each of six months is offered monthly. You can switch, change the amount or **Leave this out**.
 
 - With less than a full year, choose whether to scale up or use what was there.
 - A category where one month dominates is pointed out. If it is a yearly bill, check the amount.
@@ -71,3 +87,16 @@ Each category shows what was spent or received, month by month. A category paid 
 - A category that already has an amount for the new year keeps it unless you tick **Replace it**, which also removes that year's month amounts.
 
 Press **Write the 2027 budget** (the year it is for) and confirm. Amounts can be changed afterwards on the **Budget** screen.
+
+### Reviewing the proposal
+If spending categories on a credit card show more money back than spent, check that card at the top of step 5. Open **Money in and out are reversed** to review and confirm a correction, or tick that you checked the figures for each flagged card to enable Write. Expand **Not proposed** to see the reasons.
+
+Tap a category for **Rename** or **Delete**. Choose where its entries go before deleting. The row shows amounts already set for next year. **Remove next year's existing amount** clears that category's annual amount and month overrides for that year. Each change has its own confirmation and takes effect immediately. Save a file first to make **Undo** available in Unsaved changes. Undo each amount separately before saving again.
+
+### Reviewing unmatched entries
+
+**Not this pair** rules out just the proposed pairing. **Not this time** returns one unmatched entry to category review on this device. Tick several and use the button with the selected count to return them together. **Categorise** opens the category chooser for this entry. **Never for this payee** applies to the payee across entries. Use **Bring back** to reconsider a dismissal.
+
+Reward credits and cashback stay out of transfer matching. A payment app transfer to a merchant can be categorised as spending. A matching entry in another account can still be reviewed.
+
+Repeating items start on the first scheduled date from today onwards after the last occurrence seen. The guide leaves apparently stopped payments and likely reversed card purchases unticked and explains why.

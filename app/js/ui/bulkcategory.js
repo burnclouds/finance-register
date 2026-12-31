@@ -28,7 +28,7 @@ function shared(data, ids) {
 }
 
 // The window that chooses the category. Resolves to what to say once written, or '' if nothing was.
-async function setCategoryDialog(app, ids, unseen) {
+export async function setCategoryDialog(app, ids, unseen = 0) {
   let typed = { id: '', text: '' };
   let plan = null;
   let said = '';

@@ -153,8 +153,9 @@ test('opening on first run shows the review, takes the file and brings in the sc
   await until(() => dialogNamed('Open example.json'));
   const box = dialogNamed('Open example.json');
   assert.match(box.textContent, /no register yet/);
+  assert.match(box.textContent, /1 entry/);
+  assert.doesNotMatch(box.textContent, /Example Shop|not on this device/i);
   assert.match(box.textContent, /Account Example One/);
-  assert.match(box.textContent, /Example Shop/);
   click(submitOf(box));
   await until(() => t.save() && t.colour() === 'blue');
   assert.equal(t.line(), 'Quick Save writes to example.json.');
@@ -402,18 +403,16 @@ test('another tab follows: entries, a new register, data removed and data that c
   await until(() => two.button('Start a new register') && one.button('Start a new register'));
 });
 
-test('long lists say how many there are and show the rest on request', async () => {
+test('first open lists account names without settings', async () => {
   const t = await tab();
   const names = Array.from({ length: 25 }, (_, i) => `Example ${i + 1}`);
   t.choose(fakeFile('big.json', await fileOf('file-a', names)));
   click(t.button('Open a file'));
   await until(() => dialogNamed('Open'));
   const box = dialogNamed('Open');
-  // The accounts and the settings.
-  assert.match(box.textContent, /\(26\)/);
-  assert.equal(box.querySelectorAll('li').length, 20);
-  click(buttonNamed(box, 'Show more (6 not shown)'));
-  assert.equal(box.querySelectorAll('li').length, 26);
+  assert.match(box.textContent, /Accounts/);
+  assert.doesNotMatch(box.textContent, /settings|not on this device/i);
+  assert.equal(box.querySelectorAll('li').length, 25);
 });
 
 test('the words of a review: each list, warning and problem is said', () => {
@@ -443,6 +442,15 @@ test('the words of a review: each list, warning and problem is said', () => {
   };
   const sections = W.reviewSections(review);
   assert.equal(sections.length, 12);
+  const transfer = { id: 't', type: 'transfer', fromAccountId: 'a1', toAccountId: 'a2',
+    date: '2026-02-01', amountCents: 500 };
+  const mixed = W.reviewSections({ ...review,
+    data: { ...data, accounts: [account, { id: 'a2', name: 'Example Two' }], entries: [entry, transfer] },
+    removed: [], added: [item({ live: false }), item({ live: false, after: { ...entry, convertedTo: 't' } })],
+  });
+  const pairs = mixed.find(section => section.title === 'Paired into transfers');
+  assert.match(pairs.lines[0], /2026-02-01.*Example One.*Example Two.*5\.00/);
+  assert.equal(mixed.find(section => section.title.includes('already deleted')).lines.length, 1);
   const all = sections.flatMap(s => s.lines).join('\n');
   assert.match(all, /amount -\$5\.00 → -\$7\.00/);
   assert.match(all, /counted twice/);
@@ -622,4 +630,12 @@ test('a review of a file that lost records names them and says saving puts them 
   assert.equal(first.title, 'Missing from the file, put back by saving');
   assert.match(first.lines[0], /Example Shop in Example Checking/);
   assert.match(W.reviewSections({ ...review, source: 'open' })[0].title, /saving to it/);
+});
+
+test('paired history names the transfer in unsaved changes', async () => {
+  const { lineTitle } = await import('../app/js/savewording.js');
+  const data = { accounts: [{ id: 'a', name: 'Pine' }, { id: 'b', name: 'Oak' }],
+    entries: [{ id: 't', type: 'transfer', fromAccountId: 'a', toAccountId: 'b', date: '2026-01-02', amountCents: 500 }] };
+  const title = lineTitle({ data }, { collection: 'entries', kind: 'deleted', now: { convertedTo: 't' } });
+  assert.match(title, /Paired.*Pine.*Oak.*5\.00/);
 });

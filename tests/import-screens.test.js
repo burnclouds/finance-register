@@ -445,3 +445,24 @@ test('a reused bank ID is left alone by the buttons for all rows', async () => {
   assert.equal(why(s), '1 row still needs a choice.');
   assert.equal(rowFor(s, 'Invented Gym').querySelectorAll('input[type=radio]').filter(r => r.checked).length, 0);
 });
+
+test('bank choice covers additions and a manual clear wins', async () => {
+  const s = await page();
+  await s.ok(R.addCategory, { name: 'Meals', kind: 'expense' });
+  const opened = await page({ backend: s.backend, seed: false });
+  const id = (await s.data()).categories.find(c => c.name === 'Meals').id;
+  await start(opened, 'Date,Description,Amount,Kind\n01/15/2026,Invented Cafe,-4.50,Dining\n01/16/2026,Invented Deli,-2.00,Dining\n');
+  await change(named('categoryCol'), 'Kind');
+  click(buttonNamed(opened.root, 'Dining · 2Choose…'));
+  await change(named('bank-choice'), id);
+  assert.match(opened.root.textContent, /2 to categorise/);
+  const first = rowFor(opened, 'Invented Cafe');
+  click(first.querySelector('.category-open'));
+  type(first.querySelector('input[role=combobox]'), '');
+  await settle();
+  await submit(opened);
+  const data = await s.data();
+  assert.equal(data.entries.find(e => e.payee === 'Invented Cafe').splits.length, 0);
+  assert.equal(data.entries.find(e => e.payee === 'Invented Deli').splits[0].categoryId, id);
+  assert.equal((await s.store.getDevice('bank-categories:' + data.fileId))['["dining"]'], id);
+});

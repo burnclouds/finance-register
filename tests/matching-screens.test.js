@@ -231,3 +231,20 @@ test('Add all as new leaves the row that is the side added by hand', async () =>
   assert.equal(chosen('Deposit'), undefined);
   assert.ok(!buttonNamed(s.root, 'Add all as new'));
 });
+
+test('selecting several unmatched withdrawals releases just those entries', async () => {
+  const s = await page({ entries: [
+    ['chk', -510, 'Bank Funds Transfer DB'], ['chk', -560, 'Transfer out'],
+    ['chk', -300, 'Cash App Transfer to Example Bookshop'],
+  ] });
+  assert.match(s.text(), /2 unmatched/);
+  const boxes = s.root.querySelectorAll('.match-card input[type=checkbox]');
+  assert.equal(boxes.length, 2);
+  for (const box of boxes) {
+    box.checked = true;
+    box.fire('change');
+  }
+  await press(buttonNamed(s.root, 'Not transfers this time (2)'));
+  assert.match(s.text(), /Said not to be a transfer \(2\)/);
+  assert.equal(live(await s.data()).length, 3);
+});

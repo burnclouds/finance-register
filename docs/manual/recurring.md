@@ -67,3 +67,9 @@ Accepting the same one on both makes one entry. If one device accepts and anothe
 A schedule changed on one device while another accepts a date from the old schedule can give two entries close together. Check the register after such a merge.
 
 A change of schedule cannot be undone while an unsaved entry stands for a date only the new schedule has: undo that entry first.
+
+### Clearing overdue dates
+
+On a due item choose **Skip overdue for this rule** or use **Skip overdue for all rules** above the list. Check the count before confirming. Today and later dates stay scheduled. Use **Undo overdue skips** on this screen to restore the last group before leaving. **Delete rule** asks before removing the schedule and keeps existing entries.
+
+An imported entry with the same account, date, payee and signed amount covers one occurrence. Review less certain matches before accepting. Nothing posts automatically.

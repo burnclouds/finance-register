@@ -15,6 +15,7 @@ const BUYING = /\b(purchase|pos|debit|refund|insurance|loan|mortgage)\b/;
 
 // Whether the bank says this row is a payment to the card. Its category speaks first.
 export function isCardPayment({ bankCategory, payee, memo }) {
+  if (/\b(rewards?|cash back|cashback)\b/.test(wordsOf([payee, memo, bankCategory].join(' ')))) return false;
   const category = wordsOf(bankCategory);
   if (category) return SAID.test(category);
   const text = wordsOf(`${payee ?? ''} ${memo ?? ''}`);

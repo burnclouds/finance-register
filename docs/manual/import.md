@@ -64,7 +64,7 @@ A CSV file needs its columns matched to the register. The screen shows **Columns
 
 **Balance after each row** is a running balance column, used only to work out a new account's opening balance. It is chosen from the heading and not remembered.
 
-**Category** is the bank's own category for the row. It is kept on the entry and does not choose your category by itself; a row with none is offered a [suggested category](register.md#suggested-categories) learned from it, to press if you want it. If the file has a column called "Category" or "Transaction Category" it is picked for you, even if you chose **None** last time.
+**Category** is the bank's own category for the row. It is kept on the entry. Check any remembered choice before importing; a row with none is offered a [suggested category](register.md#suggested-categories) learned from it, to press if you want it. If the file has a column called "Category" or "Transaction Category" it is picked for you, even if you chose **None** last time.
 
 **Bank ID** is for a transaction ID that is unique to each row, not a cheque number. If the same value appears on rows with different dates or amounts, the column is not used or remembered, and the screen says so. A column of numbers that only repeat in a later file cannot be detected, so choose it with care.
 
@@ -92,6 +92,14 @@ Some banks write card purchases as positive and payments to the card as negative
 - Checking, savings and other accounts are not judged, and neither are OFX, QFX and QBO files.
 
 OFX, QFX and QBO files need no column choices. If a file holds several statements, the screen asks **This file holds several statements. Which one?**
+
+## Bank categories
+
+When the bank supplies labels, check **Bank categories** above the rows. Tap a label to see its picker and **Show me**. Each choice covers the label across accounts and both signs. **Choose by account** makes an exception. Remembered choices start selected. Otherwise check the suggestion from register payees or a name match. Each payee counts once and at least two thirds must agree for a payee suggestion. Check the source before confirming the import. A missing or archived category needs another choice. **Show me** gives the signed amount, original label and proposed result for each row. See [Bank categories](budget-setup.md#bank-categories) for the choices and how to forget one.
+
+Only rows being added can receive a category. A match keeps the existing splits. A choice on an individual row, including clearing its category, wins. Where a payee's earlier split would be replaced, check it in **Show me**. Check refunds and reversals too. Money in against spending reduces spending. Money out against income reduces income. Change a row that is ordinary income or spending before accepting. **Decide per payee** clears an inherited category for that label. Payments and transfers wait for transfer review in the guide.
+
+**Import** writes the rows and any new categories together. Cancelling drops those new categories. Undo the import before removing a new category it used. Device choices are saved separately after import succeeds. If saving them fails, use **Retry saving choices** on the receipt. You only need to import once.
 
 ## Rows and their choices
 If you moved an imported entry to another account, the bank ID it keeps from the first account does not stop the second account's file from offering it. Choose **Match** there, so it is not counted twice.
@@ -140,3 +148,5 @@ Undo needs a file that **Quick Save** writes to. A register that was never saved
 
 ## Two devices
 If two devices that have not synced import the same transactions and one of them undoes its import before saving, the other device's import stays. Once an import has been saved or synced, it can no longer be undone from the list: delete the entries instead.
+
+For a new payment-app account, look below the cash balance in **New account** for the Bitcoin checkbox, quantity, unit and opening cost. For an existing cash account, look below the account choice.

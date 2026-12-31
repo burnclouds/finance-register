@@ -307,3 +307,16 @@ test('a paused rule shows the date it resumes, keeps it over edits, and clearing
   await confirm();
   assert.equal((await stored()).pattern.from, today());
 });
+
+test('overdue count is confirmed and the batch can be undone without posting', async () => {
+  const s = await page();
+  click(buttonNamed(s.root, 'Skip overdue for all rules (1)'));
+  await settle();
+  assert.match(box().textContent, /before today/);
+  await send();
+  assert.equal(headings(s)[0], 'Due (0)');
+  click(buttonNamed(s.root, 'Undo overdue skips'));
+  await settle();
+  assert.equal(headings(s)[0], 'Due (1)');
+  assert.equal((await s.data()).entries.filter(r => r.id.startsWith('rec:')).length, 0);
+});
