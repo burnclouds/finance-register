@@ -1,5 +1,6 @@
 // Payee suggestions and autofill, and searching categories and accounts. Nothing here writes.
 
+import { isBudgetTransfer } from './budgettransfer.js';
 import { liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { balanceOnly, manifest, normalizePayee } from './schema.js';
@@ -17,7 +18,7 @@ export { namer };
 function history(data, live) {
   const name = namer(data, live);
   return liveOf(data, 'entries', live)
-    .filter(r => r.type === 'entry' && !balanceOnly(r) && r.payee?.trim())
+    .filter(r => r.type === 'entry' && !balanceOnly(r) && !isBudgetTransfer(r) && r.payee?.trim())
     .sort(newestFirst)
     .map(record => ({ record, payee: name(record.payee), key: normalizePayee(name(record.payee)) }));
 }

@@ -6,7 +6,7 @@ import { cardImported, cardMatches, looksLikeCardPayment } from '../cardpayments
 import { today } from '../draft.js';
 import { plain, resolveName } from '../forms.js';
 import {
-  STARTER_CATEGORIES, addRecurringRules, addStarterCategories, applyCategory, payeeGroups, proposals,
+  STARTER_CATEGORIES, addRecurringRules, addStarterCategories, applyCategory, applyChoices, payeeGroups, proposals,
   recurringPayments, writeProposals,
 } from '../setup.js';
 import { reasonText, suggester } from '../learned.js';
@@ -21,6 +21,7 @@ import { readingTag } from './budgetchart.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { transferMatching, undoNotes } from './matching.js';
 import { applySuggestion, batchButtons } from './suggestions.js';
+import { transferWindow, transferWords } from './transferto.js';
 
 const PAGE = 30;
 const STEPS = [['year', 'Import'], ['transfers', 'Transfers'], ['payees', 'Categories'], ['repeating', 'Repeating'],
@@ -42,23 +43,6 @@ const check = (name, checked, label, onChange) => {
   box.addEventListener('change', () => onChange(box.checked));
   return el('label', { class: 'check' }, box, label);
 };
-
-// Every staged choice at once, so that it is one change. Groups with the same category go together.
-export function applyChoices(data, { items }, now) {
-  const byCategory = new Map();
-  for (const { categoryId, ids } of items) byCategory.set(categoryId, [...(byCategory.get(categoryId) ?? []), ...ids]);
-  let next = data;
-  let categorised = 0;
-  const skipped = { categorised: 0, reconciled: 0, gone: 0 };
-  for (const [categoryId, ids] of byCategory) {
-    const result = applyCategory(next, { categoryId, ids }, now);
-    if (!result.ok) return result;
-    next = result.data;
-    categorised += result.categorised;
-    for (const key of Object.keys(skipped)) skipped[key] += result.skipped[key];
-  }
-  return { ok: true, data: next, categorised, skipped };
-}
 
 const blank = () => ({
   active: true, step: 'year', year: null, mode: 'proposed', picks: {}, hand: {}, payees: {}, notCard: {}, rules: {}, lines: {}, written: null,
@@ -280,21 +264,33 @@ export function setupScreen(app) {
       redrawList();
     },
     done: text => {
-      // A choice staged for a group that is now gone is dropped.
-      const left = new Set(groupsNow().map(group => group.key));
-      for (const key of Object.keys(state.payees)) if (!left.has(key)) delete state.payees[key];
-      keep();
-      draw();
+      redrawChanged();
       // With no group left, the bar is not drawn.
       if (!groupsNow().length) notice.textContent = text;
     },
   });
+  // After a write that may have emptied groups: a choice staged for one that is gone is dropped.
+  function redrawChanged() {
+    const left = new Set(groupsNow().map(group => group.key));
+    for (const key of Object.keys(state.payees)) if (!left.has(key)) delete state.payees[key];
+    keep();
+    draw();
+  }
+
+  // The group as money moved to or from another account, not spending.
+  const moveButton = group => button(transferWords([group.direction === 'in' ? 1 : -1]), async () => {
+    const said = await transferWindow(app, group.ids);
+    if (!said) return;
+    redrawChanged();
+    notice.textContent = said;
+  }, { class: 'button small', name: 'group-transfer',
+    'aria-label': `${group.direction === 'in' ? 'Transfer from' : 'Transfer to'} another account: ${group.label || 'no payee'}` });
 
   // The group's tick box and, when asked for, its entries with one each. `plain`: none of the boxes.
   function tickParts(group, i, plain = false) {
     const boxes = [];
     const all = el('input', { type: 'checkbox', name: `pick-group-${i}`, 'data-pick': 'group',
-      'aria-label': `Select all entries of ${group.label || 'no payee'}` });
+      'aria-label': `Select this group: ${group.label || 'no payee'}` });
     const show = () => {
       const some = group.ids.filter(id => picks.has(id)).length;
       all.checked = some === group.ids.length;
@@ -332,7 +328,7 @@ export function setupScreen(app) {
       }));
     }
     show();
-    return { pick: el('label', { class: 'check' }, all, 'Select all'), toggle, entriesList };
+    return { pick: el('label', { class: 'check' }, all, 'Select this group'), toggle, entriesList };
   }
 
   const entryLine = r => `${r.date} ${money(r.amountCents)} ${r.payee || r.memo || '(no payee)'} · ${accountName(r.accountId)}`;
@@ -355,7 +351,7 @@ export function setupScreen(app) {
       + 'and fees are lines on the card’s own statement.');
     if (!cardImported(data)) {
       return [said, note('Import the card’s bank file first, then mark these as transfers.'),
-        el('div', { class: 'budget-actions' }, toImport(), out)];
+        el('div', { class: 'budget-actions' }, toImport(), moveButton(group), out)];
     }
     const { pairs, unsure, refused, unmatched } = cardMatches(data, group.ids, app.aside.get());
     const listed = (words, list) => list.length > 0 && el('ul', { class: 'overrides' },
@@ -369,7 +365,7 @@ export function setupScreen(app) {
       listed('you said this is not a transfer. See Transfers (step 2).', refused),
       el('div', { class: 'budget-actions' },
         pairs.length > 0 && button('Mark as transfer…', () => matching.mark(pairs, shown()), { class: 'button small primary' }),
-        unmatched.length > 0 && toImport(), out)].filter(Boolean);
+        unmatched.length > 0 && toImport(), moveButton(group), out)].filter(Boolean);
   }
 
   function payeeStep() {
@@ -571,6 +567,7 @@ export function setupScreen(app) {
           slot,
           flag,
           el('div', { class: 'budget-actions' }, suggestions),
+          el('div', { class: 'budget-actions' }, moveButton(group)),
           cardKeys().has(group.key) && el('div', { class: 'budget-actions' }, button('Treat as a card payment', () => {
             delete state.notCard[group.key];
             keep();

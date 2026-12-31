@@ -169,10 +169,10 @@ export function payeesScreen(app) {
     const own = new Set(payee.entries.map(e => e.id));
     const mine = () => {
       suggested();
-      return [...new Set([...own].map(id => memo.byEntry.get(id)).filter(item => item?.suggestion))]
+      return [...new Set([...own].map(id => memo.byEntry.get(id)).filter(Boolean))]
         .map(item => ({ ...item, ids: item.ids.filter(id => own.has(id)) }));
     };
-    return mine().map(item => el('div', { class: 'budget-actions' }, offer(app, item.suggestion,
+    return mine().filter(item => item.suggestion).map(item => el('div', { class: 'budget-actions' }, offer(app, item.suggestion,
       () => applyFor(item.suggestion.categoryId, () => mine().filter(one => one.key === item.key)),
       label => `Use ${label}…`)));
   }

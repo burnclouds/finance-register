@@ -2,7 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = '50df7f3020a5';
+const VERSION = '436483f5020b';
 const FILES = [
   './',
   'css/app.css',
@@ -12,6 +12,7 @@ const FILES = [
   'js/bankfile.js',
   'js/btc.js',
   'js/budget.js',
+  'js/budgettransfer.js',
   'js/build.js',
   'js/bulkcategory.js',
   'js/calc.js',
@@ -59,18 +60,22 @@ const FILES = [
   'js/target.js',
   'js/taxyear.js',
   'js/transfers.js',
+  'js/transferto.js',
   'js/ui/accounts.js',
   'js/ui/balances.js',
   'js/ui/budget.js',
   'js/ui/budgetchart.js',
+  'js/ui/budgettransfer.js',
   'js/ui/bulkcategory.js',
   'js/ui/calculators.js',
+  'js/ui/categories.js',
   'js/ui/category.js',
   'js/ui/categoryedit.js',
   'js/ui/charts.js',
   'js/ui/combo.js',
   'js/ui/dom.js',
   'js/ui/entryform.js',
+  'js/ui/entrywindow.js',
   'js/ui/failed.js',
   'js/ui/gateway.js',
   'js/ui/history.js',
@@ -99,6 +104,7 @@ const FILES = [
   'js/ui/setup.js',
   'js/ui/start.js',
   'js/ui/suggestions.js',
+  'js/ui/transferto.js',
   'js/ui/unsaved.js',
   'js/ui/update.js',
   'js/unsaved.js',

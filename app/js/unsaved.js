@@ -374,7 +374,7 @@ function group(lines, data, saved) {
       for (const one of members) Object.assign(one, { together: line.together, seen: line.seen });
     }
   }
-  linkCategoryDeletes(lines);
+  linkCategoryDeletes(lines, data, saved);
 }
 
 export const isNewStatement = ({ collection, kind }) => collection === 'statementCheckpoints' && kind === 'added';

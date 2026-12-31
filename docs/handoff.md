@@ -2,6 +2,8 @@
 
 ## Open
 
+- [categories-budget-transfer-2026-12-31](handoff/categories-budget-transfer-2026-12-31.md): budget transfers, Categories screen (merge, split, undo), "Select this group". Not committed or reviewed; one import-matching line still to add.
+- [Show me: choose a category and open an entry; Transfer to… from setup step 3 and ticked entries](handoff/popup-edit-2026-12-31.md): built, affected tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Learned category suggestions](handoff/category-suggestions-2026-12-31.md): learned from the owner’s choices by bank category; apply-to-all on setup step 3 and Payees. all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [One category for many ticked entries](handoff/bulk-category-2026-12-31.md): Payees, setup step 3 and register; all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Category names, budget-line button, Edit and Delete](handoff/category-names-budget-lines-2026-12-31.md): built, all tests pass, headless Chromium at 320 px. Not committed, not reviewed.

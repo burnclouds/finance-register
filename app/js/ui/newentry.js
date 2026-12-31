@@ -7,6 +7,7 @@ import { blankForm, formHasContent } from '../forms.js';
 import * as commands from '../register.js';
 import { MONEY_TYPES } from '../schema.js';
 import { accountList, filterRows, registerView } from '../view.js';
+import { budgetTransferDialog } from './budgettransfer.js';
 import { button, el } from './dom.js';
 import { entryForm } from './entryform.js';
 import { failedLine } from './failed.js';
@@ -24,11 +25,16 @@ export function newEntry(app) {
     box.close();
     app.openPaycheck();
   }, { class: 'button small entry-paycheck' });
+  const move = button('Budget transfer…', async () => {
+    box.close();
+    const said = await budgetTransferDialog(app, { accountId: defaultAccount() });
+    if (said) app.refresh();
+  }, { class: 'button small', name: 'budget-transfer' });
   const opener = button('+ New entry', () => (onBudget() ? app.addLine() : onPaychecks() ? app.openPaycheck() : open()),
     { class: 'button primary new-entry', 'aria-haspopup': 'dialog' });
   const box = el('dialog', { class: 'entry-dialog', 'aria-labelledby': 'entry-title' },
     el('div', { class: 'entry-head' }, el('h2', { id: 'entry-title' }, 'New entry'), button('Close', () => box.close())),
-    paycheck, failure, added);
+    el('div', { class: 'actions' }, paycheck, move), failure, added);
   box.addEventListener('close', () => {
     // A notice of a write still running stays in sight.
     for (const notice of box.querySelectorAll('.busy')) document.body.append(notice);
@@ -116,7 +122,7 @@ export function newEntry(app) {
     refresh() {
       // It would cover the cards of the setup and matching screens.
       opener.textContent = onBudget() ? '+ New budget line' : onPaychecks() ? '+ New paycheck' : '+ New entry';
-      opener.hidden = !onBudget() && !onPaychecks() && (!openAccounts().length || ['#setup', '#match', '#payees'].includes(app.hash?.()));
+      opener.hidden = !onBudget() && !onPaychecks() && (!openAccounts().length || ['#setup', '#match', '#payees', '#categories'].includes(app.hash?.()));
       form?.syncAccounts();
     },
     // The screens are going.

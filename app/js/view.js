@@ -1,5 +1,6 @@
 // What the screens show, read from the data. Nothing here writes.
 
+import { isBudgetTransfer, movedWords } from './budgettransfer.js';
 import { effectiveMark, liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { formatSats, valueCents } from './btc.js';
@@ -215,7 +216,9 @@ export function registerView(data, accountId) {
         type: record.type,
         side,
         date: record.date,
-        payee: transfer ? names.get(otherAccountId) ?? '' : record.payee ?? '',
+        payee: transfer ? names.get(otherAccountId) ?? ''
+          : record.payee || (isBudgetTransfer(record) ? 'Budget transfer' : ''),
+        ...(isBudgetTransfer(record) && { budgetTransfer: true }),
         // The name the payee's group gives it, where that differs from what was written.
         ...(!transfer && record.payee && goesBy(record.payee) !== record.payee && { named: goesBy(record.payee) }),
         memo: record.memo ?? '',
@@ -223,7 +226,8 @@ export function registerView(data, accountId) {
         otherAccountId,
         splits,
         categoryId,
-        category: transfer ? TRANSFER_CATEGORY : splits.length > 1 ? 'Split'
+        category: transfer ? TRANSFER_CATEGORY : isBudgetTransfer(record) ? movedWords(data, record, labels)
+          : splits.length > 1 ? 'Split'
           : balanceWords(record) || (labels.get(categoryId) ?? ''),
         flow: record.flow,
         // Satoshis, as this account sees them; only a Bitcoin account and a Bitcoin record have them.

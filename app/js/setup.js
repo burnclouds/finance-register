@@ -24,7 +24,7 @@ const spec = manifest.collections.entries;
 const liveOf = (data, name, live) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
 const exact = big => (Number.isSafeInteger(Number(big)) ? Number(big) : null);
 const inYear = (record, year) => year === undefined || record.date.startsWith(`${year}-`);
-const reconciled = record => effectiveMark(record, spec, 'status') === 'reconciled';
+export const reconciled = record => effectiveMark(record, spec, 'status') === 'reconciled';
 
 // ---------------------------------------------------------------- transfers
 
@@ -97,13 +97,12 @@ export function transferPairs(data, { year } = {}) {
 
 // The confirmed pairs, [{outId, inId}], as transfers in one change: all, or none. {ok, data, id, paired, dropped}.
 // `id` joins them for Undo. `dropped` is what each transfer does not hold: [{transferId, side, field, value, why}].
-export function applyPairs(data, { pairs }, now) {
+export function applyPairs(data, { pairs, noteId = crypto.randomUUID() }, now) {
   if (!Array.isArray(pairs) || !pairs.length) return refused('nothing', 'No pair was chosen.');
   const ids = pairs.flatMap(p => [p.outId, p.inId]);
   if (new Set(ids).size !== ids.length) return refused('twice', 'One entry is in two pairs.');
   const byId = new Map(data.entries.map(r => [r.id, r]));
   const open = new Set(ends(data, liveIds(data, manifest)).map(r => r.id));
-  const noteId = crypto.randomUUID();
   // Each pair is converted on its own records alone, and all are put back at once: converting on the whole register
   // copies all of it for every pair.
   const slim = Object.fromEntries(Object.keys(manifest.collections).map(name => [name, []]));
@@ -153,7 +152,7 @@ const THERE_DAYS = 10;
 // One entry as a transfer with `otherAccountId`, where the other half is not in the register: it adds that side, and
 // so changes that account's balance. {ok, data, id, transferId, dropped}; `id` is for Undo. Refused with
 // 'may-be-there' (`entryIds`) while that account holds such an amount, unless `anyway`.
-export function addOtherHalf(data, { entryId, otherAccountId, anyway }, now) {
+export function addOtherHalf(data, { entryId, otherAccountId, anyway, noteId = crypto.randomUUID() }, now) {
   const live = liveIds(data, manifest);
   const open = ends(data, live);
   const own = open.find(r => r.id === entryId);
@@ -173,7 +172,6 @@ export function addOtherHalf(data, { entryId, otherAccountId, anyway }, now) {
   const converted = convertToTransfer(data, own.id, { otherAccountId: other.id }, now);
   if (!converted.ok) return converted;
   const [side, mine] = own.amountCents < 0 ? ['to', 'from'] : ['from', 'to'];
-  const noteId = crypto.randomUUID();
   const at = new Date(now).toISOString();
   const notes = [
     ...rememberedFacts(own).map(f => ({ id: noteId, made: true, at, side: mine, rowId: f.id, cents: f.cents, accountId: f.accountId })),
@@ -291,6 +289,23 @@ export function applyCategory(data, { ids, categoryId }, now) {
     return record;
   });
   return { ok: true, data: categorised ? { ...data, entries } : data, categorised, skipped };
+}
+
+// Every staged choice at once, so that it is one change. Groups with the same category go together.
+export function applyChoices(data, { items }, now) {
+  const byCategory = new Map();
+  for (const { categoryId, ids } of items) byCategory.set(categoryId, [...(byCategory.get(categoryId) ?? []), ...ids]);
+  let next = data;
+  let categorised = 0;
+  const skipped = { categorised: 0, reconciled: 0, gone: 0 };
+  for (const [categoryId, ids] of byCategory) {
+    const result = applyCategory(next, { categoryId, ids }, now);
+    if (!result.ok) return result;
+    next = result.data;
+    categorised += result.categorised;
+    for (const key of Object.keys(skipped)) skipped[key] += result.skipped[key];
+  }
+  return { ok: true, data: next, categorised, skipped };
 }
 
 // ---------------------------------------------------------------- starter categories

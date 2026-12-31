@@ -2,6 +2,7 @@
 // message}. It builds the next data and leaves what it was given alone. Write through `run`, which hands a command the
 // data as stored at that moment.
 
+import { MIXED, mixedKinds } from './budgettransfer.js';
 import { deleteRecord, editRecord, effectiveMark, liveIds, putRecord, setMark } from '../kit/merge.js';
 import { canonical, fingerprint } from '../kit/records.js';
 import {
@@ -622,6 +623,7 @@ export function addEntry(data, input, now) {
     if (fields.splits?.length) return refused('invalid', 'Give a category or splits, not both.');
     fields.splits = oneSplit(input.categoryId, fields.amountCents);
   }
+  if (fields.amountCents === 0 && mixedKinds(data, fields.splits ?? [])) return refused('invalid', MIXED);
   return checkedAdd(data, () => makeEntry(fields, now));
 }
 
@@ -711,6 +713,8 @@ export function editEntry(data, input, now) {
       fields.splits = blank(input.categoryId) ? [] : [{ memo: '', ...held[0], categoryId: input.categoryId, amountCents }];
     }
   }
+  if ((fields.amountCents ?? old.amountCents) === 0 && (fields.splits || fields.amountCents !== undefined)
+    && mixedKinds(data, fields.splits ?? old.splits ?? [])) return refused('invalid', MIXED);
   return confirmedEdit(data, old, fields, input, now);
 }
 
