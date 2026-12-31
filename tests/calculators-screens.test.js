@@ -50,7 +50,8 @@ async function page(held) {
   const root = document.createElement('div');
   document.body.append(root);
   const env = { location: globalThis.location, history: { replaceState() {} }, scrollTo() {} };
-  await startApp({ root, store: made.store, env, folder: '/t/', save: () => {} }).started;
+  const running = startApp({ root, store: made.store, env, folder: '/t/', save: () => {} });
+  await running.started;
   await settle();
   const box = () => document.querySelector('.calc-dialog');
   const set = (name, text) => type(box().querySelector(`[name=${name}]`), text);
@@ -69,7 +70,7 @@ async function page(held) {
     await settle(() => !box());
   }
   const said = () => box().querySelector('.calc-results').textContent;
-  return { ...made, root, box, set, pick, open, close, said };
+  return { ...made, root, saving: running.saving, box, set, pick, open, close, said };
 }
 
 const accounts = async store => (await store.load()).data.accounts;
@@ -142,10 +143,8 @@ test('Start a new register keeps no calculator entries', async () => {
   await s.close();
   await settle();
   assert.ok(await kept(s.store, 'savings'));
-  click(buttonNamed(s.root, 'Start a new register'));
-  await settle(() => document.querySelector('dialog[open]'));
-  document.querySelector('dialog[open]').querySelector('form').fire('submit');
-  await settle();
+  const plan = await s.saving.leaving();
+  assert.ok((await plan.startNew()).ok);
   assert.equal(await kept(s.store, 'savings'), null);
 });
 

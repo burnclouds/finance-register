@@ -7,6 +7,7 @@ import { memoryBackend, openStore } from '../app/kit/store.js';
 import { parse } from '../app/kit/envelopes.js';
 import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
+import { registerActions } from './register-actions.js';
 import { startApp } from '../app/js/ui/start.js';
 import { buttonNamed, click, document, install, settle } from './dom-stub.js';
 
@@ -90,10 +91,10 @@ async function tab({ backend = memoryBackend(), pickers = true, Channel = channe
     text: () => root.textContent,
     data: async () => (await store.load()).data,
     save: () => root.querySelector('button.save'),
-    menu: name => buttonNamed(root.querySelector('.menu-leave'), name),
+    saving: running.saving,
     colour: () => ['blue', 'yellow', 'green'].find(c => t.save()?.classList.contains(c)) ?? null,
     line: () => root.querySelector('.savebar .target')?.textContent,
-    said: () => { const s = root.querySelector('.said'); return s && !s.hidden ? s.textContent : ''; },
+    said: () => { const s = root.querySelectorAll('.said').find(node => !node.hidden); return s && !s.hidden ? s.textContent : ''; },
     saidBox: () => root.querySelector('.said'),
   };
   await settle();
@@ -153,16 +154,24 @@ const neighbours = () => [globalThis.localStorage, globalThis.sessionStorage]
 
 // The menu item, then the shared step.
 async function ask(t, item, title) {
-  click(t.menu(item));
+  if (item === 'Remove data from this device') {
+    click(buttonNamed(t.root.querySelector('.menu-leave'), item));
+  } else {
+    t.actions ??= registerActions(t);
+    t.actions.leaveRegister(item === 'Start a new register' ? 'new' : 'another');
+  }
   await until(() => dialogNamed(title));
   return dialogNamed(title);
 }
 
-test('the File menu sets the leaving actions and Replace apart from the other actions', async () => {
+test('the File menu keeps only device removal in the leaving group', async () => {
   const { t } = await mine();
   const apart = t.root.querySelector('.menu-leave');
   assert.deepEqual(apart.querySelectorAll('button').map(b => b.textContent),
-    ['Start a new register', 'Open another register', 'Replace all data', 'Remove data from this device']);
+    ['Remove data from this device']);
+  for (const name of ['Start a new register', 'Open another register', 'Replace all data']) {
+    assert.equal(buttonNamed(t.root.querySelector('.menu-panel'), name), null);
+  }
   assert.equal(buttonNamed(apart, 'Save as'), null);
 });
 
@@ -417,7 +426,8 @@ test('without pickers Open another has its own file box, and plain Open still me
   click(buttonNamed(t.root, 'Start a new register'));
   await until(() => ready(t));
   await addAccount(t, 'Old Checking');
-  const input = document.body.querySelector('.another-input');
+  t.actions = registerActions(t);
+  const input = document.body.querySelectorAll('.another-input').at(-1);
   let clicked = 0;
   input.click = () => { clicked += 1; };
   click(submitOf(await ask(t, 'Open another register', 'Open another register?')));

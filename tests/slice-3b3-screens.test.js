@@ -6,6 +6,7 @@ import { memoryBackend, openStore } from '../app/kit/store.js';
 import { parse, serialize } from '../app/kit/envelopes.js';
 import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
+import { registerActions } from './register-actions.js';
 import { startApp } from '../app/js/ui/start.js';
 import { buttonNamed, click, document, install, settle, type } from './dom-stub.js';
 let clock = Date.UTC(2026, 0, 1);
@@ -182,7 +183,8 @@ test('Replace all data needs the download and the word that it is there', async 
   const { data } = parse(disk.text, S.manifest);
   data.accounts[0].name = 'Replaced Name';
   t.choose(fakeFile('next.json', serialize(data)));
-  click(t.button('Replace all data'));
+  const actions = registerActions(t);
+  actions.replaceAll();
   await until(() => dialogNamed('Replace all data'));
   const box = dialogNamed('Replace all data');
   assert.match(box.textContent, /bring .*back/);
@@ -194,7 +196,7 @@ test('Replace all data needs the download and the word that it is there', async 
   await until(() => /Tick that you have/.test(box.textContent));
   tick(boxes(box)[0]);
   click(submitOf(box));
-  await until(() => /replaced/.test(t.said()));
+  await until(() => /replaced/.test(actions.said.textContent));
   assert.equal((await t.data()).accounts[0].name, 'Replaced Name');
   await until(() => t.line() === 'Quick Save has no file yet.');
 });

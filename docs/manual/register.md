@@ -10,7 +10,7 @@ The first screen offers two things:
 - **Open a file**: use this if you already have a saved file or a register on another device. Open the newest file. A register started afresh is separate, and the two can never be merged; one can only take the other's place (see **Leaving a register**).
 
 ## Saving
-**Quick Save** and **File** are at the top of the page. The line under them says where Quick Save writes. The **File** menu has **Open a file**, **Save as** (only in a browser that can write files), **Save a copy**, **Undo**, **Restore from a backup**, the Google Drive items (only when the site is set up for Google Drive; see **Google Drive**), and the four items under **Leaving a register**, which include **Replace all data**.
+**Quick Save** and **File** are at the top of the page. The line under them says where Quick Save writes. The **File** menu has **Open a file**, **Save as** (only in a browser that can write files), **Save a copy**, **Undo**, **Restore from a backup**, the Google Drive items (only when the site is set up for Google Drive; see **Google Drive**), and **Remove data from this device**. On the first screen, choose **Start a new register** or **Open a file**. If stored data cannot be read, that screen offers **Open another register** and **Replace all data** as well as **Start a new register**.
 
 | Button | Means |
 |---|---|
@@ -45,13 +45,13 @@ A red outline is added after 20 unsaved changes, or 15 minutes with anything uns
 **File, Save a copy** downloads a dated copy and changes nothing about saving. A copy can be opened like any file, but Quick Save never writes to it.
 
 ## Leaving a register
-The last four items of the **File** menu put this register aside. Opening a file normally **merges**; these do not.
+These choices put this register aside without merging.
 
 | Item | Result |
 |---|---|
 | **Start a new register** | An empty register takes its place. The register here is permanently removed; this cannot be undone. Quick Save has no file until you use Save as. |
 | **Open another register** | A file takes its place, with nothing merged. The register here is permanently removed; this cannot be undone. Quick Save then writes to that file. |
-| **Replace all data** | Data on this device is replaced with a file's contents. Undo can put it back; see **Restore and Replace all data**. |
+| **Replace all data** | On the screen shown when stored data cannot be read, data on this device is replaced with a file's contents. Undo can put it back; see **Restore and Replace all data**. |
 | **Remove data from this device** | Everything this app keeps in this browser is removed, and the first screen follows. |
 
 None of them touches a file. Each first says what would be lost: how many changes are unsaved, and whether a file holds the rest, as far as the app has seen. From there you can:
@@ -66,7 +66,7 @@ Half-typed entries and entries listed as not added are discarded, in every tab. 
 
 If **Open a file** refuses a file because it is another register, the message offers **Open another register** with that file.
 
-**Start a new register** and **Open another register** permanently remove the register that was here, and the browser no longer keeps it. Neither can be undone, so save first unless a file already holds everything. **Remove data from this device** clears what the app keeps in this browser, for instance on a shared computer. Remove cannot reach files you saved or downloaded.
+On the first screen for unreadable data, **Start a new register** and **Open another register** permanently remove the register that was here, and the browser no longer keeps it. Neither can be undone, so save first unless a file already holds everything. **Remove data from this device** clears what the app keeps in this browser, for instance on a shared computer. Remove cannot reach files you saved or downloaded.
 
 If the stored data cannot be read, the same choices are on the screen that says so, with **Replace all data** as well, and the copy is the stored text as it is.
 
@@ -88,7 +88,7 @@ The **Undo** item in the **File** menu reverses the last open, Quick Save merge,
 ## Restore and Replace all data
 **Restore from a backup** (File menu) puts records from a backup file on this device back as the backup has them. Choose the file, then **Review**, and tick what you want back; **Tick all** and **Untick all** help. Restore never removes anything. Records deleted in the backup are listed with no tick box, and records not in the backup are left alone (and counted). No file is changed. Restore picks files from this device only. Bank entries added again with the restore are undone with it. A review names any reconciled mark that a later mark takes the place of, and any category covered beyond what it had.
 
-**Replace all data** (File menu, and on the screen for stored data that cannot be read) replaces everything on this device with what a file holds. Nothing is merged.
+**Replace all data** on the screen for stored data that cannot be read replaces everything on this device with what a file holds. Nothing is merged.
 
 - Press **Download the current data** first. It is a marked copy of what will be replaced; if the stored data cannot be read, it is the raw text. Then tick **I have the downloaded file** and press **Replace it all**.
 - Replacing with a file that holds the same data is refused, so nothing is lost for nothing.
