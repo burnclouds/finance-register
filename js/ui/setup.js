@@ -153,7 +153,7 @@ export function setupScreen(app) {
   function yearStep() {
     const found = years();
     const source = year();
-    const parts = [el('h3', {}, '1. Choose the year')];
+    const parts = [el('h3', {}, 'Choose the year')];
     if (found.length) {
       const pick = select('sourceYear', found.map(one => [String(one.year), `${one.year} (${plural(one.count, 'entry', 'entries')})`]),
         String(source));
@@ -172,7 +172,7 @@ export function setupScreen(app) {
       parts.push(el('p', {}, 'There are no entries yet. Import each account’s bank files for the year to learn from, for '
         + 'example 2026 to make a 2027 budget. The account can be made while importing.'));
     }
-    parts.push(el('h3', {}, '2. Import its files'));
+    parts.push(el('h3', {}, 'Import its files'));
     const spans = accountSpans(app.data(), source);
     parts.push(spans.length ? cards(spans.map(one => card(
       el('div', { class: 'budget-name' }, el('h4', {}, one.name), el('span', { class: 'note' }, TYPE_NAMES[one.type])),
@@ -230,7 +230,7 @@ export function setupScreen(app) {
     undoNote: undoNotes(app, { transfers: true }),
   });
 
-  const transferStep = () => [el('h3', {}, '3. Mark transfers'), ...matching(year()), feedback('matching'),
+  const transferStep = () => [el('h3', {}, '2. Mark transfers'), ...matching(year()), feedback('matching'),
     el('div', { class: 'actions' }, nextButton('payees'))];
 
   // ---- 3: categories
@@ -662,7 +662,7 @@ export function setupScreen(app) {
     }, change: snapshot => {
       state.bank = snapshot;
       keep();
-    } }), el('h3', {}, '4. Categorise by payee'),
+    } }), el('h3', {}, '3. Categorise by payee'),
       starterPart(), feedback('starter'),
       note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. A choice '
         + 'on a card is written when you press Categorise; Set category… for ticked entries writes at once.'),
@@ -765,7 +765,7 @@ export function setupScreen(app) {
     const covered = all.filter(one => one.coveredBy).length;
     const gone = all.filter(one => !one.coveredBy && one.unavailable).length;
     count();
-    return [el('h3', {}, '5. Repeating payments'),
+    return [el('h3', {}, '4. Repeating payments'),
       note('Subscriptions, bills and regular income found in all your history. Choose the ones to set up: each will be '
         + 'listed as due on the Recurring screen, and nothing is entered by itself. One year of history shows a yearly '
         + 'charge only once, so those cannot be found here.'),
@@ -798,7 +798,7 @@ export function setupScreen(app) {
     const source = year();
     const target = source + 1;
     const found = computed(`proposals${source}`, data => proposals(data, target, source));
-    const parts = [el('h3', {}, `6. The proposed ${target} budget`)];
+    const parts = [el('h3', {}, `5. The proposed ${target} budget`)];
     if (!found.coveredMonths) return [...parts, el('p', {}, `There are no entries in ${source} to propose from.`)];
     const warnings = computed('cards' + source, data => suspectCards(data, source));
     const reviewed = new Set();
