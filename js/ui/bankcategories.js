@@ -3,7 +3,7 @@ import { applyBank, previewBank, readBank, ruleKey, saveBank, undoBank } from '.
 import { transferWindow } from './transferto.js';
 import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
-import { button, el, field, input, select } from './dom.js';
+import { button, el, field, input, select, openDialog } from './dom.js';
 
 const note = text => el('p', { class: 'note' }, text);
 const options = [['', 'Choose…'], ['skip', 'Leave for now'], ['new', 'New category'], ['transfer', "It's a transfer"], ['payee', 'Decide per payee']];
@@ -161,7 +161,7 @@ export function bankPanel(app, redraw, saved) {
       const box = editor;
       box.addEventListener('close', () => box.remove());
       document.body.append(box);
-      box.showModal();
+      openDialog(box);
     }
     function needsChoice(e) {
       return !e.record.manual && !e.transfer && !e.categoryId && (!e.rule || e.unavailable);
