@@ -153,7 +153,8 @@ export function importScreen(app) {
   const include = el('div');
   let asked = '';
   // What decides the import, and Import itself, come before the rows, of which there may be hundreds.
-  const work = el('div', {}, source, columns, directionSlot, problem, summary, bankSlot, tools, include, footer, filterNote, list,
+  const mappingLine = el('p', { class: 'note' });
+  const work = el('div', {}, source, columns, directionSlot, problem, mappingLine, summary, bankSlot, tools, include, footer, filterNote, list,
     more);
   const node = el('section', { class: 'register importing' }, head, notice, result, work);
 
@@ -176,6 +177,17 @@ export function importScreen(app) {
     else drawGate();
   }
 
+  const accountKey = name => 'register:last-import:' + name.trim().toLowerCase();
+
+  function lastAccount() {
+    if (!file || !state.institution.trim()) return null;
+    try {
+      return localStorage.getItem(accountKey(state.institution));
+    } catch {
+      return null;
+    }
+  }
+
   // Chooses the account the file seems to be for, unless the user has chosen. True if that changed it.
   function autoAccount() {
     if (state.picked) return false;
@@ -185,6 +197,12 @@ export function importScreen(app) {
       institution: state.institution, type: state.account.type ?? typeFromFile(statement?.accountType),
       rows: rows?.ok ? rows.rows : [], turned: rows?.ok && file.format === 'csv' && state.profile.amountCol ? turnedRows(rows.rows) : [],
     });
+    const last = lastAccount();
+    if (last && last !== found.id) {
+      const open = accountList(app.data()).some(a => a.id === last && MONEY_TYPES.includes(a.type));
+      found.id = open ? last : 'new';
+      found.why = open ? 'Last imported from this institution on this device.' : '';
+    }
     state.why = found.why;
     if (found.id === state.accountId) return false;
     state.accountId = found.id;
@@ -460,6 +478,7 @@ export function importScreen(app) {
   const columnsBox = el('details', { class: 'filters' });
   function drawColumns() {
     drawDirection();
+    mappingLine.textContent = '';
     if (file?.format !== 'csv' || !state.profile) {
       columns.replaceChildren();
       return;
@@ -467,6 +486,11 @@ export function importScreen(app) {
     const { table } = file;
     const { profile } = state;
     const names = usableColumns(table.header);
+    const column = key => profile[key] ? 'column ' + (table.header.indexOf(profile[key]) + 1) : 'none';
+    const amount = profile.amountCol ? 'Amount: ' + column('amountCol')
+      : 'Money out: ' + column('outflowCol') + ' · Money in: ' + column('inflowCol');
+    mappingLine.textContent = ['Date: ' + column('dateCol') + (profile.dateFormat ? ' (' + profile.dateFormat + ')' : ''),
+      amount, 'Invert: ' + (profile.invertSign ? 'on' : 'off')].join(' · ');
     const change = (next, name) => {
       state.profile = next;
       autoAccount();
@@ -1124,6 +1148,11 @@ export function importScreen(app) {
         await bank.persist();
       } finally {
         importing = false;
+      }
+      try {
+        localStorage.setItem(accountKey(name), written.accountId);
+      } catch {
+        // Device preferences can be unavailable.
       }
       reset();
       done = { ...written, held, institution: name, made: [input.account, input.bitcoin].filter(Boolean).map(one => one.id) };

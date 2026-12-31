@@ -81,7 +81,16 @@ export function setupScreen(app) {
   const node = el('section', { class: 'budget setup' },
     el('div', { class: 'register-head' }, el('a', { href: '#budget', class: 'back' }, '‹ Budget'),
       el('div', { class: 'title' }, el('h2', {}, 'Set up a budget'))),
-    nav, notice, problem, body);
+    nav, body);
+
+  let action = '';
+  const messages = el('div', {}, notice, problem);
+  let placed = false;
+  function feedback(key) {
+    if (action !== key) return false;
+    placed = true;
+    return messages;
+  }
 
   const years = () => computed('years', sourceYears);
   const year = () => state.year ?? years()[0]?.year ?? null;
@@ -89,6 +98,7 @@ export function setupScreen(app) {
   function goTo(step) {
     // From here the year stays, whatever is imported or entered later.
     state.year = year();
+    action = '';
     state.step = step;
     state.active = true;
     onlyFlagged = false;
@@ -106,6 +116,7 @@ export function setupScreen(app) {
   // Runs a command of this screen. `after(result)` changes the guide before it is drawn again.
   async function write(command, inputValue, doing, after) {
     if (busy) return;
+    if (command === addStarterCategories) action = 'starter';
     busy = true;
     notice.textContent = '';
     problem.textContent = '';
@@ -122,7 +133,7 @@ export function setupScreen(app) {
     draw();
     if (result.ok) notice.textContent = said;
     else problem.textContent = `Nothing was written. ${app.gateway.refusal(result)}`;
-    notice.scrollIntoView?.({ block: 'nearest' });
+    (result.ok ? notice : problem).scrollIntoView?.({ block: 'nearest' });
     return result;
   }
 
@@ -142,7 +153,7 @@ export function setupScreen(app) {
   function yearStep() {
     const found = years();
     const source = year();
-    const parts = [el('h3', {}, '1. Choose the year and import its files')];
+    const parts = [el('h3', {}, '1. Choose the year')];
     if (found.length) {
       const pick = select('sourceYear', found.map(one => [String(one.year), `${one.year} (${plural(one.count, 'entry', 'entries')})`]),
         String(source));
@@ -161,6 +172,7 @@ export function setupScreen(app) {
       parts.push(el('p', {}, 'There are no entries yet. Import each account’s bank files for the year to learn from, for '
         + 'example 2026 to make a 2027 budget. The account can be made while importing.'));
     }
+    parts.push(el('h3', {}, '2. Import its files'));
     const spans = accountSpans(app.data(), source);
     parts.push(spans.length ? cards(spans.map(one => card(
       el('div', { class: 'budget-name' }, el('h4', {}, one.name), el('span', { class: 'note' }, TYPE_NAMES[one.type])),
@@ -208,14 +220,17 @@ export function setupScreen(app) {
   const matching = transferMatching(app, {
     held: () => state,
     keep,
-    write: (...args) => write(...args),
+    write: (...args) => {
+      action = 'matching';
+      return write(...args);
+    },
     redraw: bankChanged,
     say: text => { notice.textContent = text; },
     fail: text => { problem.textContent = text; },
     undoNote: undoNotes(app, { transfers: true }),
   });
 
-  const transferStep = () => [el('h3', {}, '2. Mark transfers'), ...matching(year()),
+  const transferStep = () => [el('h3', {}, '3. Mark transfers'), ...matching(year()), feedback('matching'),
     el('div', { class: 'actions' }, nextButton('payees'))];
 
   // ---- 3: categories
@@ -300,8 +315,10 @@ export function setupScreen(app) {
   const moveButton = group => button(transferWords([group.direction === 'in' ? 1 : -1]), async () => {
     const said = await transferWindow(app, group.ids);
     if (!said) return;
+    action = group.key;
     redrawChanged();
     notice.textContent = said;
+    notice.scrollIntoView?.({ block: 'nearest' });
   }, { class: 'button small', name: 'group-transfer',
     'aria-label': `${group.direction === 'in' ? 'Transfer from' : 'Transfer to'} another account: ${group.label || 'no payee'}` });
 
@@ -439,8 +456,10 @@ export function setupScreen(app) {
     async function applyAll(categoryId) {
       const said = await applySuggestion(app, categoryId, () => items(groupsNow()));
       if (!said) return;
+      action = 'batch';
       draw();
       notice.textContent = said;
+      notice.scrollIntoView?.({ block: 'nearest' });
     }
     function drawBatches() {
       const found = batchButtons(app, items(), applyAll);
@@ -457,7 +476,7 @@ export function setupScreen(app) {
       const chosen = ready();
       const typed = flagged().length;
       const entries = chosen.reduce((so, group) => so + group.count, 0);
-      for (const bar of bars) {
+      for (const [index, bar] of bars.entries()) {
         const go = button(`Categorise ${plural(entries, 'entry', 'entries')} (${plural(chosen.length, 'payee')})`, () => write(
           applyChoices, { items: ready().map(group => ({ categoryId: staged(group).id, ids: group.ids })) }, 'Categorising…',
           result => {
@@ -468,6 +487,7 @@ export function setupScreen(app) {
               skipped.reconciled ? `${skipped.reconciled} reconciled, left as they are.` : '',
               skipped.gone ? `${skipped.gone} no longer there.` : ''].filter(Boolean).join(' ');
           }), { class: 'button primary', 'data-action': 'categorise' });
+        go.addEventListener('click', () => { action = 'payees-' + index; });
         go.disabled = !chosen.length;
         bar.replaceChildren(...[typed > 0 && el('p', { class: 'problem' },
           `${plural(typed, 'payee has', 'payees have')} a typed category that doesn’t match any of your categories, so ${
@@ -589,6 +609,7 @@ export function setupScreen(app) {
           flag,
           el('div', { class: 'budget-actions' }, suggestions),
           el('div', { class: 'budget-actions' }, moveButton(group)),
+          feedback(group.key),
           cardKeys().has(group.key) && el('div', { class: 'budget-actions' }, button('Treat as a card payment', () => {
             delete state.notCard[group.key];
             keep();
@@ -641,8 +662,8 @@ export function setupScreen(app) {
     }, change: snapshot => {
       state.bank = snapshot;
       keep();
-    } }), el('h3', {}, '3. Categorise by payee'),
-      starterPart(),
+    } }), el('h3', {}, '4. Categorise by payee'),
+      starterPart(), feedback('starter'),
       note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. A choice '
         + 'on a card is written when you press Categorise; Set category… for ticked entries writes at once.'),
       reconciledLeftOut > 0 && note(`${plural(reconciledLeftOut, 'reconciled entry', 'reconciled entries')} without a category `
@@ -656,7 +677,7 @@ export function setupScreen(app) {
           limits.payees = PAGE;
           drawList();
         }),
-        batchSlot, bars[0], bulk.node, filterNote, list, undoNote('Categories are undone one entry at a time.'), bars[1],
+        batchSlot, feedback('batch'), bars[0], feedback('payees-0'), bulk.node, filterNote, list, undoNote('Categories are undone one entry at a time.'), bars[1], feedback('payees-1'),
       ] : [el('p', {}, `Every entry in ${year()} has a category.`)]),
       el('div', { class: 'actions' }, nextButton('repeating'))];
   }
@@ -708,6 +729,7 @@ export function setupScreen(app) {
       }
       if (wrong.length) {
         problem.textContent = `Nothing was written. ${wrong.join(' ')}`;
+        problem.scrollIntoView?.({ block: 'nearest' });
         return;
       }
       await write(addRecurringRules, { items, today: today() }, 'Setting up repeating items…', result => {
@@ -743,7 +765,7 @@ export function setupScreen(app) {
     const covered = all.filter(one => one.coveredBy).length;
     const gone = all.filter(one => !one.coveredBy && one.unavailable).length;
     count();
-    return [el('h3', {}, '4. Repeating payments'),
+    return [el('h3', {}, '5. Repeating payments'),
       note('Subscriptions, bills and regular income found in all your history. Choose the ones to set up: each will be '
         + 'listed as due on the Recurring screen, and nothing is entered by itself. One year of history shows a yearly '
         + 'charge only once, so those cannot be found here.'),
@@ -751,7 +773,7 @@ export function setupScreen(app) {
       gone > 0 && note(`${gone} found ${gone === 1 ? 'is' : 'are'} on a closed or removed account, and not offered.`),
       ...(offeredRules.length ? [...paged('rules', offeredRules, row), total,
         note('The first date is today or later, after the last payment seen.'),
-        undoNote('Each repeating item is undone on its own.'), el('div', { class: 'actions' }, go)]
+        undoNote('Each repeating item is undone on its own.'), el('div', { class: 'actions' }, go), feedback('rules')]
         : [el('p', {}, 'No repeating payments to set up.')]),
       el('div', { class: 'actions' }, nextButton('budget'))];
   }
@@ -776,7 +798,7 @@ export function setupScreen(app) {
     const source = year();
     const target = source + 1;
     const found = computed(`proposals${source}`, data => proposals(data, target, source));
-    const parts = [el('h3', {}, `5. The proposed ${target} budget`)];
+    const parts = [el('h3', {}, `6. The proposed ${target} budget`)];
     if (!found.coveredMonths) return [...parts, el('p', {}, `There are no entries in ${source} to propose from.`)];
     const warnings = computed('cards' + source, data => suspectCards(data, source));
     const reviewed = new Set();
@@ -918,9 +940,11 @@ export function setupScreen(app) {
               title: `Remove the ${target} amounts for ${line.label}?`, action: 'Remove',
               body: [el('p', {}, existingWords(line, target)), undoNote('Each amount is undone on its own.')],
             })) return;
+            action = line.categoryId;
             await write(removeExisting, { categoryId: line.categoryId, year: target, shown: line.existing },
               'Removing amounts…', () => 'Existing amounts removed.');
           })),
+        feedback(line.categoryId),
         check(`leave-${i}`, leftOut(line), 'Leave this out', on => set('leave', on)));
     }
     function summary(name, lines, line) {
@@ -974,11 +998,15 @@ export function setupScreen(app) {
       found.leftOut.length > 0 && el('details', {}, el('summary', {}, `Not proposed: ${found.leftOut.length}`), el('ul', { class: 'overrides' },
         found.leftOut.map(one => el('li', {}, `${one.label}: ${one.why}${one.actualCents === null ? '' : ` (${money(one.actualCents)})`}.`)))),
       ...(found.lines.length ? [total, undoNote('Each amount is undone on its own.'),
-        el('div', { class: 'actions' }, submit)] : []));
+        el('div', { class: 'actions' }, submit), feedback('budget')] : []));
     return parts;
   }
 
   async function writeBudget(found, mode, target) {
+    if (action !== 'budget') {
+      action = 'budget';
+      draw();
+    }
     const labels = [];
     const items = [];
     const replaced = [];
@@ -1000,6 +1028,7 @@ export function setupScreen(app) {
     const left = found.lines.filter(leftOut).length;
     if (!items.length) {
       problem.textContent = 'There is nothing to write: every line is left out or keeps what it has.';
+      problem.scrollIntoView?.({ block: 'nearest' });
       return;
     }
     if (!await dialog({
@@ -1062,7 +1091,12 @@ export function setupScreen(app) {
       one.disabled = key !== 'year' && year() === null;
       return one;
     }));
-    body.replaceChildren(...(step === 'done' ? doneStep() : DRAW[step]()).filter(Boolean));
+    if (step === 'repeating') action = 'rules';
+    if (step === 'budget' && !action) action = 'budget';
+    placed = false;
+    const parts = (step === 'done' ? doneStep() : DRAW[step]()).filter(Boolean);
+    if (!placed) parts.unshift(messages);
+    body.replaceChildren(...parts);
     if (focused) body.querySelector(`[name=${focused}]${chosen}`)?.focus({ preventScroll: true });
   }
 
