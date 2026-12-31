@@ -29,4 +29,4 @@ The same adjustment (account, date and amount) or the same **Done** (account, st
 ## Undo
 In the list of unsaved changes, undoing a new statement line removes it and puts the entries that Done reconciled back to ticked. Entries you added stay.
 
-A **Bitcoin** account is reconciled in Bitcoin: type the quantity the statement shows. An adjustment is a quantity with no dollars. On a retirement or investment account an adjustment is recorded as a value change. See [accounts](register.md#bitcoin-accounts).
+A **Bitcoin** account is reconciled in Bitcoin: type the quantity the statement shows, in [satoshis or BTC](register.md#bitcoin-accounts). An adjustment is a quantity with no dollars. On a retirement or investment account an adjustment is recorded as a value change. See [accounts](register.md#bitcoin-accounts).

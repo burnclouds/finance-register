@@ -195,7 +195,12 @@ export function setupScreen(app) {
       keep();
       app.startImport('');
     }, { class: spans.length ? 'button' : 'button primary' }), button('Add account', async () => {
-      await accountDialog(app);
+      const chose = await accountDialog(app, undefined, undefined, carried => {
+        state.active = true;
+        keep();
+        app.startImport('new', carried);
+      });
+      if (chose === 'import') return;
       // A new account opens its register; the guide is what was asked for.
       location.hash = '#setup';
       app.refresh();

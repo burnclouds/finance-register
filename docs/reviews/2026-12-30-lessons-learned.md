@@ -74,3 +74,13 @@ Reported by the main session, not recorded in a handoff: publishing while an age
 9. A new-app starter: `CLAUDE.md`, `AGENTS.md`, handoff index, plan template, and the checklists above (counting rules, sources of the same money, two devices).
 
 Details and file names are in [the kit review](2026-12-30-gonkulator-kit.md).
+
+## Matching needs a review screen, not a tick box (owner, 2026-12-30)
+The same problem came up twice: people matching in Flightlog and transfer pairing here. The first version proposed one
+pair and, where another could fit, only said so. A reader needs, for each side, enough to recognise it; why it was
+suggested; every other candidate to pick from; "not a match"; and manual choice. Uncertain ones come first, confident
+ones can be accepted together, and choosing one takes it from the others.
+
+**For the kit:** a match-review component. The app supplies the items, a candidate finder that returns reasons and a
+confidence, and how to describe an item; the kit owns ranking, one-use-only choices, the list states and the screen.
+Build it in this app first (slice 15) with the logic free of finance terms, then move it.

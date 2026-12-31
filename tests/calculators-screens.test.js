@@ -159,6 +159,7 @@ test('Create Account fills the new-account form, and a debt is stored as owed', 
   await settle(() => !s.box() && document.querySelector('dialog[open]'));
   const form = document.querySelector('dialog[open]');
   const value = name => form.querySelector(`[name=${name}]`).value;
+  assert.doesNotMatch(form.textContent, /Import from a bank file/);
   assert.deepEqual([value('type'), value('amount'), value('aprPercent'), value('termMonths')],
     ['loan', '15,000.00', '6.5', '60']);
   type(form.querySelector('[name=name]'), 'Example Loan');

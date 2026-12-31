@@ -2,6 +2,8 @@
 
 ## Open
 
+- [Bitcoin in satoshis or BTC](handoff/bitcoin-units-2026-12-30.md): built; all test files pass; headless Chromium at 320 px. Not committed, not reviewed.
+- [Add account offers import](handoff/add-account-import-2026-12-30.md): built; affected tests pass; headless Chromium at 320 px. Not committed, not reviewed.
 - [Slice 13, opening or current balance, payment-app accounts, schema 3](handoff/slice-13-2026-12-30.md): built; all tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed. No way back to version 2: save copies first.
 - [Slice 12, the register is this tax year](handoff/slice-12-2026-12-30.md): built; all tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed.
 - [Slice 11, account made while importing, payment-app export](handoff/slice-11-2026-12-30.md): built; all 981 tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed.

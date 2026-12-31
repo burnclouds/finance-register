@@ -14,6 +14,7 @@ import { IRA_KINDS, MONEY_TYPES } from '../schema.js';
 import { accountGroups, accountList, warnings } from '../view.js';
 import { TYPE_NAMES, balanceText, money } from '../wording.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
+import { quantityParts } from './quantity.js';
 import { warningBox, warningLines } from './records.js';
 import { nameBox } from './namebox.js';
 import { nextMonthly } from './recurring.js';
@@ -86,9 +87,40 @@ function focusReturn() {
   };
 }
 
+// What of a new account's form goes to the import screen: {institution, account}. `account` is what that screen's own
+// boxes hold, with `left` naming what was typed and has no box there. Untouched boxes are left for the file to settle.
+function carriedToImport(opened, values, own) {
+  const money = MONEY_TYPES.includes(values.type);
+  const account = {};
+  const left = [];
+  const typed = key => String(values[key] ?? '').trim() !== String(opened[key] ?? '').trim();
+  if (own.name?.trim()) account.name = own.name;
+  if (!money) {
+    account.byHand = TYPE_NAMES[values.type];
+    left.push(`Type (${account.byHand})`);
+  }
+  else if (typed('type') || typed('amount')) account.type = values.type;
+  if (typed('amount')) {
+    if (money) {
+      Object.assign(account, { amount: values.amount, debt: commands.DEBT_TYPES.includes(values.type),
+        balanceKind: values.balanceKind, date: values.openingDate });
+    } else left.push(balanceLabels(values).amount);
+  } else if (money) {
+    if (typed('balanceKind')) account.balanceKind = values.balanceKind;
+    if (typed('openingDate')) account.date = values.openingDate;
+  }
+  if (!money && typed('openingDate')) left.push(balanceLabels(values).date);
+  if (typed('cost')) left.push('Dollar cost');
+  if (typed('iraKind')) left.push('Kind of IRA');
+  left.push(...Object.keys(LABELS).filter(typed).map(key => LABELS[key]));
+  if (left.length) account.left = left.join(', ');
+  return { institution: (values.institution ?? '').trim(), account };
+}
+
 // `record` to edit it; without it a new account, which `prefill` ({values, notes, monthlyCents?, monthlyNote?}) may fill
 // in part. With a monthly figure, and an open account to pay from, a payment rule is offered.
-export async function accountDialog(app, record, prefill) {
+// A new account typed from nothing may be imported instead: `startImport(carried)` goes there, and 'import' is returned.
+export async function accountDialog(app, record, prefill, startImport = carried => app.startImport('new', carried)) {
   const opened = record ? accountValues(record, app.data(), today()) : { ...blankAccount(today()), ...prefill?.values };
   let values = { ...opened };
   const fields = el('div', { class: 'fields' });
@@ -99,6 +131,8 @@ export async function accountDialog(app, record, prefill) {
   // The balance box as the app filled it, for a current balance of an account that exists: while it is untouched it
   // follows the date.
   let filled = record ? opened.amount : null;
+  // Whether the Bitcoin box still holds what the app put there, which is written again when the unit is chosen.
+  let untouched = Boolean(record);
   const starting = el('p', { class: 'note starting', role: 'status' });
   let shownOpening;
   const sayStarting = () => {
@@ -140,21 +174,37 @@ export async function accountDialog(app, record, prefill) {
       values.balanceKind = kind.value;
       // What the account has, said the other way, so that choosing alone changes no balance.
       if (record) {
-        Object.assign(values, balanceValues({ ...record, type: values.type }, app.data(), today(), kind.value));
+        Object.assign(values, balanceValues({ ...record, type: values.type }, app.data(), today(), kind.value, values.unit));
         filled = values.amount;
+        untouched = true;
       }
       draw('balanceKind');
     });
     const amount = bind(input('amount'), 'amount');
     const date = bind(input('openingDate', { type: 'date' }), 'openingDate');
+    const coin = values.type === 'bitcoin';
+    amount.addEventListener('input', () => { untouched = false; });
+    const quantity = !coin ? null : quantityParts(amount, {
+      name: 'amountUnit', unit: values.unit ?? 'sats', filled: () => untouched,
+      changed: unit => {
+        values.unit = unit;
+        if (untouched) values.amount = filled = amount.value;
+        sayStarting();
+      },
+    });
+    quantity?.draw(labels.amount);
     date.addEventListener('input', () => {
-      if (!record || values.balanceKind !== 'current' || values.amount !== filled || !date.value) return;
-      const found = balanceValues({ ...record, type: values.type, balanceDate: date.value }, app.data(), today(), 'current');
+      // In Bitcoin the same digits can be the app's figure in one unit and a typed one in the other.
+      const kept = quantity ? !untouched : values.amount !== filled;
+      if (!record || values.balanceKind !== 'current' || kept || !date.value) return;
+      const found = balanceValues({ ...record, type: values.type, balanceDate: date.value }, app.data(), today(), 'current',
+        values.unit);
       values.amount = filled = amount.value = found.amount;
+      untouched = true;
+      quantity?.draw(labels.amount);
       sayStarting();
     });
     const type = select('type', Object.entries(TYPE_NAMES), values.type);
-    const coin = values.type === 'bitcoin';
     const ira = select('iraKind', [['', 'Not said'], ...IRA_KINDS.map(one => [one, one === 'roth' ? 'Roth' : 'Traditional'])],
       values.iraKind ?? '');
     ira.addEventListener('change', () => { values.iraKind = ira.value; });
@@ -172,14 +222,14 @@ export async function accountDialog(app, record, prefill) {
       field('Name', name),
       field('Balance typed is', kind),
       // Signed for money held, so the keypad must have a minus; a debt is typed as what is owed.
-      field(labels.amount, amount),
+      quantity ? quantity.nodes : field(labels.amount, amount),
       coin && field('Dollar cost of it (optional; blank if not known)', bind(amountInput('cost'), 'cost')),
       field(labels.date, date),
       starting,
       ['401k', 'tsp', 'ira', 'investment'].includes(values.type)
         && el('p', { class: 'note' }, 'A record of balances, not tax or cost-basis tracking.'),
       ...accountFieldsFor(values).map(one => field(LABELS[one], bind(amountInput(one), one))),
-    ].filter(Boolean));
+    ].flat().filter(Boolean));
     named.draw();
     sayStarting();
     payment?.show(values.type);
@@ -187,11 +237,26 @@ export async function accountDialog(app, record, prefill) {
   }
   draw();
 
+  // Offered above the boxes, so that it is seen before they are filled in.
+  let carried = null;
+  const busy = el('p', { class: 'problem', role: 'alert' });
+  const instead = !record && !prefill && [button('Import from a bank file instead', event => {
+    const found = carriedToImport(opened, values, own);
+    // An import under way keeps its own account; what is typed here stays here.
+    if (app.imports.file() && (found.institution || Object.keys(found.account).length)) {
+      busy.textContent = 'A bank file import is already under way, so what you typed cannot go to it. Cancel this '
+        + 'window, then import or cancel that file first.';
+      return;
+    }
+    carried = found;
+    event.target.closest('dialog').close();
+  }), busy];
+
   const refocus = focusReturn();
   let id = record?.id;
   const closing = dialog({
     title: record ? 'Edit account' : 'New account', action: record ? 'Update' : 'Add account',
-    body: [(prefill?.notes ?? []).map(note => el('p', { class: 'note' }, note)), fields, payment?.nodes ?? []],
+    body: [instead || [], (prefill?.notes ?? []).map(note => el('p', { class: 'note' }, note)), fields, payment?.nodes ?? []],
     submit: async say => {
       // A blank name saves as the default.
       values.name = own.name?.trim() ? own.name : fallback();
@@ -230,6 +295,11 @@ export async function accountDialog(app, record, prefill) {
   // Add starts at the institution, which is first; Edit at the name.
   if (record) name.focus();
   const done = await closing;
+  if (carried) {
+    startImport(carried);
+    document.querySelector('[name=bankFile]')?.focus();
+    return 'import';
+  }
   if (done && !record) location.hash = `#a/${id}`;
   app.refresh();
   refocus();

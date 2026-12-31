@@ -297,11 +297,12 @@ test('a Bitcoin register: record a buy, set a price, and see the estimate', asyn
   assert.match(s.root.textContent, /Estimated value\$0\.00/);
   click(buttonNamed(s.root, 'Record Bitcoin'));
   await settle(() => named('quantity'));
+  await change(named('quantityUnit'), 'btc');
   type(named('quantity'), '0.00200000');
   type(named('dollars'), '200');
   await change(named('otherAccountId'), 'c1');
   await submitDialog();
-  assert.match(s.root.textContent, /Bitcoin held0\.002 BTC/);
+  assert.match(s.root.textContent, /Bitcoin held₿200,000 · 0\.002 BTC/);
   assert.match(s.root.textContent, /Price per Bitcoinnone yet/);
   assert.match(s.root.textContent, /Estimated valueunknown/);
   click(buttonNamed(s.root, 'Set price'));
@@ -314,8 +315,8 @@ test('a Bitcoin register: record a buy, set a price, and see the estimate', asyn
   assert.equal(data.entries[0].toSats, 200000);
   click(s.root.querySelector('[data-action=edit]'));
   await settle(() => named('quantity'));
-  assert.equal(named('quantity').value, '0.002');
-  type(named('quantity'), '0.003');
+  assert.equal(named('quantity').value, '200000');
+  type(named('quantity'), '300000');
   await submitDialog();
   assert.equal((await s.data()).entries[0].toSats, 300000);
 });
@@ -332,7 +333,7 @@ test('the payment-app import with Bitcoin sent: a quantity-only record on the ne
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   type(named('bitcoinQuantity'), '0');
-  assert.match(s.root.textContent, /Bitcoin out 0\.0004 BTC/);
+  assert.match(s.root.textContent, /Bitcoin out ₿40,000 · 0\.0004 BTC/);
   assert.match(s.root.textContent, /fee \$0\.50/);
   click(s.root.querySelector('[data-action=import]'));
   await settle(() => !document.querySelector('.busy'));
@@ -356,12 +357,13 @@ test('printing a Bitcoin register shows the quantity and its running balance', a
   click(buttonNamed(s.root, 'Record Bitcoin'));
   await settle(() => named('quantity'));
   await change(named('move'), 'in');
+  await change(named('quantityUnit'), 'btc');
   type(named('quantity'), '0.25');
   await submitDialog();
   s.env.onbeforeprint();
   const text = document.querySelector('.print-sheet').textContent;
-  assert.match(text, /BTC balance/);
-  assert.match(text, /0\.25 BTC1\.75 BTC/);
+  assert.match(text, /Bitcoin balance/);
+  assert.match(text, /₿25,000,000 · 0\.25 BTC₿175,000,000 · 1\.75 BTC/);
   assert.match(text, /1\.75 BTC now/);
   s.env.onafterprint();
 });
@@ -435,8 +437,9 @@ test('import preview: a Bitcoin row says the quantity after it', async () => {
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   assert.deepEqual(afters(s.root), ['Balance after: $400.00', '']);
+  await change(named('bitcoinUnit'), 'btc');
   type(named('bitcoinQuantity'), '1');
-  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: 1.001 BTC', 'Bitcoin after: 1.0006 BTC']);
+  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: ₿100,100,000 · 1.001 BTC', 'Bitcoin after: ₿100,060,000 · 1.0006 BTC']);
 });
 
 test('the register keeps its running balance in the year view', async () => {
@@ -545,11 +548,11 @@ test('import preview: an existing Bitcoin account on the other side, asked about
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   // Its balance was typed, so "already in it" is chosen; saying no adds on top.
-  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: 0.005 BTC']);
+  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: ₿500,000 · 0.005 BTC']);
   await answer(s, 'no');
-  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: 0.006 BTC']);
+  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: ₿600,000 · 0.006 BTC']);
   await answer(s, 'all');
-  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: 0.005 BTC']);
+  assert.deepEqual(afters(s.root), ['Balance after: $400.00 · Bitcoin after: ₿500,000 · 0.005 BTC']);
   click(s.root.querySelector('[data-action=import]'));
   await settle(() => !document.querySelector('.busy'));
   await settle();

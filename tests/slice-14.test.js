@@ -67,7 +67,7 @@ test('satoshis are read and written as digits', () => {
   assert.deepEqual(parseSats('0.100000000'), { ok: true, sats: 10_000_000 });
   for (const bad of ['', '0.123456789', '1e-3', 'abc', '1,00', '100000000']) assert.equal(parseSats(bad).ok, false, bad);
   assert.equal(plainSats(-123456), '-0.00123456');
-  assert.equal(formatSats(100_050_000_000), '1,000.5 BTC');
+  assert.equal(formatSats(100_050_000_000), '₿100,050,000,000 · 1,000.5 BTC');
   assert.equal(formatSats(null), 'unknown');
 });
 

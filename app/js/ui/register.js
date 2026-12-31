@@ -474,7 +474,7 @@ export function registerScreen(app, accountId) {
       notes: [filterWords(held).join(' '), `${passed.shown} of ${passed.total} entries, newest first. `
         + `${figure(isCoin() ? view.balanceSats : view.balanceCents)} now. Printed ${today()}.`],
       tables: [table('', [['Date', 'date'], 'Payee', 'Category', 'Memo', ['Out', 'num'], ['In', 'num'], ['Mark', 'date'],
-        ...(isCoin() ? [['BTC', 'num'], ['BTC balance', 'num']] : [['Balance', 'num']])], rows)],
+        ...(isCoin() ? [['Bitcoin', 'num'], ['Bitcoin balance', 'num']] : [['Balance', 'num']])], rows)],
     };
   }
 

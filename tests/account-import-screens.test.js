@@ -248,3 +248,103 @@ test('a card or bank row is a box to tick', async () => {
   const row = s.root.querySelectorAll('.import-row').find(li => li.textContent.includes('Invented Shop'));
   assert.equal(row.querySelector('input[type=checkbox]').checked, false);
 });
+
+const INSTEAD = 'Import from a bank file instead';
+const addDialog = () => document.querySelector('dialog');
+const openAdd = async s => {
+  click(buttonNamed(s.root.querySelector('.accounts'), 'Add account'));
+  await settle(() => addDialog());
+};
+const instead = async s => {
+  click(buttonNamed(addDialog(), INSTEAD));
+  await settle(() => !addDialog() && named('bankFile'));
+  s.env.onhashchange();
+  await settle();
+};
+
+test('Add account offers the import first, carrying over what was typed, and writes nothing', async () => {
+  const s = await page();
+  await openAdd(s);
+  const body = addDialog().querySelector('.dialog-body');
+  assert.equal(body.querySelector('button').textContent, INSTEAD);
+  assert.equal(document.activeElement, named('institution'));
+  type(named('institution'), 'Typed Bank');
+  type(named('name'), 'Rainy day');
+  await instead(s);
+  assert.equal(s.env.location.hash, '#import');
+  assert.equal(named('accountId').value, 'new');
+  assert.equal(named('institution').value, 'Typed Bank');
+  assert.equal(named('newName').value, 'Rainy day');
+  assert.equal(document.activeElement, named('bankFile'));
+  assert.deepEqual((await s.data()).accounts, []);
+  // The file keeps what was typed, and settles what was left alone.
+  await giveFile(OFX());
+  assert.equal(named('institution').value, 'Typed Bank');
+  assert.equal(named('newName').value, 'Rainy day');
+  assert.equal(named('newType').value, 'savings');
+  assert.equal(named('newDate').value, '2026-01-10');
+  assert.equal(named('newAmount').value, '900.00');
+});
+
+test('a balance typed goes over with its type, kind and date; what has no box there is named', async () => {
+  const s = await page();
+  await s.go('#import');
+  await s.go('');
+  await openAdd(s);
+  await change(named('type'), 'credit');
+  await change(named('balanceKind'), 'current');
+  type(named('amount'), '250.00');
+  type(named('openingDate'), '2026-02-20');
+  type(named('creditLimit'), '5000');
+  await instead(s);
+  assert.equal(named('newType').value, 'credit');
+  assert.equal(named('newBalanceKind').value, 'current');
+  assert.equal(named('newAmount').value, '250.00');
+  assert.equal(named('newDate').value, '2026-02-20');
+  assert.match(fields(s).textContent, /Not carried over: Credit limit\./);
+  await giveFile(OFX());
+  assert.equal(named('newType').value, 'credit');
+  assert.equal(named('newAmount').value, '250.00');
+  assert.match(fields(s).textContent, /Not carried over: Credit limit\./);
+});
+
+test('a type a bank file cannot fill is named as not carried over', async () => {
+  const s = await page();
+  await openAdd(s);
+  await change(named('type'), 'bitcoin');
+  type(named('amount'), '0.5');
+  type(named('openingDate'), '2026-02-20');
+  await instead(s);
+  assert.match(fields(s).textContent, /Not carried over: Type \(Bitcoin\), Bitcoin held at the start, Opening date\./);
+  assert.match(fields(s).textContent, /enter it by hand/);
+  assert.doesNotMatch(fields(s).textContent, /Edit account/);
+  assert.equal(named('newAmount').value, '');
+});
+
+test('with an import under way, typed values stay in the window', async () => {
+  const s = await page();
+  await s.go('#import');
+  await giveFile(OFX());
+  await openAdd(s);
+  type(named('name'), 'Rainy day');
+  click(buttonNamed(addDialog(), INSTEAD));
+  await settle();
+  assert.match(addDialog().textContent, /import is already under way/);
+  assert.equal(named('name').value, 'Rainy day');
+});
+
+test('from the setup guide the import stays, with the way back; Edit account has no offer', async () => {
+  const s = await page();
+  await s.go('#setup');
+  click(buttonNamed(s.root.querySelector('.place'), 'Add account'));
+  await settle(() => addDialog());
+  await instead(s);
+  assert.equal(s.env.location.hash, '#import');
+  assert.equal(s.root.querySelector('.setup-bar').hidden, false);
+  await giveFile(OFX());
+  await submit(s);
+  await s.go(`#a/${(await s.data()).accounts[0].id}`);
+  click(buttonNamed(s.root, 'Edit account'));
+  await settle(() => addDialog());
+  assert.equal(buttonNamed(addDialog(), INSTEAD), null);
+});

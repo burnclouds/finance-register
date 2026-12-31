@@ -111,7 +111,7 @@ Google Drive can hold the register in place of a file on this device. **It is un
 - **Gap:** if Google ignores that check, a save made elsewhere at the same moment can be written over for a moment. The content is recovered only through the revision list. Save on one device at a time, and check the register after saving from two devices.
 
 ## Accounts
-- **Add account** asks for an **Institution** (optional, with those you have used offered), then **Type**, then **Name**. The name follows the two as *Institution - Type* (the type alone with no institution), with a 2 added if taken, until you type your own. In default names **Payment app or store balance** reads *Payment app* and **Investment or brokerage** reads *Investment*. A name is never left blank: clear the box and it shows the default greyed, fills with it when you leave the box, and saves as it.
+- **Add account** asks for an **Institution** (optional, with those you have used offered), then **Type**, then **Name**. The name follows the two as *Institution - Type* (the type alone with no institution), with a 2 added if taken, until you type your own. In default names **Payment app or store balance** reads *Payment app* and **Investment or brokerage** reads *Investment*. A name is never left blank: clear the box and it shows the default greyed, fills with it when you leave the box, and saves as it. To make the account from the bank's file instead, press **Import from a bank file instead** at the top of the window ([Importing](import.md#from-add-account)).
 - Types: [Bitcoin](#bitcoin-accounts) and the [retirement and investment](#retirement-and-investment-accounts) types, described below; checking, savings, credit card, cash, loan, and **payment app or store balance**: PayPal, Cash App, Venmo, an Amazon gift card balance and the like. That last one is money you hold, like cash or savings: it may go to zero, and you move money to and from a bank with a transfer. A payment you made with a linked card belongs to the card's account, not here.
 - **Balance typed is** says what the figure means. See [Opening or current balance](#opening-or-current-balance). For a credit card or loan you type the **amount owed**; for the others the balance, which may be negative. Type 0 if there is none.
 - The other boxes (limit, interest rate, due day and so on) are optional.
@@ -150,7 +150,13 @@ Types **401(k)**, **TSP**, **IRA** (traditional or Roth, if you say) and **Inves
 - These accounts take no ordinary entry and no bank file import. A repeating item into one must be a transfer. An adjustment at reconcile or closing is recorded as a value change.
 
 ## Bitcoin accounts
-The balance is a quantity of Bitcoin, to 8 decimal places. Dollars appear beside it.
+The balance is a quantity of Bitcoin, held in satoshis (100,000,000 to one BTC). Dollars appear beside it.
+
+**Typing a quantity.** Every box for one has a **Unit**: **Satoshis (₿ in Cash App)**, the usual choice, or **BTC**. Cash App's "₿233,179" means 233,179 satoshis, which is 0.00233179 BTC. The line under the box says what you typed in the other unit; check it before saving. Satoshis are whole numbers. Choosing a unit does not convert what you typed; only a figure the app filled in itself is rewritten in the new unit. More than 21,000,000 BTC is refused.
+
+**Seeing a quantity.** It is written both ways: **₿233,179 · 0.00233179 BTC**.
+
+**A wrong balance** (satoshis typed as BTC, say): open **Edit account**, check **Unit**, type the right figure in the balance box, and press **Update**. Imported trades stay as they are; the starting figure is worked out again.
 
 - **Record Bitcoin:** **Buy** and **Sell** move dollars from or to another account as a transfer, with the quantity. **Received** and **Sent** move quantity only. A price per Bitcoin is optional. To change one, press **Edit** on the row, on either account.
 - **Set price:** a price you type, with its date. The estimate uses the latest price: the one typed, or one on a later trade. **No price is looked up.** With no price the value reads **unknown**, not zero.
@@ -219,13 +225,13 @@ Rows are listed newest first, 200 at a time (**Show more**). Each row shows the 
 - A transfer shows the other account as its payee and **Transfer** as its category. A charge is a row of its own in the paying account, in the charge's category. In the receiving account there is no charge row, even if a category filter matched the charge.
 - Amounts have no symbol or thousands separator, such as `-1234.56`; dates are like `2026-03-09`. An amount too large to work out reads `unknown`.
 - So that a spreadsheet does not run a text as a formula, a `'` is put before an `=`, `+`, `-` or `@` at the start of a text, or after a semicolon, tab, `|`, comma or line break within it (even with spaces or double quotes between). A text that starts with a tab gets one in front too. Amounts are not changed.
-- Where a Bitcoin account is in the export, a **BTC** column holds the quantity, and for that account alone **BTC balance** takes the place of **Balance**.
+- Where a Bitcoin account is in the export, a **BTC** column holds the quantity as a plain decimal number of BTC, and for that account alone **BTC balance** takes the place of **Balance**.
 - The file is UTF-8 with no byte-order mark. If accented letters look wrong in a spreadsheet, choose UTF-8 when you import it.
 
 Yearly reports are on **History** (a year) and in the budget's **Year review**.
 
 ## Print
-A Bitcoin register prints **BTC** and **BTC balance** columns. **Print**, at the top of a register, prints every entry of every year that passes the filters, not only those shown, newest first, with statement lines when nothing is searched. The heading says the account, dates and filters. Your browser's print window can save it as a PDF. **Print** is also on the budget and History. The browser's own Print command gives the same page, unless a window is open over it.
+A Bitcoin register prints **Bitcoin** and **Bitcoin balance** columns. **Print**, at the top of a register, prints every entry of every year that passes the filters, not only those shown, newest first, with statement lines when nothing is searched. The heading says the account, dates and filters. Your browser's print window can save it as a PDF. **Print** is also on the budget and History. The browser's own Print command gives the same page, unless a window is open over it.
 
 ## Warnings
 A yellow box says when something needs a look: a closed account with a balance, entries dated before the account opened, money that may be counted twice, or a record pointing at something that is not there.

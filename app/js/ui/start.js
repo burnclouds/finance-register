@@ -220,8 +220,8 @@ export function startApp({ root, store, env, folder, save = download }) {
       calculators: openCalculatorState({ store, fileId: data.fileId }),
       // What the last "Import bank file" button asked for, until the screen takes it.
       importAsked: null,
-      startImport(accountId) {
-        mine.importAsked = { accountId };
+      startImport(accountId, carried) {
+        mine.importAsked = { accountId, carried };
         env.location.hash = '#import';
         mine.refresh();
       },

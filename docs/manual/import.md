@@ -4,6 +4,9 @@
 
 Nothing is written until you press **Import**.
 
+## From Add account
+**Add account** offers **Import from a bank file instead** at the top of its window. It opens the import with **New account** chosen. What you had typed goes with it: institution, name, type, and the balance with its date. Boxes you left alone are filled from the file. A credit limit, rate, term, statement or due day and target have no box there; the screen names them under **Not carried over**, and you can add them with **Edit account** afterwards. A bank file cannot make a Bitcoin, retirement or investment account: what you typed for one is named the same way, and you add it by hand with **Add account**. If an import is already under way and you have typed something, the window stays open and says so.
+
 ## File, institution, account
 There is no need to make an institution or an account first. Work down the screen:
 
@@ -52,7 +55,7 @@ It is recognised by its column headings and needs no column choices. The type **
   - A **fee** is written in the row's memo. It is not recorded as a separate charge: the row's *Net Amount* is what moves. A network fee taken in Bitcoin that the file's quantity does not include is not counted; check the quantity held against the app.
   - A Bitcoin row whose quantity, or direction, cannot be read is held back and listed with the reason.
   - A movement you already typed by hand (same quantity, within 3 days) is asked about.
-  - Enter the Bitcoin already held (0 if none), before the first of these rows or as of a date, and what it cost in dollars if you know.
+  - Enter the Bitcoin already held (0 if none), before the first of these rows or as of a date, and what it cost in dollars if you know. It is typed in [satoshis unless you choose BTC](register.md#bitcoin-accounts). The file's own *Asset Amount* is read as BTC.
   - Untick the offer to import buys and sells as ordinary rows. Rows that move only Bitcoin are then left out, and the result says how many.
   - None of this is spending or income.
 

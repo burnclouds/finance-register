@@ -7,7 +7,7 @@ There are five steps. Move between them with the numbered buttons; skip any, and
 **Undo.** There is Undo only when the register has a saved file for **Quick Save** to compare with. Each step says whether there will be. If not, save the register to a file first. A Quick Save empties the list of unsaved changes, and with it the Undo.
 
 ## 1. Import
-Choose the year to learn from; it starts on the latest year with entries. Each account shows how many entries it has in that year and from which date to which. Press **Import a file** for an account, and **Back to budget setup** when you are done. **Import a bank file** can make an account that is missing as it imports ([Importing](import.md)); **Add account** adds one by hand.
+Choose the year to learn from; it starts on the latest year with entries. Each account shows how many entries it has in that year and from which date to which. Press **Import a file** for an account, and **Back to budget setup** when you are done. **Import a bank file** can make an account that is missing as it imports ([Importing](import.md)); **Add account** adds one by hand, or offers the import from its window.
 
 ## 2. Transfers
 Money moved between your own accounts is listed as pairs: out of one, into another, within a few days. Tick the right ones and press the **Make … transfers** button. You are told first what a transfer cannot hold (a payee or a category), and it is left behind. Pairs that could go more than one way, or that have a category, start unticked. Reconciled entries are not paired. A loan payment with a charge is for the register. One Undo takes back the pairs made together; undo them before undoing the import they came from.

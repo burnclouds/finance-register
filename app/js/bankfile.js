@@ -2,7 +2,7 @@
 // Pure (no DOM or storage; only btc.js and money.js for a payment app's Bitcoin), so it can move into a shared kit.
 // Money is read from the digits as whole cents. Whatever cannot be read is refused or held with a reason.
 
-import { formatSats, parseSats } from './btc.js';
+import { formatBtc, parseSats } from './btc.js';
 import { formatCents } from './money.js';
 
 export const MAX_BYTES = 20 * 1024 * 1024;
@@ -668,7 +668,7 @@ function coinFacts(cell) {
 }
 
 // Said in the memo, so that nothing of the trade is lost, the fee among it.
-const coinWords = ({ sats, priceCents, fee }) => [formatSats(sats), priceCents && `at ${formatCents(priceCents)}`,
+const coinWords = ({ sats, priceCents, fee }) => [formatBtc(sats), priceCents && `at ${formatCents(priceCents)}`,
   fee && `fee ${formatCents(fee)}`].filter(Boolean).join(', ');
 
 // A row that moves Bitcoin and no dollars: {reason}, or the row.
