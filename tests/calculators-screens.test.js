@@ -530,3 +530,30 @@ test('debt payoff reads owed balances and keeps payment inputs locally', async (
   await settle();
   assert.equal((await kept(s.store, 'payoff')).values.debts[0].minimum, '25');
 });
+
+test('both payoff plans delay for savings and show match lost during debt payments', async () => {
+  const held = await register({ entries: [['2025-01-01', 79999]] });
+  await held.ok(R.addAccount, { name: 'Sample Loan', type: 'loan', openingBalanceCents: -50000,
+    openingDate: '2020-01-01' });
+  const s = await page(held);
+  click(buttonNamed(s.root, 'Debt payoff'));
+  await settle(() => s.box()?.querySelector('[name=rate]'));
+  assert.equal(s.box().querySelector('[name=target]').value, '1000.00');
+  s.set('rate', '0');
+  s.set('minimum', '100');
+  const compare = () => click(buttonNamed(s.box(), 'Compare plans'));
+  compare();
+  assert.match(s.said(), /Enter a monthly extra/);
+  s.set('extra', '100');
+  compare();
+  assert.match(s.said(), /shortfall: \$200.01.*full in month 3/);
+  assert.equal(s.said().split('Debt-free in month 4').length, 3);
+  assert.match(s.said(), /lose \$0.00/);
+  s.set('contribution', '80');
+  s.set('match', '35.01');
+  compare();
+  assert.equal(s.said().split('lose $140.04').length, 3);
+  s.set('target', '799.99');
+  compare();
+  assert.match(s.said(), /Starter fund: met.*starts in month 1.*Debt-free in month 3/);
+});

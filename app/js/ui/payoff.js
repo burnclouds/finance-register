@@ -1,6 +1,6 @@
-import { accountList } from '../view.js';
+import { accountList, GROUPS } from '../view.js';
 import { formatCents, parseCents } from '../money.js';
-import { payoff } from '../payoff.js';
+import { lostMatch, payoff, starterFund } from '../payoff.js';
 import { button, el, field, input } from './dom.js';
 
 function amount(value) {
@@ -23,13 +23,19 @@ export function payoffPage(app, tableNodes, emergency) {
   const state = app.calculators;
   const saved = state.get('payoff');
   const debts = [];
-  for (const a of accountList(app.data())) {
+  const accounts = accountList(app.data());
+  const cash = GROUPS.find(group => group.id === 'cash');
+  const funds = accounts.filter(a => cash.types.includes(a.type))
+    .reduce((sum, a) => sum + BigInt(a.balanceCents), 0n);
+  const total = Number(funds);
+  for (const a of accounts) {
     if (!['credit', 'loan'].includes(a.type) || a.balanceCents >= 0) continue;
     const prior = saved.debts?.find(row => row.id === a.id);
     debts.push({ id: a.id, name: a.name, balance: formatCents(-a.balanceCents), ...prior });
   }
   debts.push(...(saved.debts ?? []).filter(row => !row.id));
-  const plan = { debts, bonuses: saved.bonuses ?? [], extra: saved.extra ?? '' };
+  const plan = { debts, bonuses: saved.bonuses ?? [], extra: saved.extra ?? '',
+    target: saved.target ?? '1000.00', contribution: saved.contribution ?? '', match: saved.match ?? '' };
   const editor = el('div');
   const results = el('div', { class: 'calc-results', role: 'status' });
   const save = () => state.set('payoff', { ...plan, debts: debts.map(row => {
@@ -55,7 +61,12 @@ export function payoffPage(app, tableNodes, emergency) {
   }
   function draw() {
     results.replaceChildren();
-    editor.replaceChildren(...debts.map(row => {
+    editor.replaceChildren(el('h3', {}, 'Baby Step 1 · Starter fund'),
+      edit(plan, 'target', 'Starter fund target'),
+      el('p', {}, 'Already saved in open cash accounts: ', Number.isSafeInteger(total) ? formatCents(total) : 'Total too large'),
+      el('h3', {}, 'Baby Step 2 · Debt payoff'),
+      el('p', {}, 'Clear the check mark beside your mortgage to leave it out.'),
+      ...debts.map(row => {
       const include = el('input', { type: 'checkbox' });
       include.checked = !row.omit;
       include.addEventListener('change', () => {
@@ -79,7 +90,10 @@ export function payoffPage(app, tableNodes, emergency) {
     button('Add one-time payment', () => {
       plan.bonuses.push({});
       draw();
-    }));
+    }), el('h3', {}, 'Retirement pause'),
+    el('p', {}, 'Ramsey suggests pausing contributions during Step 2. Enter monthly amounts from your pay record to see the cost.'),
+    el('div', { class: 'pay-fields' }, edit(plan, 'contribution', 'Your monthly retirement contribution'),
+      edit(plan, 'match', 'Monthly employer match')));
   }
   function compare() {
     results.replaceChildren();
@@ -101,9 +115,16 @@ export function payoffPage(app, tableNodes, emergency) {
         return { month, amount: amount(row.amount) };
       });
       const extra = amount(plan.extra || '0');
+      if (!Number.isSafeInteger(total)) throw Error('Cash balances are too large to total safely.');
+      const { shortfall, delay } = starterFund(total, amount(plan.target), extra);
+      const contribution = amount(plan.contribution.trim() || '0');
+      const match = amount(plan.match.trim() || '0');
       const base = payoff(values, 'minimum');
-      function card(title, result) {
+      function card(title, result, planned = true) {
         const node = el('section', {}, el('h3', {}, title));
+        if (planned && delay !== null) {
+          node.append(el('p', {}, 'Starter fund delay: ' + delay + ' months. Debt plan starts in month ' + (delay + 1) + '.'));
+        }
         if (result.reason) {
           node.append(el('p', {}, [names[result.index], result.reason].filter(Boolean).join(': ')));
           return node;
@@ -119,17 +140,22 @@ export function payoffPage(app, tableNodes, emergency) {
             },
           }));
         });
-        node.append(el('strong', {}, 'Debt-free in month ' + rows.length),
+        node.append(el('strong', {}, 'Debt-free in month ' + rows.at(-1).month),
+          ...planned ? [el('p', {}, 'If you pause your monthly contribution of ', formatCents(contribution),
+            ' for the ' + rows.length + ' months of debt payments, you lose ', formatCents(lostMatch(match, rows.length)),
+            ' in employer match.')] : [],
           el('p', {}, 'Interest ', formatCents(interest)),
           el('p', {}, 'Interest saved vs minimums ', base.reason ? 'unavailable' : formatCents(base.interest - interest)),
           el('ol', {}, rows.map(row => row.finished.map(i => el('li', {}, names[i], ' · month ' + row.month)))),
           schedule);
         return node;
       }
-      results.append(el('div', { class: 'pay-pair' },
-        card('Snowball', payoff(values, 'snowball', extra, bonuses)),
-        card('Avalanche', payoff(values, 'avalanche', extra, bonuses))),
-      card('Minimum payments only', base));
+      results.append(el('p', {}, shortfall ? 'Starter fund shortfall: ' + formatCents(shortfall)
+        + (delay === null ? '.' : '. Fund full in month ' + delay + '.') : 'Starter fund: met'),
+      el('div', { class: 'pay-pair' },
+        card('Snowball', payoff(values, 'snowball', extra, bonuses, delay)),
+        card('Avalanche', payoff(values, 'avalanche', extra, bonuses, delay))),
+      card('Minimum payments only', base, false));
     } catch (error) {
       results.textContent = error.message;
     }
@@ -137,7 +163,7 @@ export function payoffPage(app, tableNodes, emergency) {
   draw();
   return el('div', {},
     el('p', {}, 'Entries stay on this device. Comparing plans makes no register entries. Real card minimums usually change with the balance. Here they stay fixed.'),
-    editor, el('p', {}, 'Month 1 is your next payment. Snowball targets the smallest balance, avalanche the highest APR. Both reuse freed payments immediately. Minimums only excludes extras and rollover.'),
+    editor, el('p', {}, 'The monthly extra fills the starter fund first. Debt payments and interest start the following month. Count one-time payments from the first debt payment. Snowball targets the smallest balance, avalanche the highest APR. Both reuse freed payments immediately. Minimums only excludes extras and rollover.'),
     button('Compare plans', compare, { class: 'button primary' }), results,
     el('h3', {}, 'Steps some people follow'),
     el('p', {}, 'Dave Ramsey popularised the debt snowball. His Baby Steps are described here for reference.'),

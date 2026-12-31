@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { payoff } from '../app/js/payoff.js';
+import { lostMatch, payoff, starterFund } from '../app/js/payoff.js';
 
 const debt = (balance, bps = 0, minimum = 100) => ({ balance, bps, minimum });
 test('order and same-month rollover', () => {
@@ -24,4 +24,32 @@ test('empty, stalled and too long', () => {
   assert.equal(payoff([], 'minimum').rows.length, 0);
   assert.match(payoff([debt(10000, 1200)], 'minimum').reason, /interest/);
   assert.match(payoff([debt(120001)], 'minimum').reason, /100 years/);
+});
+
+test('starter fund delay includes interest and minimum payments for both months', () => {
+  const result = payoff([debt(10000, 1200, 1100)], 'snowball', 10000, [], 2);
+  assert.deepEqual(result.rows.map(row => row.charges), [100, 90, 80]);
+  assert.equal(result.interest, 270);
+});
+
+test('starter fund takes whole months before either plan and shifts dated payments', () => {
+  const { shortfall, delay } = starterFund(79999, 100000, 10000);
+  assert.equal(shortfall, 20001);
+  assert.equal(delay, 3);
+  for (const method of ['snowball', 'avalanche']) {
+    const result = payoff([debt(11000)], method, 10000, [{ month: 1, amount: 900 }], delay);
+    assert.deepEqual(result.rows.map(row => row.month), [1, 2, 3, 4]);
+  }
+  assert.equal(starterFund(0, 100, 0).delay, null);
+});
+
+test('met or exceeded target starts immediately even without extra', () => {
+  assert.deepEqual(starterFund(100, 100, 0), { shortfall: 0, delay: 0 });
+  assert.equal(starterFund(101, 100, 10).delay, 0);
+});
+
+test('lost match counts each payoff month in cents', () => {
+  assert.equal(lostMatch(1234, 7), 8638);
+  assert.equal(lostMatch(0, 7), 0);
+  assert.throws(() => lostMatch(Number.MAX_SAFE_INTEGER, 2), /too large/);
 });

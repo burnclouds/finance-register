@@ -1,11 +1,27 @@
 import { loanInterest, MAX_MONTHS } from './calc.js';
 
-export function payoff(debts, method, extra = 0, bonuses = []) {
+export function starterFund(saved, target, extra) {
+  const shortfall = Math.max(0, target - saved);
+  if (!Number.isSafeInteger(shortfall)) throw Error('Starter fund shortfall is too large.');
+  if (!shortfall) return { shortfall, delay: 0 };
+  if (!extra) return { shortfall, delay: null };
+  const delay = Number((BigInt(shortfall) + BigInt(extra) - 1n) / BigInt(extra));
+  return { shortfall, delay };
+}
+
+export function lostMatch(monthly, months) {
+  const total = monthly * months;
+  if (!Number.isSafeInteger(total)) throw Error('Total employer match is too large.');
+  return total;
+}
+
+export function payoff(debts, method, extra = 0, bonuses = [], delay = 0) {
+  if (delay === null) return { reason: 'Enter a monthly extra to fill the starter fund before debt payments begin.' };
   const active = debts.map((debt, index) => ({ ...debt, index }));
   const rows = [];
   const order = [];
   let interest = 0;
-  let budget = extra;
+  let minimums = 0;
   for (const debt of active) {
     const { balance, minimum, bps, index } = debt;
     if (![balance, minimum].every(Number.isSafeInteger) || !Number.isFinite(bps) || balance <= 0 || minimum <= 0 || bps < 0) {
@@ -15,14 +31,14 @@ export function payoff(debts, method, extra = 0, bonuses = []) {
     if (minimum <= loanInterest(balance, bps)) {
       return { reason: 'Minimum must exceed monthly interest.', index };
     }
-    budget += minimum;
+    minimums += minimum;
   }
   for (let month = 1; active.length; month++) {
     if (month > MAX_MONTHS) return { reason: 'Payoff takes more than 100 years.' };
-    let available = budget;
+    let available = minimums + (month > delay ? extra : 0);
     if (!Number.isSafeInteger(available)) return { reason: 'Monthly payments are too large.' };
-    if (method !== 'minimum') {
-      for (const bonus of bonuses) if (bonus.month === month) available += bonus.amount;
+    if (month > delay && method !== 'minimum') {
+      for (const bonus of bonuses) if (bonus.month === month - delay) available += bonus.amount;
     }
     let charges = 0;
     let paid = 0;
