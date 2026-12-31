@@ -114,6 +114,21 @@ Tick **Carry over** on an expense category. Each month then starts with everythi
 
 With **Carry over** on, changing a yearly amount also changes what the earlier months of that year carry forward.
 
+## Moving spending between categories (budget transfer)
+A **budget transfer** records that some of what was spent belongs to a different category, when no money moved. For example: the party food was bought with the groceries, but it should count as entertainment, both this month and when next year’s budget is worked out.
+
+To make one: **+ New entry**, then **Budget transfer…**. Choose the account and date, the amount, **From category (will show less)**, **To category (will show more)** and, if you like, a note. A sentence shows the effect before you save: for $40.00 from Groceries to Dining out, “Dining out will show $40.00 more spent, and Groceries $40.00 less.” Between two income categories it says received instead of spent. A spending category and an income category cannot be mixed.
+
+What it is: one entry of $0.00 in the account, with two category lines. For spending categories the line of the **From** category is +$40.00 and the **To** line is -$40.00; for income categories the other way round. The account’s balance does not change. You can also type it yourself as a $0.00 entry split that way.
+
+What counts it: the month view, history, the year review and next year’s budget all use the moved amounts. It appears in the register and in exports as **Budget transfer** with both categories. **Edit** opens the same window. It is on no bank statement, so it is not listed for reconciling, and it is never offered as a payee, a suggestion or a repeating payment.
+
+How it differs:
+- **Cover** (below) moves what is *budgeted*. A budget transfer moves what counts as *spent*.
+- A **transfer** moves money from one account to another, and has no category. A budget transfer moves no money.
+
+A $0.00 row in a bank file (some banks list card checks that way) may be offered as a match for a budget transfer. Choose **Add as new** or skip it.
+
 ## Covering an overspent line
 An overspent expense line has **Cover**. Choose any other expense category to take the money from, including a different top category. The amount starts at the shortfall. Covering is optional: a parent's total may still be in the black, and you can leave a line overspent and rebalance later.
 
@@ -156,3 +171,24 @@ If the new year already has amounts for a line, the list shows them. **Keep the 
 
 ## Saving and Undo
 Budget changes are saved, merged and listed under **Unsaved changes** like entries, and each can be undone. A **Cover** shows as one line, and undoing it restores both categories. Each cleared month amount has its own line, so undoing a yearly amount does not by itself bring back the months cleared with it.
+
+## The Categories screen
+**Categories**, at the top of the Budget screen, lists every category and subcategory with the number of entries and their total (and the total with subcategories). Totals are of the entries themselves (the Take-home reading), over all dates.
+
+### Add, rename, move or delete a category
+**Add category** makes one. **Edit** beside a category renames it, moves it **Inside** another, archives it, or opens **Delete…**, which asks where its entries go.
+
+### Merge categories
+Tick two or more, then **Merge…**. Choose which one to **Keep** and what to **Name it**. The window says what will move from each. Entries (reconciled ones stay reconciled), budget amounts (added together, month by month), covers, repeating items, payee groups, paychecks and subcategories go to the one kept. A cover between two of the merged categories is removed. Carry over stays as set on the one kept. Spending and income categories cannot be merged. If two of them each have a subcategory of the same name, merge those first.
+
+### Split a category
+Press a category’s name. Its entries are grouped by payee: tick a whole group with its box, or open **Show entries** and tick single ones. **Open** shows an entry to look at or change. Then **Move ticked…**:
+
+- **To**: another category of the same kind, or **A new category…** with its name and where it goes.
+- **Later imports of these payees go there too**: ticked, the payees are set to the new category. Not ticked, they keep going where they go now: the window says how many payees will be set to stay with this category for that. A payee whose latest entry is split cannot be held like that, and is named. Archived categories are not offered.
+- **Budget amounts**: each yearly and monthly amount of the category is listed with an empty box. Type how much of it to move. Nothing is divided for you, and an empty box stays where it is. Each month’s total of the two stays the same, so a month of the other category may get an amount of its own.
+
+Only the part of a split entry that is in this category moves. Covers, repeating items and paychecks stay; change those where they are.
+
+### Undo a merge or split
+**Undo this change** on the screen puts back the last merge or move, as long as nothing it touched has changed since. It is there until you close or reload the app. In the list of unsaved changes, a merge is undone as a whole; a move is undone line by line, except that budget amounts moved between two categories are undone together.

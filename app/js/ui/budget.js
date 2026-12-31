@@ -584,6 +584,7 @@ export function budgetScreen(app) {
       backButton,
       reviewButton,
       setupButton,
+      el('a', { href: '#categories', class: 'button small' }, 'Categories'),
       el('a', { href: '#payees', class: 'button small' }, 'Payees'),
       printButton),
     el('div', { class: 'month-nav' }, previous, title, next),

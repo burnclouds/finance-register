@@ -2,6 +2,7 @@
 // category. Commands are (data, input, now) -> {ok, data} and are run by `run` of register.js, one change each.
 // Entry payees are never written. Pure.
 
+import { isBudgetTransfer } from './budgettransfer.js';
 import { deleteRecord, editRecord, effectiveMark, liveIds, putRecord, setMark } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { RULE_KINDS, isRule, liveAliases, namer, ruleMatches } from './payeenames.js';
@@ -14,7 +15,7 @@ const aliasSpec = manifest.collections.aliases;
 export const MIN_RULE = 3;
 
 const payments = (data, live) => (data.entries ?? [])
-  .filter(r => live.get('entries').has(r.id) && r.type === 'entry' && !balanceOnly(r));
+  .filter(r => live.get('entries').has(r.id) && r.type === 'entry' && !balanceOnly(r) && !isBudgetTransfer(r));
 const same = (a, b) => normalizePayee(a) === normalizePayee(b);
 const exactSum = records => {
   const sum = records.reduce((all, r) => all + BigInt(r.amountCents), 0n);
@@ -89,7 +90,7 @@ const dropAlias = (data, id, now) => ({
 
 // The aliases as they are to be: `texts` (each as written) and `rules` named `name`; the aliases of `wholeNames`, old
 // names being given up, moved with them; `categoryId` put on all of the group.
-function named(data, { texts, rules, wholeNames, name, categoryId }, now) {
+export function named(data, { texts, rules, wholeNames, name, categoryId }, now) {
   const before = liveAliases(data);
   const old = wholeNames.map(normalizePayee);
   const group = before.filter(a => same(a.sameAs, name) || old.includes(normalizePayee(a.sameAs)));

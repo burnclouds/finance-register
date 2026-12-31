@@ -5,6 +5,7 @@
 // by their charges. A period with no counted record has no figures (null), which is not the same as zero. In the Gross
 // reading a paycheck is a record, in place of the entries linked to it.
 
+import { isBudgetTransfer } from './budgettransfer.js';
 import { liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { countedRecords, isIncome, readingOf } from './budget.js';
@@ -15,6 +16,7 @@ import { namer } from './suggest.js';
 // Keys no payee's name can be.
 export const CHARGES = '\u0000charges';
 export const NO_PAYEE = '\u0000none';
+export const MOVES = '\u0000moves';
 
 // The counted records, newest first: {id, date, accountId, payee, payeeKey, memo, amountCents, parts: [{categoryId,
 // income, cents}]}. `accountId` is where it is opened from (for a transfer the paying account, where it can be edited
@@ -46,10 +48,11 @@ export function historyRecords(data, reading = readingOf(data)) {
     const accountId = (transfer ? [record.fromAccountId, record.toAccountId] : [record.accountId])
       .find(id => live.get('accounts').has(id)) ?? null;
     const typed = transfer ? '' : (record.payee ?? '').trim();
-    const payee = transfer ? 'Transfer charges' : typed ? name(typed) : '(no payee)';
+    const budget = isBudgetTransfer(record);
+    const payee = transfer ? 'Transfer charges' : budget ? 'Budget transfer' : typed ? name(typed) : '(no payee)';
     found.push({
       id: record.id, date: record.date, accountId, payee,
-      payeeKey: transfer ? CHARGES : typed ? normalizePayee(payee) : NO_PAYEE,
+      payeeKey: transfer ? CHARGES : budget ? MOVES : typed ? normalizePayee(payee) : NO_PAYEE,
       memo: record.memo ?? '',
       amountCents: transfer ? moved[0].cents : record.amountCents,
       parts: filed(moved),

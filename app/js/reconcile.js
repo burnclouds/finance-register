@@ -35,7 +35,8 @@ export function reconcileView(data, accountId, endingCents = null) {
   const view = coin ? {
     ...found, rows: found.rows.map(row => ({ ...row, amountCents: row.sats, dollarCents: row.amountCents })),
   } : found;
-  const rows = view.rows.filter(row => row.status !== 'reconciled').sort(inOrder);
+  // A budget transfer is on no statement.
+  const rows = view.rows.filter(row => row.status !== 'reconciled' && !row.budgetTransfer).sort(inOrder);
   const ticked = rows.filter(row => row.status === 'cleared');
   const reconciled = view.rows.filter(row => row.status === 'reconciled');
   let sum = BigInt(coin ? view.account.openingSats ?? 0 : view.account.openingBalanceCents);

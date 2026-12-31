@@ -197,6 +197,9 @@ What you have typed and not yet added is still there after a reload of the same 
 
 A year before 1900 is refused, so type all four digits.
 
+### Budget transfer
+**Budget transfer…** in the New entry window moves what counts as spent from one category to another with no money moving. See [Moving spending between categories](budget.md#moving-spending-between-categories-budget-transfer).
+
 ### Splits
 Press **Split** to divide an entry between categories. **Remaining** shows what is still to be given a category, and **Assign remainder** puts it in the first empty line, or else the last. In an outflow, type split amounts as money out; a minus means money back. A split with a memo is shown as a split even when it is the only one.
 
@@ -232,8 +235,12 @@ It is worked out from your entries each time, so it changes as you categorise. N
 
 It is offered as a **Use …** button on setup step 3, the **Payees** screen, the import preview, a new or edited entry, and **Set category…** (when all the ticked entries with no category have the same suggestion). On setup step 3 and **Payees**, a button such as **Dining out: 5 payees · Show me** lists every payee with that suggestion, its total and, under **Show entries**, each entry. Untick any you do not want, then press **Apply**. Card payments are left out of these buttons. Only entries with no category that are not reconciled are changed.
 
+### Changing a suggestion in the Show me window
+- **Category: …** under a payee chooses a different category for that payee only, or a new one. An unticked payee is ticked when you do. The line at the top counts what each category will get, and Apply writes them all at once. Text that matches no category is flagged; Apply waits until you choose one, create it, clear the box or untick the payee.
+- **Open** beside an entry shows it over the window, to look at or change (to delete it or make it a transfer, use the register). Your ticks and choices are still there when you come back. An entry that now has a category leaves the list.
+
 ## Setting one category on many entries
-Press **Select entries**, tick rows (or **Select all shown**, which takes only the rows on screen, after any search or filter), then **Set category…**. Press **Done selecting** to stop. The **Payees** screen and budget setup step 3 have the same **Set category…**.
+Press **Select entries**, tick rows (or **Select all shown**, which takes only the rows on screen, after any search or filter), then **Set category…**. Press **Done selecting** to stop. The **Payees** screen and budget setup step 3 have the same **Set category…**. Beside it, **Transfer…** makes the ticked entries [transfers to or from another account](budget-setup.md#money-moved-to-another-account-transfer-to).
 
 The window says how many entries will get the category. If some already have another, or are reconciled, you are asked before anything is written. Reconciled entries stay reconciled. Split entries, transfers, and value or Bitcoin records are left as they are, and counted. Retirement, investment and Bitcoin accounts have no **Select entries**.
 
