@@ -3,6 +3,7 @@
 
 import { batches, labelsOf, reasonText } from '../learned.js';
 import { applyCategory } from '../setup.js';
+import { money } from '../wording.js';
 import { button, dialog, el } from './dom.js';
 
 const many = (count, one, more = `${one}s`) => `${count} ${count === 1 ? one : more}`;
@@ -18,6 +19,8 @@ export function offer(app, suggestion, use, words = label => `Use ${label}`) {
 export async function applySuggestion(app, categoryId, find) {
   const label = labelsOf(app.data()).get(categoryId);
   const off = new Set();
+  // Payees whose entries are listed, kept when the list is drawn again.
+  const opened = new Set();
   const list = el('div', { class: 'fields' });
   const count = el('p', { class: 'note', 'aria-live': 'polite' });
   let items = [];
@@ -35,6 +38,8 @@ export async function applySuggestion(app, categoryId, find) {
     // A reason they all share is said once.
     const reasons = items.map(item => reasonText(item.suggestion, labels));
     const same = new Set(reasons).size === 1;
+    const byId = new Map(app.data().entries.map(r => [r.id, r]));
+    const accounts = new Map(app.data().accounts.map(a => [a.id, a.name]));
     list.replaceChildren(...(same ? [el('p', { class: 'note' }, reasons[0])] : []), ...items.map((item, i) => {
       const box = el('input', { type: 'checkbox', name: 'suggested' });
       box.checked = !off.has(item.key);
@@ -42,8 +47,17 @@ export async function applySuggestion(app, categoryId, find) {
         off[box.checked ? 'delete' : 'add'](item.key);
         tally();
       });
-      return el('label', { class: 'check' }, box, el('span', {}, `${item.name} (${many(item.ids.length, 'entry', 'entries')})`,
-        !same && el('span', { class: 'note' }, ` ${reasons[i]}`)));
+      const found = item.ids.map(id => byId.get(id)).filter(Boolean).sort((a, b) => b.date.localeCompare(a.date));
+      const total = Number(found.reduce((so, r) => so + BigInt(r.amountCents), 0n));
+      const details = el('details', { open: opened.has(item.key) },
+        el('summary', { 'aria-label': `Show entries of ${item.name}` }, `Show ${many(found.length, 'entry', 'entries')}`),
+        el('ul', { class: 'overrides' }, found.map(r => el('li', {}, `${r.date} ${money(r.amountCents)} ${
+          r.payee || r.memo || '(no payee)'} · ${accounts.get(r.accountId) ?? 'a missing account'}`))));
+      details.addEventListener('toggle', () => opened[details.hasAttribute('open') ? 'add' : 'delete'](item.key));
+      return el('div', { class: 'suggested-item' }, el('label', { class: 'check' }, box, el('span', {},
+        `${item.name} (${many(item.ids.length, 'entry', 'entries')}, ${
+          Number.isSafeInteger(total) ? money(total) : 'total unknown'})`,
+        !same && el('span', { class: 'note' }, ` ${reasons[i]}`))), details);
     }));
     tally();
   };
@@ -84,5 +98,5 @@ export function batchButtons(app, items, open) {
   const labels = labelsOf(app.data());
   return el('div', { class: 'budget-total' }, el('p', { class: 'note' }, 'Apply a suggestion to every payee that has it:'),
     el('div', { class: 'budget-actions' }, found.map(({ categoryId, items: list }) => button(
-      `${labels.get(categoryId)}: ${list.length} payees…`, () => open(categoryId), { class: 'chip' }))));
+      `${labels.get(categoryId)}: ${list.length} payees · Show me`, () => open(categoryId), { class: 'chip' }))));
 }

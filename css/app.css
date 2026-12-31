@@ -150,6 +150,10 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .statement-form .field { flex: 1 1 11rem; min-width: 0; }
 .statement-form .field-problem { flex: 1 1 100%; }
 .statement-form .field-problem:empty { display: none; }
+.category-flag { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; margin-block: .4rem; padding: .4rem .5rem; border: 2px solid var(--danger); border-radius: 6px; overflow-wrap: anywhere; }
+.category-flag .button { max-width: 100%; }
+.suggested-item { min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--rule); }
+.suggested-item details { padding-left: 1.75rem; }
 .statement-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .25rem .75rem; margin: .5rem 0; padding: .5rem .65rem; border: 2px solid var(--rule); border-radius: 8px; background: var(--sheet); overflow-wrap: anywhere; }
 .statement-totals dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .statement-rows .row { display: block; }
