@@ -431,3 +431,8 @@ fieldset.include-question { min-width: 0; margin: 0.75rem 0; overflow-wrap: anyw
 fieldset.include-question input[type="radio"] { flex: none; }
 fieldset.include-question .check { margin-bottom: 0.6rem; }
 .new-from p, .new-agrees p { margin: 0.25rem 0; }
+
+/* Payees: the action stays in reach down a long list; long bank texts wrap. */
+.payee-act { position: sticky; top: 0; z-index: 1; padding: .35rem 0; background: var(--sheet); }
+.payees li { overflow-wrap: anywhere; }
+.payees .check input { flex: none; }

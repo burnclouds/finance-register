@@ -87,7 +87,9 @@ export function recordText(collection, record, names) {
       ? `Repeating transfer ${names.account(record.template.fromAccountId)} to ${names.account(record.template.toAccountId)}`
       : `Repeating entry ${record.template?.payee ?? ''}`.trim();
     case 'importProfiles': return `Import settings for ${record.institution}`;
-    case 'aliases': return `Payee name ${record.name}, the same as ${record.sameAs}`;
+    case 'aliases': return record.match
+      ? `Payee rule: text ${record.match === 'starts' ? 'starting with' : 'containing'} ${record.name} is ${record.sameAs}`
+      : `Payee name ${record.name}, the same as ${record.sameAs}`;
     case 'settings': return 'Settings';
     default: return `Other data: ${collection}`;
   }

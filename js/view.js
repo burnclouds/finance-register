@@ -8,6 +8,7 @@ import {
   INVESTMENT_TYPES, closedFigure, doubleCounted, duplicateBankIds, entriesBeforeOpening, manifest, missingReferences,
   satsOn,
 } from './schema.js';
+import { namer } from './payeenames.js';
 
 const liveOf = (data, name, live) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
 const exact = sum => (Number.isSafeInteger(Number(sum)) ? Number(sum) : null);
@@ -195,6 +196,7 @@ export function registerView(data, accountId) {
   if (!account) return null;
   const names = new Map((data.accounts ?? []).map(a => [a.id, a.name]));
   const labels = categoryLabels(data);
+  const goesBy = namer(data, live);
   const rows = [];
   for (const record of liveOf(data, 'entries', live)) {
     for (const [touched, amountCents, side] of effects(record)) {
@@ -210,6 +212,8 @@ export function registerView(data, accountId) {
         side,
         date: record.date,
         payee: transfer ? names.get(otherAccountId) ?? '' : record.payee ?? '',
+        // The name the payee's group gives it, where that differs from what was written.
+        ...(!transfer && record.payee && goesBy(record.payee) !== record.payee && { named: goesBy(record.payee) }),
         memo: record.memo ?? '',
         amountCents,
         otherAccountId,
@@ -265,7 +269,7 @@ export function filterRows(data, rows, filters = {}) {
   const wantedCategories = categoryId ? family(data, categoryId) : null;
   const labels = categoryLabels(data);
   const words = row => [
-    row.payee, row.memo, row.category, labels.get(row.chargeCategoryId) ?? '', formatCents(row.amountCents),
+    row.payee, row.named ?? '', row.memo, row.category, labels.get(row.chargeCategoryId) ?? '', formatCents(row.amountCents),
     ...(row.sats ? [formatSats(row.sats)] : []),
     ...row.splits.flatMap(s => [labels.get(s.categoryId) ?? '', s.memo ?? '']),
   ];

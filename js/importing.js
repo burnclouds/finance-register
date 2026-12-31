@@ -280,11 +280,15 @@ export function planImport(data, accountId, rows) {
   const keys = new Map();
   const payeeKey = text => {
     if (!keys.has(text)) {
-      const said = name(text);
-      keys.set(text, { exact: normalizePayee(said), group: payeeGroupKey(said) });
+      // As written first, so that of two texts of one group the same one is preferred.
+      const [exact, said] = [normalizePayee(text), normalizePayee(name(text))];
+      keys.set(text, { exact, said, isName: exact === said, group: payeeGroupKey(text) });
     }
     return keys.get(text);
   };
+  // A payee group's name is what was typed by hand for any of its texts. Two bank texts of one group are not made
+  // alike by it, so that grouping changes nothing about what is taken for a duplicate.
+  const alike = (a, b) => a.group === b.group || ((a.isName || b.isName) && a.said === b.said);
   // What the rows are compared with is worked out once, and looked up by cents: a large file against a large register
   // must not go through every record for every row.
   const add = (map, cents, one) => (map.has(cents) ? map.get(cents).push(one) : map.set(cents, [one]));
@@ -327,7 +331,7 @@ export function planImport(data, accountId, rows) {
       if (bank && held !== undefined && record[`${field}AccountId`] === accountId
         && !isRowId(bank.id) && !isRowId(held)) continue;
       const own = record.type === 'entry' && payeeKey(record.payee ?? '');
-      const samePayee = own && own.group === payee.group;
+      const samePayee = own && alike(own, payee);
       pairs.push({ item, record, side, rank: samePayee ? 0 : 2,
         loose: Number(samePayee && own.exact !== payee.exact), days: daysFrom(record, side, item.row.date) });
     }
@@ -340,7 +344,7 @@ export function planImport(data, accountId, rows) {
       // A transfer has no payee to go by: only the same amount.
       const own = record.type !== 'transfer' && payeeKey(record.payee ?? '');
       const same = record.type === 'transfer' ? cents === item.row.cents
-        : Boolean(payee.exact) && own.group === payee.group;
+        : Boolean(payee.exact) && alike(own, payee);
       if (same) pairs.push({ item, record, side, rank: 1, loose: Number(Boolean(own) && own.exact !== payee.exact), days });
     }
   }
@@ -368,7 +372,7 @@ export function planImport(data, accountId, rows) {
     const { row } = item;
     if (item.class === 'new' && !row.coinOnly) {
       const gone = ({ record, side }) => near(item, record, side)
-        && payeeKey(record.payee ?? '').group === payeeKey(row.payee).group;
+        && alike(payeeKey(record.payee ?? ''), payeeKey(row.payee));
       if (deletedIds.has(item.index) || deleted.get(row.cents)?.some(gone)) item.deletedBefore = true;
       const holder = reused.get(item.index);
       if (holder) {

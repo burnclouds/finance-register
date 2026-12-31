@@ -106,7 +106,7 @@ export function newEntry(app) {
     keepTyped: () => !form || app.drafts.keep(NEW_ENTRY, form.value()),
     refresh() {
       // It would cover the cards of the setup and matching screens.
-      opener.hidden = !openAccounts().length || ['#setup', '#match'].includes(app.hash?.());
+      opener.hidden = !openAccounts().length || ['#setup', '#match', '#payees'].includes(app.hash?.());
       form?.syncAccounts();
     },
     // The screens are going.

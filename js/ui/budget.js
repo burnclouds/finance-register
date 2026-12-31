@@ -11,7 +11,8 @@ import { categoryLabels } from '../view.js';
 import { money } from '../wording.js';
 import { MONTHS, chartNodes, chartTables, chartTitle, entryNodes, entryTables, monthName } from './budgetchart.js';
 import { newCategory } from './category.js';
-import { button, dialog, el, field, input, amountInput, select } from './dom.js';
+import { editCategoryDialog } from './categoryedit.js';
+import { button, dialog, el, field, amountInput, select } from './dom.js';
 import { table } from './print.js';
 
 const NOT_SET = 'Not set';
@@ -204,34 +205,6 @@ async function setDialog(app, categoryId, month) {
         return false;
       }
       return true;
-    },
-  });
-}
-
-async function categoryDialog(app, id) {
-  const record = app.data().categories.find(c => c.id === id);
-  const name = input('name');
-  name.value = record.name;
-  const archived = el('input', { type: 'checkbox', name: 'archived' });
-  archived.checked = record.archived === true;
-  const was = { name: record.name, archived: archived.checked };
-  await dialog({
-    title: 'Edit category', action: 'Update',
-    body: [field('Name', name), el('label', { class: 'check' }, archived, 'Archived'),
-      el('p', { class: 'note' }, 'An archived category is not offered for new entries. Its money and history stay.')],
-    submit: async say => {
-      if (!name.value.trim()) {
-        say('Enter a name.');
-        return false;
-      }
-      // Only what was changed here.
-      const changes = {
-        ...(name.value !== was.name && { name: name.value }),
-        ...(archived.checked !== was.archived && { archived: archived.checked }),
-      };
-      const result = await app.gateway.write(commands.editCategory, { id, ...changes }, 'Updating the category…');
-      if (!result.ok) say(app.gateway.refusal(result));
-      return result.ok;
     },
   });
 }
@@ -514,6 +487,7 @@ export function budgetScreen(app) {
       reviewButton,
       setupButton,
       addButton,
+      el('a', { href: '#payees', class: 'button small' }, 'Payees'),
       printButton),
     el('div', { class: 'month-nav' }, previous, title, next),
     setupLead, archivedLabel, notice, body);
@@ -605,7 +579,7 @@ export function budgetScreen(app) {
         button(row.source ? 'Change amount' : 'Set amount',
           open(`set:${row.id}`, () => setDialog(app, row.id, month)),
           { class: 'button small', 'data-key': `set:${row.id}`, 'aria-label': `Amount for ${row.name}` }),
-        button('Edit', open(`edit:${row.id}`, () => categoryDialog(app, row.id)),
+        button('Edit', open(`edit:${row.id}`, () => editCategoryDialog(app, row.id)),
           { class: 'button small', 'data-key': `edit:${row.id}`, 'aria-label': `Edit ${row.name}` }),
         row.kind === 'expense' && el('label', { class: 'check' }, rollover, 'Carry over')));
   }

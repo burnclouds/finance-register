@@ -4,6 +4,7 @@
 // back exactly, change times included, and takes out one the saved copy does not have, so that what another device did
 // stands. Where only part of a record goes back, that part gets the saved times again.
 
+import { linkCategoryDeletes } from './categorymanage.js';
 import { asSaved, deleteRecord, editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { canonical, groupsOf, knownKeys, ms, sameJson, specOf } from '../kit/records.js';
 import { shiftedSince, unshifted } from './balance.js';
@@ -268,6 +269,7 @@ function group(lines, data, saved) {
       for (const one of members) Object.assign(one, { together: line.together, seen: line.seen });
     }
   }
+  linkCategoryDeletes(lines);
 }
 
 export const isNewStatement = ({ collection, kind }) => collection === 'statementCheckpoints' && kind === 'added';
