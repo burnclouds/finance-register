@@ -73,3 +73,10 @@ export function payoff(debts, method, extra = 0, bonuses = [], delay = 0) {
   }
   return { rows, order, interest };
 }
+
+export function payoffSeries(snowballRows, avalancheRows, opening) {
+  return [snowballRows, avalancheRows].map(rows => [
+    { month: 0, owed: opening },
+    ...rows.map(({ month, balance }) => ({ month, owed: balance })),
+  ]);
+}

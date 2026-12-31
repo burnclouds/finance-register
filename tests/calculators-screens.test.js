@@ -557,3 +557,61 @@ test('both payoff plans delay for savings and show match lost during debt paymen
   compare();
   assert.match(s.said(), /Starter fund: met.*starts in month 1.*Debt-free in month 3/);
 });
+
+test('debt comparison charts both plans only when payments cover interest', async () => {
+  const held = await register();
+  for (const name of ['Example Blue', 'Example Green']) {
+    await held.ok(R.addAccount, { name, type: 'credit', openingBalanceCents: -50000,
+      openingDate: '2020-01-01' });
+  }
+  const s = await page(held);
+  click(buttonNamed(s.root, 'Debt payoff'));
+  await settle(() => s.box()?.querySelector('[name=rate]'));
+  s.set('target', '0');
+  for (const field of s.box().querySelectorAll('[name=rate]')) type(field, '12');
+  for (const field of s.box().querySelectorAll('[name=minimum]')) type(field, '50');
+  const compare = () => click(buttonNamed(s.box(), 'Compare plans'));
+  compare();
+  const charts = s.box().querySelectorAll('.calc-results svg');
+  assert.equal(charts.length, 1, s.said());
+  assert.equal(charts[0].getAttribute('role'), 'img');
+  assert.equal(charts[0].querySelectorAll('path').length, 2);
+  s.set('minimum', '1');
+  compare();
+  assert.match(s.said(), /Minimum must exceed/);
+  assert.equal(s.box().querySelector('.calc-results svg'), null);
+});
+
+test('payoff chart distinguishes plans when the larger debt has higher APR', async () => {
+  const held = await register();
+  for (const [name, openingBalanceCents] of [['Sample Birch', -30000], ['Sample Elm', -90000]]) {
+    await held.ok(R.addAccount, { name, type: 'credit', openingBalanceCents,
+      openingDate: '2020-01-01' });
+  }
+  const s = await page(held);
+  click(buttonNamed(s.root, 'Debt payoff'));
+  await settle(() => s.box()?.querySelector('[name=rate]'));
+  s.set('target', '0');
+  s.set('extra', '50');
+  const rates = s.box().querySelectorAll('[name=rate]');
+  type(rates[0], '3');
+  type(rates[1], '18');
+  for (const field of s.box().querySelectorAll('[name=minimum]')) type(field, '25');
+  click(buttonNamed(s.box(), 'Compare plans'));
+  const chart = s.box().querySelector('.calc-results svg');
+  const paths = chart.querySelectorAll('path');
+  assert.equal(paths.length, 2);
+  assert.notEqual(paths[0].getAttribute('d'), paths[1].getAttribute('d'));
+  const labels = chart.querySelectorAll('text');
+  const positions = ['Snowball', 'Avalanche'].map((name, index) => {
+    const label = [...labels].find(node => node.textContent.startsWith(name + ' · month '));
+    assert.ok(label);
+    const [x, y] = paths[index].getAttribute('d').split('L').at(-1).split(' ').map(Number);
+    assert.ok(Number(label.getAttribute('x')) > x);
+    const baseline = Number(label.getAttribute('y'));
+    assert.ok(Math.abs(baseline - y) <= 16);
+    return baseline;
+  });
+  assert.ok(Math.abs(positions[0] - positions[1]) >= 16);
+  assert.ok(![...labels].some(node => node.textContent === '0'));
+});

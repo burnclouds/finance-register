@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lostMatch, payoff, starterFund } from '../app/js/payoff.js';
+import { lostMatch, payoff, payoffSeries, starterFund } from '../app/js/payoff.js';
 
 const debt = (balance, bps = 0, minimum = 100) => ({ balance, bps, minimum });
 test('order and same-month rollover', () => {
@@ -52,4 +52,12 @@ test('lost match counts each payoff month in cents', () => {
   assert.equal(lostMatch(1234, 7), 8638);
   assert.equal(lostMatch(0, 7), 0);
   assert.throws(() => lostMatch(Number.MAX_SAFE_INTEGER, 2), /too large/);
+});
+
+test('payoff series share opening cents and stop at each final payment', () => {
+  const rows = payoff([debt(201)], 'snowball').rows;
+  const faster = payoff([debt(201)], 'avalanche', 101).rows;
+  const [snow, avalanche] = payoffSeries(rows, faster, 201);
+  assert.deepEqual(snow, [201, 101, 1, 0].map((owed, month) => ({ month, owed })));
+  assert.deepEqual(avalanche, [{ month: 0, owed: 201 }, { month: 1, owed: 0 }]);
 });
