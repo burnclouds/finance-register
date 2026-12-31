@@ -1,7 +1,7 @@
 // What a retirement, investment or Bitcoin register shows above its rows, and the windows that record on it.
 
 import { balanceThrough } from '../balance.js';
-import { formatSats, parseSats, plainSats } from '../btc.js';
+import { formatSats, readQuantity } from '../btc.js';
 import { today } from '../draft.js';
 import { badDate, plain } from '../forms.js';
 import { BITCOIN_MOVES, addContribution, moveOf, saveBitcoin, setBitcoinPrice, updateValue } from '../investments.js';
@@ -11,6 +11,7 @@ import { MONEY_TYPES } from '../schema.js';
 import { accountList, bitcoinFigures, investmentFigures } from '../view.js';
 import { money } from '../wording.js';
 import { amountInput, button, dialog, el, field, input, select } from './dom.js';
+import { quantityParts } from './quantity.js';
 
 const signed = cents => (!Number.isSafeInteger(cents) ? 'unknown' : `${cents > 0 ? '+' : ''}${money(cents)}`);
 const fact = (name, ...value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
@@ -149,6 +150,10 @@ export function bitcoinDialog(app, account, record) {
   const move = select('move', BITCOIN_MOVES, held);
   const date = dated();
   const quantity = amountInput('quantity');
+  const stored = record ? Math.abs(record.type === 'transfer' ? record.toSats ?? record.fromSats : record.sats) : undefined;
+  let untouched = Boolean(record);
+  quantity.addEventListener('input', () => { untouched = false; });
+  const parts = quantityParts(quantity, { name: 'quantityUnit', filled: () => untouched });
   const dollars = amountInput('dollars');
   const price = amountInput('price');
   const memo = input('memo');
@@ -158,7 +163,7 @@ export function bitcoinDialog(app, account, record) {
   const other = select('otherAccountId', [['', 'Choose…'], ...others.map(a => [a.id, a.name])], otherId);
   if (record) {
     date.value = record.date;
-    quantity.value = plainSats(Math.abs(record.type === 'transfer' ? record.toSats ?? record.fromSats : record.sats));
+    quantity.value = String(stored);
     if (record.type === 'transfer') dollars.value = plain(record.amountCents);
     if (record.priceCents) price.value = plain(record.priceCents);
     memo.value = record.memo ?? '';
@@ -168,12 +173,13 @@ export function bitcoinDialog(app, account, record) {
   const show = () => { trade.hidden = !['buy', 'sell'].includes(move.value); };
   move.addEventListener('change', show);
   show();
+  parts.draw('Quantity');
   return dialog({
     title: record ? 'Edit Bitcoin record' : `Record Bitcoin: ${account.name}`, action: record ? 'Update' : 'Record',
-    body: [field('What happened', move), field('Date', date), field('Quantity (BTC)', quantity), trade,
+    body: [field('What happened', move), field('Date', date), parts.nodes, trade,
       field('Price per Bitcoin, in dollars (optional)', price), field('Memo (optional)', memo)],
     submit: async say => {
-      const sats = parseSats(quantity.value);
+      const sats = readQuantity(quantity.value, parts.choice.value, stored);
       const cash = ['buy', 'sell'].includes(move.value) ? parseCents(dollars.value) : null;
       const rate = price.value.trim() ? parseCents(price.value) : null;
       const wrong = badDate(date.value) || (!sats.ok && sats.reason) || (cash && !cash.ok && cash.reason)

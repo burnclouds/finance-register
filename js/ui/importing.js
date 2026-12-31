@@ -215,9 +215,12 @@ export function importScreen(app) {
     } catch {
       found = { ok: false, reason: 'That file could not be read.' };
     }
+    // What was typed for a new account before there was any file stays.
+    const first = !file;
     file = found.ok ? keptFile(picked.name, found) : null;
-    const { institution: had, typed, accountId, picked: chose } = state;
-    state = { ...blank(), institution: had, typed, ...(chose && { accountId, picked: true }) };
+    const { institution: had, typed, accountId, picked: chose, account: held } = state;
+    state = { ...blank(), institution: had, typed, ...(chose && { accountId, picked: true }),
+      ...(first && accountId === 'new' && { account: held }) };
     fileKept = app.imports.setFile(file);
     if (file?.format === 'ofx' && file.statements.length === 1) state.statement = 0;
     // What the file says of its institution replaces one carried over from the last file, not one typed for this.
@@ -280,8 +283,9 @@ export function importScreen(app) {
         const pick = select('statement', [['', 'Choose…'], ...file.statements.map((s, i) => [String(i),
           `${statementWords(s)}: ${plural(s.rows.length + s.held.length, 'row')}`])], String(state.statement ?? ''));
         pick.addEventListener('change', () => {
+          // The first choice of statement keeps what was typed; another one is about another account.
+          if (state.statement !== null) state.account = {};
           state.statement = pick.value === '' ? null : Number(pick.value);
-          state.account = {};
           autoAccount();
           startOver();
         });
@@ -919,7 +923,24 @@ export function importScreen(app) {
       // Everything is drawn afresh: nothing of the file just imported may stay.
       planned = null;
     }
-    const { accountId } = asked;
+    const { accountId, carried } = asked;
+    // From Add account: a new account, with what was typed there.
+    if (carried && !file) {
+      Object.assign(state, { accountId: 'new', picked: true, why: '', choices: {}, seen: [] });
+      if (Object.keys(carried.account).length) state.account = carried.account;
+      if (carried.institution) {
+        state.institution = settled = carried.institution;
+        state.typed = true;
+        institution.set(carried.institution);
+      }
+      keep();
+      return true;
+    }
+    // A file the browser could not keep is known only here, so the window could not tell that one was under way.
+    if (carried && (carried.institution || Object.keys(carried.account).length)) {
+      notice.textContent = 'An import is already under way, so what you typed was not carried over. Import or cancel it first.';
+      return true;
+    }
     if (!accountId || accountId === state.accountId) return true;
     const wanted = app.data().accounts.find(a => a.id === accountId);
     if (wanted && !MONEY_TYPES.includes(wanted.type)) {

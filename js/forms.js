@@ -4,7 +4,7 @@
 
 import { assignRemainder, amountFromInputs, splitAmountFromInput, splitState, transferFromSigned } from './draft.js';
 import { balanceThrough, entryEffects, fromCurrent, inSats, satsThrough } from './balance.js';
-import { formatSats, parseSats, plainSats } from './btc.js';
+import { formatSats, quantityText, readQuantity } from './btc.js';
 import { formatCents, parseCents } from './money.js';
 import * as commands from './register.js';
 import { INVESTMENT_TYPES, isDate } from './schema.js';
@@ -405,13 +405,14 @@ const isDebt = type => commands.DEBT_TYPES.includes(type);
 
 // The boxes that hold the balance. `balanceKind` 'current': the amount is the balance at the end of the date, which is
 // the day it was typed as of, or `today`. 'opening': the stored opening balance and date.
-export function balanceValues(record, data, today, kind = record.balanceDate === undefined ? 'opening' : 'current') {
+export function balanceValues(record, data, today, kind = record.balanceDate === undefined ? 'opening' : 'current',
+  unit = 'sats') {
   const date = kind === 'current' ? record.balanceDate ?? today : record.openingDate;
   if (record.type === 'bitcoin') {
     const sats = kind === 'current' ? satsThrough(data, record.id, date) : record.openingSats ?? 0;
     const cost = kind === 'current' ? balanceThrough(data, record.id, date) : record.openingBalanceCents;
     return {
-      balanceKind: kind, openingDate: date, amount: sats === null ? '' : plainSats(sats),
+      balanceKind: kind, openingDate: date, unit, amount: sats === null ? '' : quantityText(sats, unit),
       cost: cost === null || record.openingCostUnknown === true ? '' : plain(cost),
     };
   }
@@ -445,7 +446,7 @@ export const BALANCE_KINDS = [['opening', 'Opening balance'], ['current', 'Curre
 export function startingWords(values, data, record) {
   if (values.balanceKind !== 'current') return { words: 'The balance before the first transaction on that date.' };
   const coin = values.type === 'bitcoin';
-  const amount = coin ? parseSats(values.amount) : parseCents(values.amount);
+  const amount = coin ? readQuantity(values.amount, values.unit, true) : parseCents(values.amount);
   if (!amount.ok || !isDate(values.openingDate)) {
     return { words: 'The balance at the end of that date, with that day’s transactions in it.' };
   }
@@ -475,13 +476,14 @@ export function retypeAccount(values, type, keepBalance) {
   return next;
 }
 
-function readAccount(values, names) {
+// `stored` is the Bitcoin an edit began with, which may be saved again whatever its size.
+function readAccount(values, names, stored) {
   if (blank(values.name)) return fail('name', 'Enter a name.');
   const current = values.balanceKind === 'current';
   if (!isDate(values.openingDate)) return fail('openingDate', `Enter the ${current ? 'date of the balance' : 'opening date'}.`);
   if (values.type === 'bitcoin') {
     if (blank(values.amount)) return fail('amount', 'Enter the Bitcoin held; 0 if there is none.');
-    const held = parseSats(values.amount);
+    const held = readQuantity(values.amount, values.unit, stored);
     if (!held.ok || held.sats < 0) return fail('amount', held.reason ?? 'This cannot be less than zero.');
     // Blank: not known, unless there is none to have cost anything.
     let cost = held.sats === 0 ? 0 : null;
@@ -529,9 +531,9 @@ export function editAccountCommand(opened, values, id) {
   const date = badDate(values.openingDate);
   if (date) return fail('openingDate', date);
   const names = Object.keys(ACCOUNT_OPTIONS).filter(name => opened[name] !== values[name]);
-  const read = readAccount(values, names);
+  const before = readAccount(opened, names, true);
+  const read = readAccount(values, names, before.figures?.openingSats);
   if (!read.ok) return read;
-  const before = readAccount(opened, names);
   const input = { id };
   if (read.name !== opened.name.trim()) input.name = read.name;
   if (values.type !== opened.type) input.type = values.type;

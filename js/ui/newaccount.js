@@ -8,7 +8,7 @@ import {
 } from '../importaccount.js';
 import { fromCurrent } from '../balance.js';
 import { isPaymentApp } from '../bankfile.js';
-import { formatSats, parseSats } from '../btc.js';
+import { formatSats, readQuantity } from '../btc.js';
 import { today } from '../draft.js';
 import { MONEY_TYPES, isDate } from '../schema.js';
 import { BALANCE_KINDS, addAccountCommand, balanceLabels, blankAccount, plain } from '../forms.js';
@@ -17,6 +17,7 @@ import { DEBT_TYPES, addAccount } from '../register.js';
 import { TYPE_NAMES, balanceText, money } from '../wording.js';
 import { amountInput, el, field, input, select } from './dom.js';
 import { nameBox } from './namebox.js';
+import { quantityParts } from './quantity.js';
 
 const earliest = rows => rows.reduce((first, row) => (!first || row.date < first ? row.date : first), '');
 const show = (control, value) => {
@@ -55,7 +56,9 @@ export function newAccountFields({ state, changed }) {
   const amountLabel = el('span', {});
   const from = el('div', { class: 'new-from' });
   const agrees = el('div', { class: 'new-agrees', role: 'status' });
-  const node = el('fieldset', { class: 'new-account', hidden: true }, el('legend', {}, 'New account'),
+  // What was typed in the Add account window and has no box here.
+  const notCarried = el('p', { class: 'note' });
+  const node = el('fieldset', { class: 'new-account', hidden: true }, el('legend', {}, 'New account'), notCarried,
     field('Type', type), field('Name', name), field('Balance typed is', balanceKind),
     el('label', { class: 'field' }, amountLabel, amount),
     el('label', { class: 'field' }, dateLabel, date), from, agrees);
@@ -68,8 +71,13 @@ export function newAccountFields({ state, changed }) {
   const transfersWords = el('span', {});
   const coins = amountInput('bitcoinQuantity');
   typed(coins, 'bitcoin', 'sats');
-  const coinsLabel = el('span', {});
-  const coinsField = el('label', { class: 'field' }, coinsLabel, coins);
+  const parts = quantityParts(coins, {
+    name: 'bitcoinUnit',
+    changed: unit => {
+      state().bitcoin.unit = unit;
+      changed(false);
+    },
+  });
   const cost = amountInput('bitcoinAmount');
   typed(cost, 'bitcoin', 'amount');
   const costLabel = el('span', {});
@@ -81,7 +89,7 @@ export function newAccountFields({ state, changed }) {
   const coinDateField = field('Balance date', coinDate);
   const coinStarting = el('p', { class: 'note' });
   const bitcoinNode = el('fieldset', { class: 'new-bitcoin', hidden: true }, el('legend', {}, 'Bitcoin'),
-    el('label', { class: 'check' }, transfers, transfersWords), coinKindField, coinsField, costField, coinDateField,
+    el('label', { class: 'check' }, transfers, transfersWords), coinKindField, parts.nodes, costField, coinDateField,
     coinStarting);
 
   // A row that moves the Bitcoin account's balance alone: none of this file's account's money.
@@ -101,7 +109,11 @@ export function newAccountFields({ state, changed }) {
     transfersWords.textContent = `Record Bitcoin, by quantity, on ${existing ? '' : 'a new Bitcoin account, '}“${other}”. `
       + 'Buys and sells paid from this balance are transfers with it. None of it is spending or income.';
     const adding = rows.filter(item => actionOf(item, state().choices[item.index]) === 'add').map(item => item.row);
-    costField.hidden = coinsField.hidden = held.off || Boolean(existing) || !adding.length;
+    costField.hidden = held.off || Boolean(existing) || !adding.length;
+    // A quantity kept with no unit was typed when the box was in BTC.
+    held.unit ??= held.sats ? 'btc' : 'sats';
+    parts.choice.value = held.unit;
+    parts.draw('Bitcoin held', { hidden: costField.hidden });
     const current = held.balanceKind === 'current';
     coinKindField.hidden = costField.hidden;
     coinDateField.hidden = coinStarting.hidden = costField.hidden || !current;
@@ -109,13 +121,13 @@ export function newAccountFields({ state, changed }) {
     if (existing) return { transferTo: existing, name: other, why: '' };
     const first = earliest(adding);
     const on = held.date ?? today();
-    coinsLabel.textContent = current ? 'Bitcoin held on the date below' : `Bitcoin held before ${first}`;
-    costLabel.textContent = 'What that Bitcoin cost, in dollars (optional)';
+        costLabel.textContent = 'What that Bitcoin cost, in dollars (optional)';
     show(coinKind, current ? 'current' : 'opening');
     show(coinDate, on);
     show(coins, held.sats ?? '');
+    parts.draw(current ? 'Bitcoin held on the date below' : `Bitcoin held before ${first}`);
     show(cost, held.amount ?? '');
-    const quantity = parseSats(held.sats ?? '');
+    const quantity = readQuantity(held.sats ?? '', held.unit);
     const paid = (held.amount ?? '').trim() ? parseCents(held.amount) : null;
     held.id ??= crypto.randomUUID();
     const worked = current && quantity.ok && isDate(on)
@@ -124,7 +136,7 @@ export function newAccountFields({ state, changed }) {
       worked.openingDate}.` : '';
     let why = '';
     let control = coins;
-    if (!quantity.ok || quantity.sats < 0) why = 'Enter the Bitcoin already held; 0 if none.';
+    if (!quantity.ok || quantity.sats < 0) why = !quantity.ok && held.sats?.trim() ? quantity.reason : 'Enter the Bitcoin already held; 0 if none.';
     else if (paid && (!paid.ok || paid.cents < 0)) {
       why = 'Enter what the Bitcoin cost in dollars, or leave it blank.';
       control = cost;
@@ -153,6 +165,10 @@ export function newAccountFields({ state, changed }) {
     if (node.hidden) return { why: '' };
     const held = state().account;
     held.id ??= crypto.randomUUID();
+    notCarried.hidden = !held.left;
+    notCarried.textContent = held.left ? `Not carried over: ${held.left}. ${held.byHand
+      ? `A bank file cannot make this type (${held.byHand}). To add one, use Add account and enter it by hand.`
+      : 'Add with Edit account after the import.'}` : '';
     // A payment app's export is known by its header; that is a suggestion, and the box can be changed.
     const kind = held.type ?? (typeFromFile(ctx.statement?.accountType)
       || (ctx.header && isPaymentApp(ctx.header) ? 'wallet' : ''));

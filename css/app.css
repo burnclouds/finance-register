@@ -121,7 +121,7 @@ dialog.wide { width: min(40rem, calc(100vw - 1rem)); }
 .layout:not(.has-register) > .place { display: none; }
 .pane-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .account-list { list-style: none; margin: .75rem 0; padding: 0; display: grid; gap: .4rem; }
-.account-list a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 .5rem; min-height: 56px; padding: .4rem .65rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); color: var(--ink); text-decoration: none; }
+.account-list a { display: grid; grid-template-columns: minmax(8rem, 1fr) auto; gap: 0 .5rem; min-height: 56px; padding: .4rem .65rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); color: var(--ink); text-decoration: none; }
 .account-list a[aria-current=page] { border-color: var(--accent); border-width: 2px; }
 .account-name { font-weight: 600; }
 .account-list .note { grid-row: 2; }
@@ -217,7 +217,7 @@ dialog.entry-dialog { width: min(40rem, calc(100vw - 1rem)); padding-top: 0; scr
 .field-problem:empty { display: none; }
 
 .rows { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .4rem; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .6rem; padding: .5rem .65rem; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; }
+.row { display: grid; grid-template-columns: minmax(8rem, 1fr) auto; gap: .1rem .6rem; padding: .5rem .65rem; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; }
 .row.editing { display: block; padding: 0; border: 2px solid var(--accent); }
 .row.editing .entry { margin: 0; border: 0; }
 .r-date { color: var(--ink-soft); font-size: .9rem; }

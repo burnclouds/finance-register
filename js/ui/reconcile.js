@@ -1,7 +1,7 @@
 // Reconciling one account: the statement's date, the bank's balance, the entries to tick and the difference. Each tick
 // is written at once. What is typed is kept for the tab.
 
-import { formatSats, parseSats } from '../btc.js';
+import { formatSats, readQuantity } from '../btc.js';
 import { today } from '../draft.js';
 import { badDate } from '../forms.js';
 import { parseCents } from '../money.js';
@@ -10,15 +10,19 @@ import * as commands from '../register.js';
 import { openingFromOwed } from '../schema.js';
 import { balanceText, money } from '../wording.js';
 import { button, dialog, el, field, input, amountInput } from './dom.js';
+import { quantityParts } from './quantity.js';
 
 export function reconcileScreen(app, accountId) {
   const head = el('div', { class: 'register-head' });
   const date = input('statementDate', { type: 'date' });
   const amount = amountInput('statementBalance');
-  const amountLabel = el('span');
   const amountProblem = el('p', { class: 'field-problem', role: 'alert' });
-  const form = el('div', { class: 'statement-form' }, field('Statement date', date),
-    el('label', { class: 'field' }, amountLabel, amount), amountProblem);
+  const held = app.statements.get(accountId);
+  // A figure kept with no unit was typed when the box was in BTC.
+  const parts = quantityParts(amount, {
+    name: 'statementUnit', unit: held?.unit ?? (held?.amount ? 'btc' : 'sats'), changed: () => { keep(); draw(); },
+  });
+  const form = el('div', { class: 'statement-form' }, field('Statement date', date), parts.nodes, amountProblem);
   const totals = el('dl', { class: 'statement-totals', 'aria-live': 'polite' });
   const notice = el('p', { class: 'notice', role: 'status' });
   const actions = el('div', { class: 'actions' });
@@ -29,11 +33,11 @@ export function reconcileScreen(app, accountId) {
   let view = null;
   let kept = true;
 
-  const held = app.statements.get(accountId);
   date.value = held?.date ?? '';
   amount.value = held?.amount ?? '';
   const keep = () => {
-    kept = app.statements.set(accountId, date.value || amount.value ? { date: date.value, amount: amount.value } : null);
+    kept = app.statements.set(accountId, date.value || amount.value
+      ? { date: date.value, amount: amount.value, unit: parts.choice.value } : null);
   };
 
   const owed = () => commands.DEBT_TYPES.includes(view.account.type);
@@ -44,7 +48,7 @@ export function reconcileScreen(app, accountId) {
     if (!amount.value.trim()) return { cents: null, problem: '' };
     // A Bitcoin account is reconciled in Bitcoin: `cents` is then satoshis.
     if (coin()) {
-      const found = parseSats(amount.value);
+      const found = readQuantity(amount.value, parts.choice.value);
       return found.ok ? { cents: found.sats, problem: '' } : { cents: null, problem: found.reason };
     }
     const parsed = parseCents(amount.value);
@@ -137,7 +141,8 @@ export function reconcileScreen(app, accountId) {
     const { account } = view;
     head.replaceChildren(el('a', { href: `#a/${accountId}`, class: 'back' }, '‹ Register'),
       el('div', { class: 'title' }, el('h2', {}, `Reconcile ${account.name}`)));
-    amountLabel.textContent = coin() ? 'Bitcoin the statement shows' : owed() ? 'Amount owed the bank shows' : 'Balance the bank shows';
+    parts.draw(coin() ? 'Bitcoin the statement shows' : owed() ? 'Amount owed the bank shows' : 'Balance the bank shows',
+      { coin: coin() });
     amountProblem.textContent = problem;
     const wrongDate = badDate(date.value);
     const difference = view.differenceCents;
