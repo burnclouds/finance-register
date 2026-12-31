@@ -8,6 +8,7 @@ import { openCalculatorState } from '../calculators.js';
 import { openSaving } from '../saving.js';
 import { APP_ID, createRegister, notRecordedThen } from '../schema.js';
 import { openUpdates } from '../update.js';
+import { versionLine } from '../version.js';
 import { markLines } from '../wording.js';
 import { accountsPane } from './accounts.js';
 import { budgetScreen } from './budget.js';
@@ -34,7 +35,7 @@ const MINUTE = 60 * 1000;
 export function startApp({ root, store, env, folder, save = download }) {
   const head = (...more) => el('header', { class: 'top' }, el('h1', {}, 'Finance Register'), ...more);
   const message = (title, ...body) => root.replaceChildren(head(), update,
-    el('main', { class: 'message' }, el('h2', {}, title), ...body));
+    el('main', { class: 'message' }, el('h2', {}, title), ...body, el('p', { class: 'note version' }, versionLine())));
 
   // What is on show: 'first', 'screens', 'unreadable' or nothing.
   let view = '';
