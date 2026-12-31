@@ -36,7 +36,9 @@ export async function editCategoryDialog(app, id) {
     ...others(data, record, under(data.categories, id))], record.parentId ?? '');
   const archived = el('input', { type: 'checkbox', name: 'archived' });
   archived.checked = record.archived === true;
-  const was = { name: record.name, archived: archived.checked, parent: parent.value };
+  const onlyIn = select('onlyIn', [['', 'Both readings'], ['gross', 'Gross only'], ['takeHome', 'Take-home only']],
+    record.onlyIn ?? '');
+  const was = { name: record.name, archived: archived.checked, parent: parent.value, onlyIn: onlyIn.value };
   let then = null;
   const leave = next => () => {
     then = next;
@@ -44,7 +46,7 @@ export async function editCategoryDialog(app, id) {
   };
   await dialog({
     title: 'Edit category', action: 'Update',
-    body: [field('Name', name), field('Inside', parent), el('label', { class: 'check' }, archived, 'Archived'),
+    body: [field('Name', name), field('Inside', parent), field('Budget counts in', onlyIn), el('label', { class: 'check' }, archived, 'Archived'),
       el('p', { class: 'note' }, 'An archived category is not offered for new entries. Its money and history stay.'),
       el('div', { class: 'actions' },
         button('Add subcategory', leave(() => newCategory(app, '', record.kind, id, { reuse: false })), { class: 'button small' }),
@@ -59,6 +61,7 @@ export async function editCategoryDialog(app, id) {
         ...(name.value !== was.name && { name: name.value }),
         ...(archived.checked !== was.archived && { archived: archived.checked }),
         ...(parent.value !== was.parent && { parentId: parent.value }),
+        ...(onlyIn.value !== was.onlyIn && { onlyIn: onlyIn.value }),
       };
       const result = await app.gateway.write(changeCategory, { id, ...changes }, 'Updating the category…');
       if (!result.ok) say(app.gateway.refusal(result));
@@ -88,7 +91,7 @@ export async function deleteCategoryDialog(app, id) {
   const record = data.categories.find(c => c.id === id);
   const labels = categoryLabels(data);
   const plan = deletionPlan(data, id);
-  const moving = plan.entries || plan.rules || plan.budgets || plan.covers || plan.groups;
+  const moving = plan.entries || plan.rules || plan.budgets || plan.covers || plan.groups || plan.paychecks;
   const to = select('to', [['?', 'Choose…'], ['', 'Uncategorised'], ...others(data, record, new Set([id]))], '?');
   const childrenTo = select('childrenTo', [['', 'Top level'], ...others(data, record, under(data.categories, id))],
     record.parentId ?? '');
@@ -107,13 +110,14 @@ export async function deleteCategoryDialog(app, id) {
   show();
   const uses = [plan.entries && many(plan.entries, 'entry', 'entries'), plan.multi && `${plan.multi} of them split`,
     plan.reconciled && `${plan.reconciled} reconciled (the mark stays)`, plan.rules && many(plan.rules, 'repeating item'),
-    plan.groups && many(plan.groups, 'payee group'), plan.covers && many(plan.covers, 'cover'),
+    plan.groups && many(plan.groups, 'payee group'),
+    plan.paychecks && many(plan.paychecks, 'paycheck'), plan.covers && many(plan.covers, 'cover'),
     plan.budgets && many(plan.budgets, 'budget amount'), plan.children && many(plan.children, 'subcategory', 'subcategories')]
     .filter(Boolean);
   await dialog({
     title: `Delete ${labels.get(id)}?`, action: 'Delete', danger: true,
     body: [el('p', {}, uses.length ? `It has ${uses.join(', ')}.` : 'Nothing uses it.'),
-      moving && field('Move these to', to), moving && plan.budgets > 0 && amountsField, moving && both,
+      moving && field('Move these to', to), moving && (plan.budgets > 0 || plan.covers > 0) && amountsField, moving && both,
       plan.children > 0 && field('Move its subcategories to', childrenTo)],
     submit: async say => {
       if (moving && to.value === '?') {

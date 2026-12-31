@@ -1,10 +1,14 @@
 // The payee screen: every payee, a search of the bank's texts, and giving several one name and category.
 
+import { suggester } from '../learned.js';
 import { payeeList, planGroup, removeFromGroup, removeGroup, saveGroup } from '../payeegroups.js';
 import { normalizePayee } from '../schema.js';
+import { payeeGroups } from '../setup.js';
 import { searchCategories } from '../suggest.js';
 import { money } from '../wording.js';
+import { bulkBar } from './bulkcategory.js';
 import { button, dialog, el, field, input, select } from './dom.js';
+import { applySuggestion, batchButtons, offer } from './suggestions.js';
 
 const many = (count, one, more = `${one}s`) => `${count} ${count === 1 ? one : more}`;
 const total = cents => (cents === null ? 'total unknown' : money(cents));
@@ -132,6 +136,41 @@ export function payeesScreen(app) {
   const open = new Set();
   const search = input('search', { type: 'search' });
   const summary = el('p', { class: 'note', 'aria-live': 'polite' });
+  const batchSlot = el('div');
+  const applied = el('p', { class: 'notice', role: 'status' });
+  // Entries with no category, by payee, with what is suggested for them. Worked out once for the data on show.
+  let memo = { data: null, items: [], byEntry: new Map() };
+  const suggested = () => {
+    const data = app.data();
+    if (memo.data !== data) {
+      const suggest = suggester(data);
+      memo = { data, items: payeeGroups(data).groups.filter(group => group.label.trim()).map(group => ({
+        key: group.key, ids: group.ids, name: `${group.label}${group.direction === 'in' ? ', money in' : ''}`,
+        suggestion: suggest({ payee: group.label, bankCategory: group.bankCategory?.name, direction: group.direction }),
+      })) };
+      memo.byEntry = new Map(memo.items.flatMap(item => item.ids.map(id => [id, item])));
+    }
+    return memo.items;
+  };
+  async function applyFor(categoryId, find) {
+    applied.textContent = '';
+    const said = await applySuggestion(app, categoryId, find);
+    if (!said) return;
+    refresh();
+    applied.textContent = said;
+  }
+  // A suggestion for one payee's entries that have no category.
+  function offers(payee) {
+    const own = new Set(payee.entries.map(e => e.id));
+    const mine = () => {
+      suggested();
+      return [...new Set([...own].map(id => memo.byEntry.get(id)).filter(item => item?.suggestion))]
+        .map(item => ({ ...item, ids: item.ids.filter(id => own.has(id)) }));
+    };
+    return mine().map(item => el('div', { class: 'budget-actions' }, offer(app, item.suggestion,
+      () => applyFor(item.suggestion.categoryId, () => mine().filter(one => one.key === item.key)),
+      label => `Use ${label}…`)));
+  }
   const body = el('ul', { class: 'budget-rows' });
   const act = button('Name and categorise', async () => {
     await app.reload();
@@ -148,32 +187,82 @@ export function payeesScreen(app) {
   const node = el('section', { class: 'budget payees' },
     el('div', { class: 'register-head' }, el('a', { href: '#budget', class: 'back' }, '‹ Budget'),
       el('div', { class: 'title' }, el('h2', {}, 'Payees'))),
-    field('Search names and bank text', search), summary, el('div', { class: 'payee-act' }, act), body);
+    field('Search names and bank text', search), summary, batchSlot, applied);
+  // Ticked payees stand for their entries. Shown ones only are worked out while nothing is ticked.
+  let listed = [];
+  const idsOf = payees => payees.flatMap(p => p.entries.filter(e => ticked.has(p.name) || tickedEntries.has(e.id))
+    .map(e => e.id));
+  const bar = bulkBar(app, {
+    picked: () => (ticked.size || tickedEntries.size ? idsOf(payeeList(app.data()).payees) : []),
+    shown: () => listed.flatMap(p => p.entries.map(e => e.id)),
+    selectShown: () => {
+      for (const payee of listed) ticked.add(payee.name);
+      refresh();
+    },
+    clear: () => {
+      ticked.clear();
+      tickedEntries.clear();
+      refresh();
+    },
+    done: () => refresh(),
+  }, [act]);
+  node.append(bar.node, body);
   search.addEventListener('input', () => refresh());
 
   const count = () => {
     const picked = ticked.size + tickedEntries.size;
     act.textContent = picked ? `Name and categorise (${picked} ticked)` : 'Name and categorise';
     act.disabled = !picked;
+    bar.update();
   };
-  const check = (set, key, label, attrs) => {
+  const check = (checked, label, attrs, onChange) => {
     const box = el('input', { type: 'checkbox', ...attrs });
-    box.checked = set.has(key);
+    box.checked = checked;
     box.addEventListener('change', () => {
-      set[box.checked ? 'add' : 'delete'](key);
+      onChange(box.checked);
       count();
     });
     return el('label', { class: 'check' }, box, label);
   };
 
+  // A payee's box and its entries' boxes. Unticking one entry of a ticked payee leaves the others ticked.
+  function ticks(payee) {
+    const boxes = [];
+    let own = null;
+    const draw = () => {
+      const some = payee.entries.filter(e => tickedEntries.has(e.id)).length;
+      own.checked = ticked.has(payee.name);
+      own.indeterminate = !own.checked && some > 0;
+      for (const { box, id } of boxes) box.checked = own.checked || tickedEntries.has(id);
+    };
+    const label = check(ticked.has(payee.name), el('strong', {}, payee.name), { name: 'payee' }, on => {
+      ticked[on ? 'add' : 'delete'](payee.name);
+      for (const e of payee.entries) tickedEntries.delete(e.id);
+      draw();
+    });
+    own = label.querySelector('input');
+    const entry = (e, text) => {
+      const node = check(false, text, { name: 'entry' }, on => {
+        if (!on && ticked.delete(payee.name)) for (const one of payee.entries) tickedEntries.add(one.id);
+        tickedEntries[on ? 'add' : 'delete'](e.id);
+        draw();
+      });
+      boxes.push({ box: node.querySelector('input'), id: e.id });
+      return node;
+    };
+    return { label, entry, draw };
+  }
+
   function row(payee) {
     const shown = open.has(payee.name);
     const others = payee.texts.filter(text => text !== payee.name);
-    return el('li', { class: 'budget-row', 'data-name': payee.name },
-      check(ticked, payee.name, el('strong', {}, payee.name), { name: 'payee' }),
+    const boxes = ticks(payee);
+    const item = el('li', { class: 'budget-row', 'data-name': payee.name },
+      boxes.label,
       el('p', {}, `${many(payee.count, 'entry', 'entries')}, ${total(payee.totalCents)}`),
       el('p', { class: 'note' }, [payee.categories.join(', '),
         payee.uncategorised && `${payee.uncategorised} with no category`].filter(Boolean).join(' · ')),
+      ...(payee.uncategorised ? offers(payee) : []),
       others.length > 0 && el('p', { class: 'note' }, `Bank text: ${others.join(' · ')}`),
       el('div', { class: 'budget-actions' },
         button(shown ? 'Hide entries' : 'Show entries', () => {
@@ -185,15 +274,19 @@ export function payeesScreen(app) {
           refresh();
         }, { class: 'button small', 'aria-label': `Edit group ${payee.name}` })),
       shown && el('ul', { class: 'overrides' }, payee.entries.map(e => el('li', { 'data-id': e.id },
-        check(tickedEntries, e.id, `${e.date} ${money(e.cents)} ${e.payee} · ${e.account} · ${e.category || 'No category'}`,
-          { name: 'entry' })))));
+        boxes.entry(e, `${e.date} ${money(e.cents)} ${e.payee} · ${e.account} · ${e.category || 'No category'}`)))));
+    boxes.draw();
+    return item;
   }
 
   function refresh() {
     const { payees, blank } = payeeList(app.data(), { search: search.value });
+    listed = payees;
     summary.textContent = [many(payees.length, 'payee'),
       blank && `${many(blank, 'entry', 'entries')} with no payee not listed`].filter(Boolean).join('. ');
     body.replaceChildren(...payees.map(row));
+    const buttons = batchButtons(app, suggested(), categoryId => applyFor(categoryId, suggested));
+    batchSlot.replaceChildren(...(buttons ? [buttons] : []));
     count();
     return true;
   }

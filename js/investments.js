@@ -4,7 +4,7 @@
 
 import { editRecord, liveIds } from '../kit/merge.js';
 import { balanceThrough } from './balance.js';
-import { confirmedEdit, freeId } from './register.js';
+import { confirmedEdit, contributionProblem, freeId } from './register.js';
 import { INVESTMENT_TYPES, isDate, makeEntry, makeTransfer, manifest } from './schema.js';
 
 const refused = (code, message) => ({ ok: false, code, message });
@@ -54,15 +54,19 @@ export function updateValue(data, { accountId, valueCents, date, memo = '', show
 }
 
 // Money put in that came through none of the accounts here: from pay ('employee') or from an employer ('match').
-export function addContribution(data, { accountId, cents, date, source, memo = '' }, now) {
-  const { problem } = accountFor(data, accountId, INVESTMENT_TYPES, 'retirement or investment');
+export function addContribution(data, { accountId, cents, date, source, memo = '', taxTreatment, limitYear }, now) {
+  const { problem } = accountFor(data, accountId, [...INVESTMENT_TYPES, 'hsa'], 'retirement, investment or HSA');
   if (problem) return problem;
   if (!Number.isSafeInteger(cents) || cents <= 0) return refused('invalid', 'Enter an amount above zero.');
   if (!isDate(date)) return refused('invalid', 'Enter the date of the contribution.');
   if (source !== 'employee' && source !== 'match') return refused('invalid', 'Say whether it is yours or the employer’s.');
   const id = freeId(data.entries, `contrib:${accountId}:${date}:${source}:${cents}`);
   const payee = source === 'match' ? 'Employer match' : 'Employee contribution';
-  return added(data, () => makeEntry({ accountId, date, payee, memo, amountCents: cents, flow: source }, now, id));
+  const result = added(data, () => makeEntry({
+    accountId, date, payee, memo, amountCents: cents, flow: source,
+    ...(taxTreatment && { taxTreatment }), ...(limitYear && { limitYear }),
+  }, now, id));
+  return result.ok ? contributionProblem(data, result.data.entries.at(-1)) ?? result : result;
 }
 
 export const BITCOIN_MOVES = [['buy', 'Buy'], ['sell', 'Sell'], ['in', 'Received'], ['out', 'Sent']];

@@ -8,6 +8,7 @@ import { statementsOf } from '../reconcile.js';
 import { registerCsv } from '../csv.js';
 import { today } from '../draft.js';
 import { editCommand, formFromRow, parseCharge, resolveName } from '../forms.js';
+import { setEmployerMoney } from '../paycheckcommands.js';
 import * as commands from '../register.js';
 import { INVESTMENT_TYPES, manifest } from '../schema.js';
 import { searchCategories } from '../suggest.js';
@@ -15,13 +16,16 @@ import { startLabel, taxYears } from '../taxyear.js';
 import { TRANSFER_CATEGORY, accountList, categoryLabels, filterRows, registerView, warnings } from '../view.js';
 import { TYPE_NAMES, balanceText, droppedLines, money } from '../wording.js';
 import { accountDialog, closeDialog, closedTag } from './accounts.js';
+import { offWords } from './paychecks.js';
 import {
   actionButton, bitcoinDialog, bitcoinSummary, contributionDialog, flowDialog, investmentSummary, priceDialog,
   updateValueDialog,
 } from './balances.js';
 import { categoryBox } from './category.js';
+import { rowPicker } from './bulkcategory.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { entryForm } from './entryform.js';
+import { neverDialog } from './nevertransfer.js';
 import { ruleDialog } from './recurring.js';
 import { describeRecord, warningBox, warningLines } from './records.js';
 import { table } from './print.js';
@@ -51,10 +55,12 @@ export function registerScreen(app, accountId) {
     limit += PAGE;
     drawRows();
   });
+  // Ticking rows to give them one category.
+  const picker = rowPicker(app, () => drawRows());
   // The figures of a retirement, investment or Bitcoin account, above the rows.
   const summarySlot = el('div', { class: 'account-facts' });
   const node = el('section', { class: 'register' }, header, summarySlot, warningSlot, closedSlot, yearSlot, filterSlot, notice, yearNote,
-    elsewhereSlot, count, setupButton, list, more);
+    elsewhereSlot, count, setupButton, picker.toggle, picker.bar, list, more);
 
   let view = null;
   let limit = PAGE;
@@ -188,6 +194,8 @@ export function registerScreen(app, accountId) {
       onCancel: () => closeEdit(row.id),
       onConvert: () => convert(row),
       onDelete: () => remove(row),
+      onNever: row.type !== 'transfer' && (row.payee || row.memo)
+        ? () => neverDialog(app, row.payee || row.memo) : null,
       onSubmit: async (command, write) => {
         if (command.unchanged) {
           closeEdit(row.id);
@@ -198,6 +206,7 @@ export function registerScreen(app, accountId) {
         if (!result.ok) return app.gateway.refusal(result);
         touched = { id: row.id, what: 'The entry just changed' };
         closeEdit(row.id);
+        saidOff(result);
         return '';
       },
     });
@@ -210,6 +219,46 @@ export function registerScreen(app, accountId) {
   const ifUnchanged = (command, id, asked) => (data, input, now) => (asWritten(data, id) === asked
     ? command(data, input, now)
     : { ok: false, code: 'changed-elsewhere', message: 'This was changed elsewhere since you were asked.' });
+
+  // A change to a paycheck's entry that leaves the paycheck not coming to zero is said.
+  function saidOff(result) {
+    if (!result.paycheckOff) return;
+    const { cents } = result.paycheckOff;
+    notice.textContent = `Its paycheck is now ${offWords(cents)}. Open it from Paychecks to put it right.`;
+  }
+
+  // Money into an HSA that the employer put there is not income.
+  async function employerMoney(row, on) {
+    const result = await app.gateway.writeAsking(setEmployerMoney, { id: row.id, on },
+      { doing: 'Saving…', title: 'Reconciled entry', action: 'Change it' });
+    if (!result.ok && result.code !== 'cancelled') notice.textContent = app.gateway.refusal(result);
+  }
+
+  // The year an IRA or HSA contribution counts toward, offered early in a year and wherever one is stored.
+  function yearButton(row) {
+    const type = view.account.type;
+    if (type !== 'ira' && type !== 'hsa') return null;
+    const record = app.data().entries.find(r => r.id === row.id);
+    const into = record.type === 'transfer' ? record.toAccountId === accountId
+      : record.flow === 'employee' || record.flow === 'match' || (!record.flow && record.amountCents > 0);
+    if (!record.limitYear && !(into && row.date.slice(5, 7) <= '04')) return null;
+    const year = Number(row.date.slice(0, 4));
+    return button(`Counts toward ${record.limitYear ?? year}`, async () => {
+      const box = select('limitYear', [[String(year), String(year)], [String(year - 1), String(year - 1)]],
+        String(record.limitYear ?? year));
+      await dialog({
+        title: 'Counts toward year', action: 'Update', body: [field('Toward the limit of', box)],
+        submit: async say => {
+          const result = await app.gateway.writeAsking(
+            record.type === 'transfer' ? commands.editTransfer : commands.editEntry,
+            { id: record.id, limitYear: Number(box.value) === year ? '' : Number(box.value) },
+            { doing: 'Saving…', title: 'Reconciled entry', action: 'Change it' });
+          if (!result.ok && result.code !== 'cancelled') say(app.gateway.refusal(result));
+          return result.ok;
+        },
+      });
+    }, { class: 'button small' });
+  }
 
   // The row as it now is, or nothing, with the reason said.
   function current(id) {
@@ -228,13 +277,14 @@ export function registerScreen(app, accountId) {
       const asked = asWritten(app.data(), id);
       const what = `${row.date} ${row.payee || '(no payee)'} ${money(row.amountCents)}${
         row.sats ? `, ${formatSats(row.sats)}` : ''}`;
-      // A reconciled one is asked about by the command itself.
-      if (row.status !== 'reconciled' && !await dialog({
+      // A reconciled one, or a paycheck's, is asked about by the command itself.
+      if (row.status !== 'reconciled' && !row.paycheckId && !await dialog({
         title: row.type === 'transfer' ? 'Delete this transfer?' : 'Delete this entry?', action: 'Delete', danger: true,
         body: [el('p', {}, what), row.type === 'transfer' && el('p', {}, 'It is taken out of both accounts.')],
       })) return;
       const result = await app.gateway.writeAsking(ifUnchanged(commands.deleteEntry, id, asked), { id },
-        { doing: 'Deleting…', title: 'Reconciled entry', action: 'Delete', describe: () => [what] });
+        { doing: 'Deleting…', title: row.status === 'reconciled' ? 'Reconciled entry' : 'Part of a paycheck',
+          action: 'Delete', describe: () => [what] });
       // Changed since the question: ask again, about what is there now.
       if (result.code === 'changed-elsewhere') {
         await app.reload();
@@ -244,6 +294,7 @@ export function registerScreen(app, accountId) {
         if (editing?.id === id) editing = null;
         if (touched?.id === id) touched = null;
         drawRows();
+        saidOff(result);
       } else if (result.code !== 'cancelled') {
         notice.textContent = app.gateway.refusal(result);
       }
@@ -494,7 +545,7 @@ export function registerScreen(app, accountId) {
     const out = moved < 0;
     const said = isCoin() ? formatSats : money;
     return el('li', { class: 'row', 'data-id': row.id },
-      el('span', { class: 'r-date' }, row.date),
+      picker.mark(row, payee || '(no payee)'),
       el('div', { class: 'r-what' },
         el('strong', {}, payee || '(no payee)'),
         row.named && el('span', { class: 'r-category' }, `Bank text: ${row.payee}`),
@@ -512,6 +563,12 @@ export function registerScreen(app, accountId) {
       el('span', { class: 'r-balance' }, el('span', { class: 'r-label' }, isInvestment() ? 'Value ' : 'Balance '),
         said(isCoin() ? row.runningSats : row.runningCents)),
       el('div', { class: 'r-actions' },
+        row.paycheckId && button(`Paycheck, ${row.paycheckDate}`, () => app.openPaycheck(row.paycheckId),
+          { class: 'button small' }),
+        view.account.type === 'hsa' && !transfer && row.amountCents > 0 && (row.flow === 'match' || !row.flow)
+          && button(row.flow === 'match' ? 'Not employer money' : 'Employer money',
+            () => employerMoney(row, row.flow !== 'match'), { class: 'button small' }),
+        yearButton(row),
         row.status === 'reconciled' && button('Unreconcile', () => unreconcile(row),
           { class: 'button small', 'aria-label': `Unreconcile ${row.date} ${payee}` }),
         button('Edit', () => startEdit(row), { class: 'button small', 'data-action': 'edit', 'aria-label': `Edit ${row.date} ${payee}` }),
@@ -537,6 +594,7 @@ export function registerScreen(app, accountId) {
     const labels = categoryLabels(data);
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
     const all = rows.length <= limit;
+    picker.drawn(view.rows, shown, !isCoin() && !isInvestment());
     const { nodes, headed } = yearNodes(withStatements(data, shown, all, held, inScope), all, held, labels);
     list.replaceChildren(...(stray ? [rowNode(stray, labels)] : []), ...nodes);
     if (focused?.isConnected) focused.focus({ preventScroll: true });
@@ -600,6 +658,8 @@ export function registerScreen(app, accountId) {
         el('a', { href: `#r/${accountId}`, class: 'button small' }, 'Reconcile'),
         account.status !== 'closed' && !isCoin() && !isInvestment()
           && button('Import bank file', () => app.startImport(accountId), { class: 'button small' }),
+        account.status !== 'closed' && account.type === 'hsa'
+          && actionButton('Add contribution', () => contributionDialog(app, account).then(() => app.refresh())),
         account.status !== 'closed' && isInvestment() && [
           actionButton('Update value', () => updateValueDialog(app, account).then(() => app.refresh())),
           actionButton('Add contribution', () => contributionDialog(app, account).then(() => app.refresh()))],

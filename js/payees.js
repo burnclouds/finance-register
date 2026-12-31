@@ -19,13 +19,22 @@ function isNoise(word, first) {
   return digits >= 2 && !(first && word.length <= 4);
 }
 
-// What entries are grouped by. The payee itself is never changed. Where too little would be left to say who it was,
-// the whole payee is the key, so that unlike payees are not put together.
-export function payeeGroupKey(payee) {
+// The words of a payee that are not numbering, and whether they are enough to say who it was.
+function wordsOf(payee) {
   const whole = normalizePayee(payee);
   const words = whole.split(/[\s*#,;:|/\\()_]+/u).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
     .filter(Boolean);
   while (words.length > 1 && (LEADING.has(words[0]) || /^\d{4,}$|^\d\d[-.]\d\d$/.test(words[0]))) words.shift();
   const kept = words.filter((word, i) => !isNoise(word, i === 0));
-  return kept.join('').length >= 2 && kept.some(word => !GENERIC.has(word)) ? kept.join(' ') : whole;
+  return { whole, kept, tells: kept.join('').length >= 2 && kept.some(word => !GENERIC.has(word)) };
 }
+
+// What entries are grouped by. The payee itself is never changed. Where too little would be left to say who it was,
+// the whole payee is the key, so that unlike payees are not put together.
+export function payeeGroupKey(payee) {
+  const { whole, kept, tells } = wordsOf(payee);
+  return tells ? kept.join(' ') : whole;
+}
+
+// Text too general to tell one payer from another: "ONLINE TRANSFER 12345".
+export const tooGeneral = payee => !wordsOf(payee).tells;

@@ -8,14 +8,18 @@ import {
   STARTER_CATEGORIES, addRecurringRules, addStarterCategories, applyCategory, payeeGroups, proposals,
   recurringPayments, writeProposals,
 } from '../setup.js';
+import { reasonText, suggester } from '../learned.js';
 import { accountSpans, dominantMonth, lineAmount, offered, readAmount, sourceYears } from '../setupguide.js';
 import { searchCategories } from '../suggest.js';
 import { categoryLabels } from '../view.js';
 import { TYPE_NAMES, money } from '../wording.js';
 import { accountDialog } from './accounts.js';
+import { bulkBar } from './bulkcategory.js';
 import { categoryBox, newCategory } from './category.js';
+import { readingTag } from './budgetchart.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { transferMatching, undoNotes } from './matching.js';
+import { applySuggestion, batchButtons } from './suggestions.js';
 
 const PAGE = 30;
 const STEPS = [['year', 'Import'], ['transfers', 'Transfers'], ['payees', 'Categories'], ['repeating', 'Repeating'],
@@ -98,6 +102,7 @@ export function setupScreen(app) {
     state.active = true;
     notice.textContent = '';
     problem.textContent = '';
+    bulk.reset();
     keep();
     draw();
     nav.querySelector(`[name=step-${step}]`)?.focus();
@@ -239,6 +244,82 @@ export function setupScreen(app) {
 
   const staged = group => state.payees[group.key];
 
+  // Entries ticked on the categories step, and the groups whose entries are listed. Not kept over a reload.
+  const picks = new Set();
+  const expanded = new Set();
+  const groupsNow = () => computed(`payees${year()}`, data => payeeGroups(data, { year: year() })).groups;
+  let onShow = [];
+  let redrawList = () => {};
+  const bulk = bulkBar(app, {
+    picked: () => {
+      if (!picks.size) return [];
+      const there = new Set(groupsNow().flatMap(group => group.ids));
+      return [...picks].filter(id => there.has(id));
+    },
+    shown: () => onShow.flatMap(group => group.ids),
+    selectShown: () => {
+      for (const group of onShow) for (const id of group.ids) picks.add(id);
+      redrawList();
+    },
+    clear: () => {
+      picks.clear();
+      redrawList();
+    },
+    done: text => {
+      // A choice staged for a group that is now gone is dropped.
+      const left = new Set(groupsNow().map(group => group.key));
+      for (const key of Object.keys(state.payees)) if (!left.has(key)) delete state.payees[key];
+      keep();
+      draw();
+      // With no group left, the bar is not drawn.
+      if (!groupsNow().length) notice.textContent = text;
+    },
+  });
+
+  // The group's tick box and, when asked for, its entries with one each.
+  function tickParts(group, i) {
+    const boxes = [];
+    const all = el('input', { type: 'checkbox', name: `pick-group-${i}`, 'data-pick': 'group',
+      'aria-label': `Select all entries of ${group.label || 'no payee'}` });
+    const show = () => {
+      const some = group.ids.filter(id => picks.has(id)).length;
+      all.checked = some === group.ids.length;
+      all.indeterminate = some > 0 && !all.checked;
+      for (const { box, id } of boxes) box.checked = picks.has(id);
+    };
+    all.addEventListener('change', () => {
+      for (const id of group.ids) picks[all.checked ? 'add' : 'delete'](id);
+      show();
+      bulk.update();
+    });
+    const open = expanded.has(group.key);
+    const toggle = button(open ? 'Hide entries' : 'Show entries', () => {
+      expanded[open ? 'delete' : 'add'](group.key);
+      redrawList();
+      body.querySelector(`[name=entries-${i}]`)?.focus();
+    }, { class: 'button small', name: `entries-${i}`, 'aria-expanded': String(open),
+      'aria-label': `${open ? 'Hide' : 'Show'} entries of ${group.label || 'no payee'}` });
+    let entriesList = null;
+    if (open) {
+      const byId = new Map(app.data().entries.map(r => [r.id, r]));
+      const found = group.ids.map(id => byId.get(id)).filter(Boolean)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      entriesList = el('ul', { class: 'overrides pick-entries' }, found.map((r, j) => {
+        const box = el('input', { type: 'checkbox', name: `pick-entry-${i}-${j}`, 'data-pick': 'entry' });
+        box.addEventListener('change', () => {
+          picks[box.checked ? 'add' : 'delete'](r.id);
+          show();
+          bulk.update();
+        });
+        boxes.push({ box, id: r.id });
+        return el('li', {}, el('label', { class: 'check' }, box,
+          `${r.date} ${money(r.amountCents)} ${r.payee ?? ''} · ${accountName(r.accountId)}`));
+      }));
+    }
+    show();
+    return { pick: el('label', { class: 'check' }, all, 'Select all'), toggle, entriesList };
+  }
+
   function payeeStep() {
     const { groups, reconciledLeftOut } = computed(`payees${year()}`, data => payeeGroups(data, { year: year() }));
     // A category staged and since removed or archived is not kept.
@@ -255,6 +336,38 @@ export function setupScreen(app) {
     const list = el('div');
     const bars = [el('div'), el('div')];
     const ready = () => groups.filter(group => staged(group)?.id);
+    // What is chosen on a card and not yet written counts towards what is suggested for the others.
+    const suggestNow = () => {
+      const suggest = suggester(app.data(), ready().map(group => ({ categoryId: staged(group).id, ids: group.ids })));
+      return group => suggest({ payee: group.label, bankCategory: group.bankCategory?.name, direction: group.direction });
+    };
+    let suggestion = suggestNow();
+    // The cards drawn, to be drawn again where the suggestion changes.
+    const drawn = new Map();
+    const batchSlot = el('div');
+    // Every group with no choice yet, also those behind "Show more".
+    const items = (list = groups) => {
+      const suggest = suggestNow();
+      return list.filter(group => !staged(group)).map(group => ({ key: group.key, ids: group.ids,
+        name: `${group.label || '(no payee)'}${group.direction === 'in' ? ', money in' : ''}`, suggestion: suggest(group) }));
+    };
+    async function applyAll(categoryId) {
+      const said = await applySuggestion(app, categoryId, () => items(groupsNow()));
+      if (!said) return;
+      draw();
+      notice.textContent = said;
+    }
+    function drawBatches() {
+      const found = batchButtons(app, items(), applyAll);
+      batchSlot.replaceChildren(...(found ? [found] : []));
+    }
+    function redrawSuggestions() {
+      suggestion = suggestNow();
+      for (const [group, card] of drawn) {
+        if (!card.open() && JSON.stringify(suggestion(group)) !== card.said) card.fill();
+      }
+      drawBatches();
+    }
     function drawBars() {
       const chosen = ready();
       const typed = groups.filter(group => staged(group)?.text !== undefined).length;
@@ -285,7 +398,9 @@ export function setupScreen(app) {
         else delete state.payees[group.key];
         keep();
         drawBars();
+        redrawSuggestions();
       };
+      let boxOpen = false;
       const choose = id => {
         set({ id });
         fill();
@@ -295,7 +410,9 @@ export function setupScreen(app) {
         const held = staged(group);
         const labels = categoryLabels(app.data());
         const slot = el('div', { class: 'import-category' });
+        boxOpen = false;
         const open = () => {
+          boxOpen = true;
           const box = categoryBox(app, {
             name, charge: true, text: held?.text ?? (held?.id ? labels.get(held.id) : ''),
             onChange: (categoryId, typedText) => {
@@ -314,16 +431,18 @@ export function setupScreen(app) {
             { class: 'button small category-open', name, 'aria-label': `Category for ${group.label || 'entries with no payee'}` }));
         }
         const bank = group.bankCategory;
+        const offered = suggestion(group);
+        drawn.get(group).said = JSON.stringify(offered);
+        const from = { payee: ' (last time)', bank: ' (bank)', learned: '' };
         const suggestions = held ? [button('Clear', () => {
           set(null);
           fill();
           li.querySelector('.category-open')?.focus();
         }, { class: 'button small' })] : [
-          bank?.categoryId && choosableIds().has(bank.categoryId)
-            && button(`Use ${labels.get(bank.categoryId)} (bank)`, () => choose(bank.categoryId), { class: 'chip' }),
-          group.lastCategoryId && group.lastCategoryId !== bank?.categoryId
-            && button(`Use ${labels.get(group.lastCategoryId)} (last time)`, () => choose(group.lastCategoryId), { class: 'chip' }),
-          bank && !bank.categoryId && button(`New category “${bank.name}”`, async () => {
+          offered?.source === 'learned' && el('p', { class: 'note' }, reasonText(offered, labels)),
+          offered && button(`Use ${labels.get(offered.categoryId)}${from[offered.source]}`, () => choose(offered.categoryId),
+            { class: 'chip' }),
+          !offered && bank && !bank.categoryId && button(`New category “${bank.name}”`, async () => {
             const made = await newCategory(app, bank.name, group.direction === 'in' ? 'income' : 'expense');
             if (!made) return;
             state.payees[group.key] = { id: made.id };
@@ -331,7 +450,9 @@ export function setupScreen(app) {
             draw();
           }, { class: 'chip' }),
         ];
+        const tickable = tickParts(group, i);
         li.replaceChildren(...[
+          tickable.pick,
           el('div', { class: 'budget-name' }, el('h4', {}, group.label || '(no payee)'),
             el('strong', {}, `${group.direction === 'in' ? 'In' : 'Out'} ${money(group.totalCents === null ? null : Math.abs(group.totalCents))}`),
             el('span', { class: 'note' }, plural(group.count, 'entry', 'entries'))),
@@ -340,8 +461,11 @@ export function setupScreen(app) {
           bank && note(`The bank calls it “${bank.name}”.`),
           slot,
           el('div', { class: 'budget-actions' }, suggestions),
+          el('div', { class: 'budget-actions' }, tickable.toggle),
+          tickable.entriesList,
         ].filter(Boolean));
       }
+      drawn.set(group, { fill, open: () => boxOpen, said: '' });
       fill();
       return li;
     }
@@ -350,9 +474,14 @@ export function setupScreen(app) {
       const wanted = search.trim().toLowerCase();
       const shown = groups.filter(group => (!wanted || group.payees.some(p => p.toLowerCase().includes(wanted))
         || group.label.toLowerCase().includes(wanted)) && (!onlyOpen || !staged(group)?.id));
+      onShow = shown.slice(0, limits.payees ?? PAGE);
+      drawn.clear();
+      suggestion = suggestNow();
       list.replaceChildren(...paged('payees', shown, row).filter(Boolean),
         ...(shown.length ? [] : [note('No payee matches.')]));
+      bulk.update();
     }
+    redrawList = drawList;
 
     const searchBox = input('search');
     searchBox.value = search;
@@ -363,10 +492,11 @@ export function setupScreen(app) {
     });
     drawList();
     drawBars();
+    drawBatches();
     return [el('h3', {}, '3. Categorise by payee'),
       starterPart(),
-      note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. Nothing '
-        + 'is written until you press Categorise.'),
+      note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. A choice '
+        + 'on a card is written when you press Categorise; Set category… for ticked entries writes at once.'),
       reconciledLeftOut > 0 && note(`${plural(reconciledLeftOut, 'reconciled entry', 'reconciled entries')} without a category `
         + `${reconciledLeftOut === 1 ? 'is' : 'are'} left as ${reconciledLeftOut === 1 ? 'it is' : 'they are'}.`),
       ...(groups.length ? [
@@ -377,7 +507,7 @@ export function setupScreen(app) {
           limits.payees = PAGE;
           drawList();
         }),
-        bars[0], list, undoNote('Categories are undone one entry at a time.'), bars[1],
+        batchSlot, bars[0], bulk.node, list, undoNote('Categories are undone one entry at a time.'), bars[1],
       ] : [el('p', {}, `Every entry in ${year()} has a category.`)]),
       el('div', { class: 'actions' }, nextButton('repeating'))];
   }
@@ -496,6 +626,8 @@ export function setupScreen(app) {
     const covered = found.coveredMonths;
     parts.push(el('p', {}, `From ${monthName(found.firstMonth)} to ${monthName(found.lastMonth)}: ${plural(covered, 'month')} of ${source}. `
       + 'Nothing is written until you press Write.'));
+    const tag = readingTag(app.data());
+    if (tag.words) parts.push(note(`Proposed in the ${tag.words}, the one the budget is set to.`));
     if (covered < 12) {
       const modes = [['proposed', 'As proposed: monthly amounts scaled to twelve months, yearly ones as they were'],
         ['scaled', 'Scale every line to twelve months (yearly charges found are counted once)'],

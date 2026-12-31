@@ -22,7 +22,7 @@ import { nextMonthly } from './recurring.js';
 const LABELS = {
   creditLimit: 'Credit limit', aprPercent: 'Interest rate (% a year)', apyPercent: 'Yield (% a year)',
   termMonths: 'Term (months)', statementCloseDay: 'Statement closing day (1–31)', dueDay: 'Due day (1–31)',
-  target: 'Target balance',
+  target: 'Target balance', spendByDate: 'Spend by (the FSA’s last date)',
 };
 
 const NO_INTEREST = 'No interest is worked out: the whole payment comes off the amount owed, so the balance will show '
@@ -228,7 +228,8 @@ export async function accountDialog(app, record, prefill, startImport = carried 
       starting,
       ['401k', 'tsp', 'ira', 'investment'].includes(values.type)
         && el('p', { class: 'note' }, 'A record of balances, not tax or cost-basis tracking.'),
-      ...accountFieldsFor(values).map(one => field(LABELS[one], bind(amountInput(one), one))),
+      ...accountFieldsFor(values).map(one => field(LABELS[one],
+        bind(one === 'spendByDate' ? input(one, { type: 'date' }) : amountInput(one), one))),
     ].flat().filter(Boolean));
     named.draw();
     sayStarting();
@@ -415,7 +416,8 @@ export function accountsPane(app) {
     el('div', { class: 'actions' }, button('Budget', () => { location.hash = '#budget'; }),
       button('History', () => { location.hash = '#history'; }),
       button('Recurring', () => { location.hash = '#recurring'; }),
-      button('Match transfers', () => { location.hash = '#match'; })),
+      button('Match transfers', () => { location.hash = '#match'; }),
+      button('Paychecks', () => { location.hash = '#paychecks'; })),
     importFirst, setup,
     list, closedSlot,
     el('label', { class: 'check' }, closed, 'Show closed'),
@@ -433,7 +435,7 @@ export function accountsPane(app) {
         el('span', { class: 'account-name' }, a.name),
         el('span', { class: 'note' }, a.status === 'closed'
           ? [closedTag(), a.closedDate && [' ', el('span', { class: 'closed-date' }, a.closedDate), ' ·'], ` ${TYPE_NAMES[a.type]}`]
-          : TYPE_NAMES[a.type]),
+          : TYPE_NAMES[a.type], a.type === 'fsa' && a.spendByDate && ` · spend by ${a.spendByDate}`),
         el('span', { class: 'account-balance' }, a.type !== 'bitcoin' ? balanceText(a.type, a.balanceCents)
           : [el('span', {}, formatSats(a.sats)), el('span', { class: 'note' },
             a.balanceCents === null ? 'value unknown' : `est. ${money(a.balanceCents)}`)])));
@@ -454,6 +456,12 @@ export function accountsPane(app) {
       el('ul', { class: 'account-list', 'aria-labelledby': 'closed-accounts' }, shut.map(row))] : []);
     if (checked.data !== data) checked = { data, found: warnings(data) };
     warningSlot.replaceChildren(warningBox(warningLines(data, checked.found)));
+    const { off, loose } = checked.found.paychecks;
+    if (off.length || loose.length) {
+      const count = off.length + loose.length;
+      warningSlot.append(el('p', { class: 'warnings' }, el('a', { href: '#paychecks' },
+        `${count} paycheck matter${count === 1 ? '' : 's'} to put right`)));
+    }
   }
 
   return { node, refresh };

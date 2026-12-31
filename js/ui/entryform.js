@@ -5,6 +5,7 @@ import {
   addCommand, applyFill, assignSplitRemainder, blankForm, blankSplit, editCommand, editFromForm, formHasContent,
   namedAccount, payeeProblem, resolveName, splitRemaining,
 } from '../forms.js';
+import { payeeBank, suggester } from '../learned.js';
 import {
   accountSuggestions, autofill, isPastPayee, payeeSuggestions, transferSuggestions, transferText,
 } from '../suggest.js';
@@ -14,6 +15,7 @@ import { money } from '../wording.js';
 import { categoryBox } from './category.js';
 import { combo } from './combo.js';
 import { amountInput, button, el, field, input, select } from './dom.js';
+import { offer } from './suggestions.js';
 
 let count = 0;
 
@@ -25,7 +27,7 @@ const transferCategory = () => el('div', { class: 'field transfer-category' },
 // `row` for an edit; without it the form adds. `onSubmit(command, form)` is async and returns a problem text or ''. A
 // new entry's form is emptied as soon as it is submitted, so that the next can be typed while it is written.
 export function entryForm(app, {
-  form: initial, row, latestRow, onSubmit, onInput, onCancel, onConvert, onDelete,
+  form: initial, row, latestRow, onSubmit, onInput, onCancel, onConvert, onDelete, onNever,
 }) {
   const editing = Boolean(row);
   const transferRow = row?.type === 'transfer';
@@ -65,6 +67,7 @@ export function entryForm(app, {
     payeeNote.textContent = '';
     for (const marked of node.querySelectorAll('[aria-invalid]')) marked.removeAttribute('aria-invalid');
     showOpening();
+    drawSuggestion();
     keep();
   };
   const keep = () => onInput?.(structuredClone({ ...form, chosen: touched }));
@@ -377,6 +380,7 @@ export function entryForm(app, {
   // chip must not take the chip from under the press.
   let shown = '';
   function drawPill() {
+    drawSuggestion();
     const wanted = !other || form.otherAccountId ? '' : JSON.stringify(other);
     if (wanted === shown) return;
     shown = wanted;
@@ -393,6 +397,30 @@ export function entryForm(app, {
       drawCategory();
       changed();
     }, { class: 'chip' }));
+  }
+
+  // With no category yet, the one suggested for this payee. It fills the box only when pressed.
+  const suggestSlot = el('div', { class: 'budget-actions suggest-slot' });
+  let offering = '';
+  function drawSuggestion() {
+    const data = app.data();
+    const empty = !form.otherAccountId && !transferRow && !form.splits.length && !form.categoryId && !form.categoryText
+      && form.payee?.trim();
+    const bankCategory = empty && ((editing && data.entries.find(r => r.id === row.id)?.bankCategory)
+      || payeeBank(data, form.payee));
+    const suggestion = empty ? suggester(data)({ payee: form.payee, bankCategory,
+      direction: amountCents() > 0 ? 'in' : 'out' }) : null;
+    const wanted = suggestion ? JSON.stringify(suggestion) : '';
+    if (wanted === offering) return;
+    offering = wanted;
+    suggestSlot.replaceChildren(...(suggestion ? offer(app, suggestion, () => {
+      Object.assign(form, { categoryId: suggestion.categoryId,
+        categoryText: categoryLabels(app.data()).get(suggestion.categoryId) });
+      touched = true;
+      drawCategory();
+      changed();
+      single?.box.text.focus();
+    }) : []));
   }
 
   function drawAll() {
@@ -481,9 +509,10 @@ export function entryForm(app, {
       if (pending.ok && pending.unchanged) onConvert();
       else problem.textContent = 'Update or cancel your other changes first.';
     }),
+    editing && onNever && button('Never a transfer', () => onNever(), { class: 'button' }),
     editing && button('Delete', () => onDelete(), { class: 'button danger' }));
 
-  parts.append(...[accountField, dateField, openingNote, payeeSlot, categorySlot, field('Memo', memo, 'memo'),
+  parts.append(...[accountField, dateField, openingNote, payeeSlot, categorySlot, suggestSlot, field('Memo', memo, 'memo'),
     field('Outflow', outflow, 'amount'), field('Inflow', inflow, 'amount'), pill, splitsBox, chargeSlot, actions].filter(Boolean));
   drawAll();
 

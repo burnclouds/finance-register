@@ -3,6 +3,7 @@
 
 import { yearReview } from './budget.js';
 import { plainSats } from './btc.js';
+import { payYear } from './paychecks.js';
 import { filterRows, accountList, categoryLabels, registerView } from './view.js';
 import { historyRecords, monthsOfYear, within, yearRange } from './history.js';
 import { liveIds } from '../kit/merge.js';
@@ -129,4 +130,23 @@ export function budgetYearCsv(data, year) {
   return csvText([['Type', 'Category', 'Budgeted or expected', 'Spent or received', 'Difference'],
     ...part('Spending', review.expense, review.uncategorised.outCents),
     ...part('Income', review.income, review.uncategorised.inCents)]);
+}
+
+const PART_NAMES = {
+  earning: 'Earnings', tax: 'Tax', pretax: 'Pre-tax', posttax: 'Post-tax', contribution: 'Contribution',
+  deposit: 'Deposit', unallocated: 'Unallocated', match: 'Employer match',
+};
+
+// The year report: one row for each paycheck and part, so that a spreadsheet can total it either way.
+export function payYearCsv(data, year) {
+  const labels = categoryLabels(data);
+  const accounts = new Map((data.accounts ?? []).map(a => [a.id, a.name]));
+  const { columns, rows } = payYear(data, year);
+  const name = row => (row.categoryId ? labels.get(row.categoryId) ?? 'Missing category'
+    : row.accountId ? accounts.get(row.accountId) ?? 'Missing account' : row.label);
+  const lines = columns.flatMap((column, i) => rows
+    // A part the paycheck does not have is zero here; unallocated is shown whatever it is.
+    .filter(row => row.cents[i] !== 0 || row.part === 'unallocated')
+    .map(row => [column.date, column.employer, PART_NAMES[row.part], name(row), amount(row.cents[i])]));
+  return csvText([['Pay date', 'Employer', 'Part', 'Name', 'Amount'], ...lines]);
 }

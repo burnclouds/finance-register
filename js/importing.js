@@ -9,6 +9,10 @@
 // A bank ID is matched, and a new entry's record ID made, without regard to its kind (`fitid` from OFX, `txId` from
 // CSV), so one export in two formats is one set of transactions. The ID is still kept under its own kind.
 //
+// A deposit of a paycheck (an entry with its `paycheckId`) is often listed by the bank some days later, or with another
+// amount: like a repeating entry it is looked for further off, and the item says which paycheck. A payer listed as never
+// a transfer (nottransfers.js) stops new pairs only: a transfer already there is offered, or it would count twice.
+//
 // A row near an entry accepted from a repeating item (or said to be one), which has no bank ID yet, is often that
 // money with another amount or date. It is asked about, and where the amounts differ the bank's is taken only by the
 // choice 'match-bank'.
@@ -25,6 +29,7 @@
 
 import { editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { canonical, compare } from '../kit/records.js';
+import { paycheckIndex } from './paychecks.js';
 import { newProblems } from './review.js';
 import {
   GENERATED, INVESTMENT_TYPES, PAIR_DAYS, WINDOW_DAYS, addedSide, attachBankId, bankFacts, isDate, isRowId, lineage, makeImportProfile,
@@ -313,6 +318,14 @@ export function planImport(data, accountId, rows) {
   // A side added by hand has no day of its own yet: the other bank may post as far off as a pair is looked for.
   const near = (item, record, side) => daysFrom(record, side, item.row.date)
     <= (side && addedSide(record) === side ? PAIR_DAYS : WINDOW_DAYS);
+  // Deposits of live paychecks in this account that the bank has not confirmed yet.
+  const paid = paycheckIndex(data, live);
+  const paychecks = new Map(paid.paychecks.map(p => [p.id, p]));
+  const paycheckOf = record => (paid.linked.has(record.id) ? paychecks.get(record.paycheckId) : undefined);
+  const unconfirmed = ({ record, side }) => !factsOf(record)
+    .some(fact => fact.side === side && fact.accountId === accountId);
+  const deposits = [...standing.values()].flat().filter(one => paycheckOf(one.record) && unconfirmed(one))
+    .map(one => ({ ...one, cents: effect(one.record, one.side) }));
   const pairs = [];
   for (const item of inTurn) {
     // A row that did not move this account's money takes no entry's place.
@@ -339,6 +352,8 @@ export function planImport(data, accountId, rows) {
     if (item.row.pending) continue;
     for (const { record, side, cents } of repeats) {
       if (Math.sign(cents) !== Math.sign(item.row.cents) || (cents === item.row.cents && near(item, record, side))) continue;
+      // Looked for below, once.
+      if (paycheckOf(record)) continue;
       const days = daysFrom(record, side, item.row.date);
       if (days > NEAR) continue;
       // A transfer has no payee to go by: only the same amount.
@@ -346,6 +361,17 @@ export function planImport(data, accountId, rows) {
       const same = record.type === 'transfer' ? cents === item.row.cents
         : Boolean(payee.exact) && alike(own, payee);
       if (same) pairs.push({ item, record, side, rank: 1, loose: Number(Boolean(own) && own.exact !== payee.exact), days });
+    }
+    // A paycheck's deposit: the employer's payee with any amount, or the amount alone under another payee. Ranked as
+    // the amount alone, the nearer day wins, so it takes nothing from a match on the same day.
+    for (const { record, side, cents } of deposits) {
+      if (Math.sign(cents) !== Math.sign(item.row.cents) || (cents === item.row.cents && near(item, record, side))) continue;
+      const days = daysFrom(record, side, item.row.date);
+      if (days > NEAR) continue;
+      const own = payeeKey(record.payee ?? '');
+      const same = Boolean(payee.exact) && alike(own, payee);
+      if (!same && cents !== item.row.cents) continue;
+      pairs.push({ item, record, side, rank: same ? 1 : 2, loose: Number(same && own.exact !== payee.exact), days });
     }
   }
   // The same payee and amount, then a repeating entry of the payee, then the amount alone. Among repeating entries the
@@ -363,7 +389,10 @@ export function planImport(data, accountId, rows) {
       continue;
     }
     const keeps = rank === 1 && record.type === 'entry' && record.amountCents !== item.row.cents && keptBecause(record);
-    found(item, ['possible', 'repeating', 'maybe'][rank], record, side, keeps ? { keeps } : {});
+    const paycheck = paycheckOf(record);
+    found(item, ['possible', 'repeating', 'maybe'][rank], record, side, {
+      ...(keeps && { keeps }), ...(paycheck && { paycheck: { id: paycheck.id, date: paycheck.date } }),
+    });
   }
 
   // 3. What is left.
@@ -417,7 +446,8 @@ function choicesByClass({ class: cls, row, repeatedId, target, keeps }) {
 
 const signature = item => canonical([item.class, item.target?.id ?? null, item.target?.side ?? null,
   Boolean(item.carry), Boolean(item.repeatedId), Boolean(item.reused), Boolean(item.deletedBefore), item.splits,
-  ...(item.class === 'repeating' ? [item.target.cents, item.target.status, item.choices] : [])]);
+  ...(item.class === 'repeating' ? [item.target.cents, item.target.status, item.choices] : []),
+  ...(item.paycheck ? [item.paycheck.id] : [])]);
 
 // A row recorded as money moved to or from another account of the user's: a transfer, with the bank's facts on the
 // side of the account the file is for. Nothing is known of the other side.
@@ -536,12 +566,26 @@ function absorb(record, accountId, item, importId, at, takeAmount) {
   return editRecord(next, { imports: unionOrder([...(next.imports ?? []), mark]) }, spec, at);
 }
 
+// Paycheck deposits of the account that the bank has still not listed, though the file covers their time or has just
+// added money in near them: it may have been added beside one of them.
+function unmatchedPaycheck(data, accountId, rows, added) {
+  const live = liveIds(data, manifest);
+  const { linked } = paycheckIndex(data, live);
+  const dates = rows.map(row => row.date).sort();
+  const money = data.entries.filter(r => added.includes(r.id) && r.accountId === accountId && r.amountCents > 0);
+  return data.entries.filter(r => linked.has(r.id) && r.accountId === accountId
+    && effectiveMark(r, spec, 'status') === 'unreconciled'
+    && !bankFacts(r).some(f => f.accountId === accountId) && !rememberedFacts(r).some(f => f.accountId === accountId)
+    && ((r.date >= dates[0] && r.date <= dates.at(-1)) || money.some(one => daysApart(one.date, r.date) <= NEAR)))
+    .map(r => r.id);
+}
+
 // `choices` is {[index]: 'match' | 'match-bank' | 'add' | 'skip' | {action, categoryId}}; a row left out takes its default.
 // `categoryId` (null for none) applies to an added row. `profile` is for `saveProfile`, saved in the same change.
 // With `transferTo`, a Bitcoin account, the added rows marked `bitcoin` are recorded with their quantity: a trade paid
 // from the balance as a transfer with it, the rest as entries on it. Without it a row that moves only Bitcoin is left out
 // (`coinsLeft` counts them).
-// {ok, data, id, added, matched, carried, skipped, doubleCounted, duplicateBankIds, closedWithBalance,
+// {ok, data, id, added, matched, carried, skipped, unmatchedPaycheck: [ids], doubleCounted, duplicateBankIds, closedWithBalance,
 // missingReferences} or a refusal: 'changed' (with `changed`, the rows, and the new `plan`), 'undecided' (with
 // `undecided`), 'bad-choice', 'bad-category', and those of `planImport`. Nothing is written on a refusal.
 export function applyImport(data, plan, choices = {}, now = new Date(),
@@ -623,6 +667,7 @@ export function applyImport(data, plan, choices = {}, now = new Date(),
     data: next,
     id: importId,
     ...counts,
+    unmatchedPaycheck: unmatchedPaycheck(next, plan.accountId, plan.rows, added),
     ...newProblems(data, next),
     missingReferences: missingReferences(next).filter(one => !had.has(canonical(one))),
   };

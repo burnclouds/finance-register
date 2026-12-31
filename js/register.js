@@ -2,22 +2,23 @@
 // message}. It builds the next data and leaves what it was given alone. Write through `run`, which hands a command the
 // data as stored at that moment.
 
-import { deleteRecord, effectiveMark, liveIds, putRecord, setMark } from '../kit/merge.js';
+import { deleteRecord, editRecord, effectiveMark, liveIds, putRecord, setMark } from '../kit/merge.js';
 import { canonical, fingerprint } from '../kit/records.js';
 import {
   ACCOUNT_TYPES, canCloseAccount, closeAccount as closed, convertToEntry, convertToTransfer, makeAccount, makeCategory,
   makeEntry, makeTransfer, manifest, openingFromOwed, reopenAccount as reopened, accountBalanceCents,
   annualBudgetId, budgetMonthId, isDate, makeAnnualBudget, makeBudgetCover, makeBudgetMonth, makeCheckpoint,
-  INVESTMENT_TYPES, balanceOnly,
+  INVESTMENT_TYPES, BUDGET_READINGS, balanceOnly, mayCountToward,
 } from './schema.js';
+import { paycheckFigures } from './paychecks.js';
 import { formatCents } from './money.js';
 import { entryEffects, fromCurrent, inSats } from './balance.js';
 import { reconcileView, tickedShown } from './reconcile.js';
 import { budgetOverrides, budgetView, coverSources, isMonth } from './budget.js';
 import { categoryTwin, isReservedCategoryName, nameKey, pathKey, placeCategory } from './view.js';
 
-const refused = (code, message, more) => ({ ok: false, code, message, ...more });
-const done = (data, id, more) => ({ ok: true, data, id, ...more });
+export const refused = (code, message, more) => ({ ok: false, code, message, ...more });
+export const done = (data, id, more) => ({ ok: true, data, id, ...more });
 const spec = name => manifest.collections[name];
 
 // ---------------------------------------------------------------- running a command
@@ -41,7 +42,7 @@ export async function run(store, command, input, now = new Date()) {
 
 // ---------------------------------------------------------------- shared
 
-const blank = value => value === undefined || value === null || value === '';
+export const blank = value => value === undefined || value === null || value === '';
 
 // Only the named fields that were given. A blank optional one is `undefined`, never null.
 const pick = (input, fields, optional = []) => Object.fromEntries(fields
@@ -49,7 +50,7 @@ const pick = (input, fields, optional = []) => Object.fromEntries(fields
   .map(field => [field, optional.includes(field) && blank(input[field]) ? undefined : input[field]]));
 
 // The record, if it is there and live.
-function liveRecord(data, collection, id, live = liveIds(data, manifest)) {
+export function liveRecord(data, collection, id, live = liveIds(data, manifest)) {
   return live.get(collection).has(id) ? data[collection].find(r => r.id === id) : undefined;
 }
 
@@ -68,12 +69,12 @@ function badReference(data, collection, record, old, live = liveIds(data, manife
   return null;
 }
 
-const invalid = (collection, record) => {
+export const invalid = (collection, record) => {
   const errors = spec(collection).validate(record);
   return errors.length ? refused('invalid', errors.join('; ')) : null;
 };
 
-const replaced = (data, collection, record) => ({
+export const replaced = (data, collection, record) => ({
   ...data, [collection]: data[collection].map(r => (r.id === record.id ? record : r)),
 });
 
@@ -83,7 +84,7 @@ function added(data, collection, record) {
 }
 
 // A factory throws on a record that is not valid.
-function made(data, collection, factory) {
+export function made(data, collection, factory) {
   let record;
   try {
     record = factory();
@@ -118,7 +119,7 @@ const balanceChanged = balanceCents =>
   refused('balance-changed', 'The balance changed while you were choosing.', { balanceCents });
 
 const OPTIONAL_ACCOUNT = ['creditLimitCents', 'aprBps', 'termMonths', 'statementCloseDay', 'dueDay', 'targetCents', 'apyBps',
-  'iraKind', 'openingCostUnknown'];
+  'iraKind', 'openingCostUnknown', 'plannedSavingCents', 'spendByDate'];
 const ACCOUNT_FIELDS = ['name', 'type', 'openingBalanceCents', 'openingDate', 'openingSats', ...OPTIONAL_ACCOUNT];
 export const DEBT_TYPES = ['credit', 'loan'];
 
@@ -170,8 +171,20 @@ function accountFields(data, input, type, old) {
 // A change of type keeps what the entries mean: money accounts, balance-only ones and Bitcoin are read differently.
 const classOf = type => (type === 'bitcoin' ? 'bitcoin' : INVESTMENT_TYPES.includes(type) ? 'investment' : 'money');
 
+// Where an employee contribution or employer money can be recorded without going through an account here.
+export const takesContributions = type => type === 'hsa' || INVESTMENT_TYPES.includes(type);
+
 function retypeProblem(data, old, type) {
-  if (type === undefined || classOf(type) === classOf(old.type)) return null;
+  if (type === undefined) return null;
+  // Within the everyday accounts: only an HSA holds balance records.
+  if (old.type === 'hsa' && !takesContributions(type)) {
+    const live = liveIds(data, manifest);
+    if (data.entries.some(r => live.get('entries').has(r.id) && r.accountId === old.id && balanceOnly(r))) {
+      return refused('invalid', 'This account has contributions recorded on it, so it must stay an HSA or become a '
+        + 'retirement or investment account.');
+    }
+  }
+  if (classOf(type) === classOf(old.type)) return null;
   if (classOf(old.type) === 'bitcoin' || classOf(type) === 'bitcoin') {
     return refused('invalid', 'An account cannot be changed to or from Bitcoin. Add a new account.');
   }
@@ -297,7 +310,7 @@ const twice = other => refused('duplicate-name', `There is already a category ca
 // With `parentId`, or a name written "Parent: Child", this is a subcategory, of its parent's kind.
 export function addCategory(data, input, now) {
   const categories = liveCategories(data);
-  const fields = pick(input, ['name', 'kind', 'rollover']);
+  const fields = pick(input, ['name', 'kind', 'rollover', 'onlyIn'], ['onlyIn']);
   const chosen = blank(input.parentId) ? '' : input.parentId;
   if (chosen) {
     const parent = liveRecord(data, 'categories', chosen);
@@ -324,7 +337,8 @@ export function editCategory(data, input, now) {
   const old = liveRecord(data, 'categories', input.id);
   if (!old) return refused('not-found', 'That category is not there.');
   const categories = liveCategories(data);
-  const fields = pick(input, ['name', 'rollover', 'archived']);
+  const fields = pick(input, ['name', 'rollover', 'archived', 'onlyIn'], ['onlyIn']);
+  const unset = { name: old.name, rollover: false, archived: false };
   if (typeof fields.name === 'string' && fields.name.trim() !== old.name) {
     const place = placeCategory(categories, { name: fields.name, parentId: old.parentId, id: old.id });
     if (place.repeats) return repeated(categories, place.parentId);
@@ -337,7 +351,7 @@ export function editCategory(data, input, now) {
     }
   } else if (typeof fields.name === 'string') fields.name = fields.name.trim();
   const changes = Object.fromEntries(Object.entries(fields)
-    .filter(([key, value]) => (key === 'name' || key === 'parentId' ? value !== old[key] : value !== (old[key] ?? false))));
+    .filter(([key, value]) => (key === 'name' || key === 'parentId' ? value !== old[key] : value !== (old[key] ?? unset[key]))));
   const renamed = changes.name !== undefined && nameKey(changes.name) !== nameKey(old.name);
   if (renamed && isReservedCategoryName(changes.name)) return reserved();
   if (renamed || changes.parentId !== undefined) {
@@ -366,6 +380,18 @@ export function addBudgetLine(data, { category, cents = null, scope, month, year
     : setYearBudget(line.data,
       { year, categoryId: line.id, cents: scope === 'monthly' ? cents * 12 : cents, clear: false }, now);
   return set.ok ? { ...set, id: line.id } : set;
+}
+
+// `onlyIn` for several categories in one change: 'gross', 'takeHome', or '' for both.
+export function setOnlyIn(data, { ids, onlyIn }, now) {
+  return ids.reduce((so, id) => (so.ok ? editCategory(so.data, { id, onlyIn }, now) : so), done(data));
+}
+
+// Which way the budget is read. It changes what is shown and nothing that is stored.
+export function setBudgetReading(data, { reading }, now) {
+  if (!BUDGET_READINGS.includes(reading)) return refused('invalid', 'Choose Take-home or Gross.');
+  if ((data.settings.budgetReading ?? 'takeHome') === reading) return done(data);
+  return done({ ...data, settings: editRecord(data.settings, { budgetReading: reading }, manifest.singletons.settings, now) });
 }
 
 // ---------------------------------------------------------------- budgets
@@ -543,19 +569,64 @@ const noBitcoin = (data, ids) => ids.map(id => (data.accounts.find(a => a.id ===
 const holdsCoin = record => record.sats !== undefined || record.fromSats !== undefined || record.toSats !== undefined;
 const BY_BITCOIN = () => refused('bitcoin-record', 'Change a Bitcoin record from the Bitcoin account’s register.');
 
+// The live paycheck an entry is part of, or undefined.
+const paycheckOf = (data, record) => (record.paycheckId === undefined ? undefined
+  : liveRecord(data, 'paychecks', record.paycheckId));
+
+// Why a record cannot hold the tax treatment or the year counted toward that it has, or null.
+export function contributionProblem(data, record) {
+  const type = id => data.accounts.find(a => a.id === id)?.type;
+  if (record.taxTreatment !== undefined
+    && !(record.flow === 'employee' && ['tsp', '401k'].includes(type(record.accountId)))) {
+    return refused('invalid', 'Traditional or Roth is said of your own TSP or 401(k) contributions only.');
+  }
+  if (record.limitYear === undefined) return null;
+  let counts;
+  if (record.type === 'transfer') {
+    const [from, to] = [type(record.fromAccountId), type(record.toAccountId)];
+    counts = (to === 'ira' && !INVESTMENT_TYPES.includes(from)) || (to === 'hsa' && from !== 'hsa');
+  } else {
+    const kind = type(record.accountId);
+    counts = (kind === 'ira' && record.flow === 'employee') || (kind === 'hsa' && (record.flow === 'employee'
+      || record.flow === 'match' || (!balanceOnly(record) && record.amountCents > 0)));
+  }
+  if (!counts) return refused('limit-year', 'Only an IRA or HSA contribution can be said to count toward a year.');
+  const date = paycheckOf(data, record)?.date ?? record.date;
+  return mayCountToward(record.limitYear, date) ? null
+    : refused('limit-year', `A contribution of ${date} counts toward that year or the one before.`);
+}
+
+// What can make a stored contribution tag wrong. Nothing else asks, so that odd data a merge left can still be edited.
+const TAG_FIELDS = ['taxTreatment', 'limitYear', 'date', 'accountId', 'fromAccountId', 'toAccountId', 'flow'];
+
+// What a paycheck is off by after a change to one of its entries, to be said: {paycheckOff: {paycheckId, cents}}.
+function offNote(data, old) {
+  const paycheck = paycheckOf(data, old);
+  if (!paycheck) return {};
+  const cents = paycheckFigures(data, paycheck).unallocatedCents;
+  return cents === 0 ? {} : { paycheckOff: { paycheckId: paycheck.id, cents } };
+}
+
+function checkedAdd(data, factory) {
+  const result = made(data, 'entries', factory);
+  if (!result.ok) return result;
+  return contributionProblem(data, result.data.entries.at(-1)) ?? result;
+}
+
 export function addEntry(data, input, now) {
   const elsewhere = notHere(data, input.accountId);
   if (elsewhere) return elsewhere;
-  const fields = pick(input, ['accountId', 'date', 'payee', 'memo', 'amountCents', 'splits', 'enteredBy']);
+  const fields = pick(input, ['accountId', 'date', 'payee', 'memo', 'amountCents', 'splits', 'enteredBy', 'limitYear'],
+    ['limitYear']);
   if (input.categoryId !== undefined) {
     if (fields.splits?.length) return refused('invalid', 'Give a category or splits, not both.');
     fields.splits = oneSplit(input.categoryId, fields.amountCents);
   }
-  return made(data, 'entries', () => makeEntry(fields, now));
+  return checkedAdd(data, () => makeEntry(fields, now));
 }
 
 const TRANSFER_FIELDS = [
-  'fromAccountId', 'toAccountId', 'amountCents', 'date', 'memo', 'enteredBy', 'chargeCents', 'chargeCategoryId',
+  'fromAccountId', 'toAccountId', 'amountCents', 'date', 'memo', 'enteredBy', 'chargeCents', 'chargeCategoryId', 'limitYear',
 ];
 
 // A charge is spending, so it needs a real category: not one called "Transfer", which an older file may hold.
@@ -568,7 +639,7 @@ function chargeProblem(data, categoryId) {
 
 export const addTransfer = (data, input, now) => chargeProblem(data, input.chargeCategoryId)
   ?? noBitcoin(data, [input.fromAccountId, input.toAccountId])
-  ?? made(data, 'entries', () => makeTransfer(pick(input, TRANSFER_FIELDS), now));
+  ?? checkedAdd(data, () => makeTransfer(pick(input, TRANSFER_FIELDS, ['limitYear']), now));
 
 const MARK_GROUPS = { entry: ['status'], transfer: ['from', 'to'] };
 const reconciledSides = record => MARK_GROUPS[record.type]
@@ -595,7 +666,13 @@ function target(data, id, type) {
 export function confirmedEdit(data, old, fields, input, now) {
   const changes = changed(old, fields);
   // Worked out first, so that nobody confirms a change that is then refused.
-  const result = edited(data, 'entries', old, changes, now);
+  let result = edited(data, 'entries', old, changes, now);
+  if (result.ok && TAG_FIELDS.some(field => field in changes)) {
+    result = contributionProblem(data, result.data.entries.find(r => r.id === old.id)) ?? result;
+  }
+  if (result.ok && ['amountCents', 'accountId'].some(field => field in changes)) {
+    result = { ...result, ...offNote(result.data, old) };
+  }
   if (result.ok && Object.keys(changes).length && reconciledSides(old).length && !confirmed('edit', input, old)) {
     return ask('edit', input, old, 'This is reconciled. Confirm to change it.');
   }
@@ -606,10 +683,11 @@ export function editEntry(data, input, now) {
   const { old, problem } = target(data, input.id, 'entry');
   if (problem) return problem;
   if (old.sats !== undefined) return BY_BITCOIN();
-  const fields = pick(input, ['accountId', 'date', 'payee', 'memo', 'amountCents', 'splits']);
+  const fields = pick(input, ['accountId', 'date', 'payee', 'memo', 'amountCents', 'splits', 'taxTreatment', 'limitYear'],
+    ['taxTreatment', 'limitYear']);
   if (old.flow !== undefined) {
     const type = data.accounts.find(a => a.id === (fields.accountId ?? old.accountId))?.type;
-    if (!INVESTMENT_TYPES.includes(type)) {
+    if (!(old.flow === 'value' ? INVESTMENT_TYPES.includes(type) : takesContributions(type))) {
       return refused('invalid', 'This records a balance, so it stays on a retirement or investment account.');
     }
     if (input.categoryId || input.splits?.length) {
@@ -650,7 +728,7 @@ export function editTransfer(data, input, now) {
   const coin = noBitcoin(data, [input.fromAccountId, input.toAccountId].filter(id => id !== undefined
     && id !== old.fromAccountId && id !== old.toAccountId));
   if (coin) return coin;
-  const fields = pick(input, TRANSFER_FIELDS.filter(f => f !== 'enteredBy'), ['chargeCategoryId']);
+  const fields = pick(input, TRANSFER_FIELDS.filter(f => f !== 'enteredBy'), ['chargeCategoryId', 'limitYear']);
   const from = fields.fromAccountId ?? old.fromAccountId;
   const to = fields.toAccountId ?? old.toAccountId;
   // Marks and bank facts stay with "from" and "to", so turning a transfer round would give them to the wrong account.
@@ -667,10 +745,15 @@ export function editTransfer(data, input, now) {
 export function deleteEntry(data, input, now) {
   const { old, problem } = target(data, input.id);
   if (problem) return problem;
-  if (reconciledSides(old).length && !confirmed('delete', input, old)) {
-    return ask('delete', input, old, 'This is reconciled. Confirm to delete it.');
+  const paycheck = paycheckOf(data, old);
+  const reconciled = reconciledSides(old).length;
+  if ((reconciled || paycheck) && !confirmed('delete', input, old)) {
+    const why = [paycheck && `part of the paycheck of ${paycheck.date}`, reconciled && 'reconciled'].filter(Boolean);
+    return ask('delete', input, old, `This is ${why.join(' and ')}. Confirm to delete it.`,
+      paycheck && { paycheck: { id: paycheck.id, date: paycheck.date } });
   }
-  return done(replaced(data, 'entries', deleteRecord(old, spec('entries'), now)), old.id);
+  const next = replaced(data, 'entries', deleteRecord(old, spec('entries'), now));
+  return done(next, old.id, offNote(next, old));
 }
 
 // Sets the mark of a record in one account: 'unreconciled', 'cleared' or 'reconciled'.

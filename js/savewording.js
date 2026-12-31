@@ -2,8 +2,10 @@
 
 import { describePattern, handledIds, liveRules } from './recurring.js';
 import { SKIPPED } from './recurringcommands.js';
-import { notRecordedThen, oneSidedMark } from './schema.js';
-import { isNewStatement, undoLine } from './unsaved.js';
+import { liveIds } from '../kit/merge.js';
+import { manifest, notRecordedThen, oneSidedMark } from './schema.js';
+import { isNewStatement, onlyLink, undoLine } from './unsaved.js';
+import { paycheckFigures } from './paychecks.js';
 import { categoryLabels } from './view.js';
 import { formatSats } from './btc.js';
 import { FLOW_WORDS } from './view.js';
@@ -41,7 +43,9 @@ export function lookup(...copies) {
   const accounts = new Map();
   const categories = new Map();
   const entries = new Map();
+  const paychecks = new Map();
   for (const data of copies) {
+    for (const one of data?.paychecks ?? []) paychecks.set(one.id, one);
     for (const one of data?.accounts ?? []) accounts.set(one.id, one.name);
     for (const one of data?.entries ?? []) entries.set(one.id, one);
     for (const [id, label] of categoryLabels({ categories: data?.categories ?? [] })) categories.set(id, label);
@@ -49,6 +53,7 @@ export function lookup(...copies) {
   }
   return {
     entry: id => entries.get(id),
+    paycheck: id => (paychecks.has(id) ? `the paycheck of ${paychecks.get(id).date}` : 'a missing paycheck'),
     account: id => accounts.get(id) ?? 'a missing account',
     category: id => categories.get(id) ?? 'a missing category',
     // For wording.js.
@@ -60,6 +65,29 @@ const budget = (id, names) => {
   const [, period, category] = id.split(/:([^:]*):(.*)/s);
   return `${names.category(category)}, ${period}`;
 };
+
+const LIMIT_WORDS = { retirement: 'TSP and 401(k)', ira: 'IRA', hsa: 'HSA' };
+const WORDS = {
+  onlyIn: { gross: 'Gross only', takeHome: 'Take-home only' },
+  match: { starts: 'starting with', contains: 'containing' },
+  budgetReading: { gross: 'Gross', takeHome: 'Take-home' },
+  taxTreatment: { traditional: 'traditional', roth: 'Roth' },
+  payFrequency: {
+    weekly: 'every week', biweekly: 'every two weeks', semimonthly: 'twice a month', monthly: 'every month',
+  },
+};
+
+// A paycheck line with all that is said of it. Among dropped amounts it comes as a list in this order.
+const LINE_ORDER = ['kind', 'label', 'categoryId', 'amountCents', 'base', 'taxTreatment', 'hsa', 'limitYear'];
+function lineText(line, names) {
+  const one = Array.isArray(line) ? Object.fromEntries(LINE_ORDER.map((key, i) => [key, line[i]])) : line;
+  const more = [
+    one.categoryId && names.category(one.categoryId), one.base && 'base pay',
+    one.taxTreatment && WORDS.taxTreatment[one.taxTreatment], one.hsa && 'counts to HSA',
+    one.limitYear && `toward ${one.limitYear}`,
+  ].filter(Boolean);
+  return `${one.label || one.kind} ${money(one.amountCents)}${more.length ? ` (${more.join(', ')})` : ''}`;
+}
 
 export function recordText(collection, record, names) {
   if (!record) return 'a record that is not there';
@@ -87,10 +115,21 @@ export function recordText(collection, record, names) {
       ? `Repeating transfer ${names.account(record.template.fromAccountId)} to ${names.account(record.template.toAccountId)}`
       : `Repeating entry ${record.template?.payee ?? ''}`.trim();
     case 'importProfiles': return `Import settings for ${record.institution}`;
-    case 'aliases': return record.match
+    case 'aliases': return `${record.match
       ? `Payee rule: text ${record.match === 'starts' ? 'starting with' : 'containing'} ${record.name} is ${record.sameAs}`
-      : `Payee name ${record.name}, the same as ${record.sameAs}`;
+      : `Payee name ${record.name}, the same as ${record.sameAs}`}${
+      record.categoryId ? `, category ${names.category(record.categoryId)}` : ''}`;
     case 'settings': return 'Settings';
+    case 'paychecks': {
+      const gross = record.lines.filter(l => l.kind === 'earning').reduce((all, l) => all + l.amountCents, 0);
+      return `Paycheck of ${record.employer} dated ${record.date}, gross ${money(gross)}`;
+    }
+    case 'notTransfers': return `Never a transfer: ${record.name}`;
+    case 'employers': return `Employer settings for ${record.name}`;
+    case 'yearLimits': {
+      const [, year, kind] = record.id.split(':');
+      return `${year} limit for ${LIMIT_WORDS[kind] ?? kind}: ${money(record.limitCents)}`;
+    }
     default: return `Other data: ${collection}`;
   }
 }
@@ -108,7 +147,9 @@ const MORE_NAMES = {
   status: 'mark', statusBasis: '', fromStatus: 'mark in the "from" account', toStatus: 'mark in the "to" account',
   splits: 'categories', parentId: 'parent category', kind: 'kind', archived: 'archived', rollover: 'rollover',
   weekStart: 'first day of the week', postedDate: 'posted date', sortOrder: 'place in the day',
-  annualCents: 'yearly amount', budgetedCents: 'budgeted amount', remainderMonth: 'month of the remainder',
+  lines: 'lines', employer: 'employer', paycheckId: 'paycheck', onlyIn: 'budget counts in', budgetReading: 'budget reading',
+  limitYear: 'counts toward the year', matchBps: 'match', payFrequency: 'pay dates', limitCents: 'limit', name: 'name',
+  categoryId: 'category', match: 'rule', annualCents: 'yearly amount', budgetedCents: 'budgeted amount', remainderMonth: 'month of the remainder',
   closedReason: 'closing reason', convertedTo: 'converted to', convertedFrom: 'converted from',
   template: 'details', pattern: 'schedule', reimportedFrom: 'added again from', pairedFrom: 'paired with', answers: 'stands for the repeating item of', bankCategory: 'bank’s category', statementDate: 'statement date', month: 'month', fromCategoryId: 'from category', toCategoryId: 'to category', sameAs: 'same as', enteredBy: 'entered by',
 };
@@ -118,6 +159,10 @@ const HIDDEN = /(^|[a-z])UpdatedAt$|[sS]tatusBasis$|^(id|createdAt|updatedAt|del
 function valueText(field, value, names) {
   if (value === undefined || value === null || value === '') return 'nothing';
   if (field === 'type') return TYPE_NAMES[value] ?? String(value);
+  if (field === 'lines') return value.map(line => lineText(line, names)).join(', ') || 'none';
+  if (field === 'paycheckId') return names.paycheck(value);
+  if (field === 'matchBps') return `${value / 100}%`;
+  if (WORDS[field]) return WORDS[field][value] ?? String(value);
   if (/sats$/i.test(field)) return formatSats(value);
   if (field === 'flow') return FLOW_WORDS[value] ?? String(value);
   if (field === 'pattern') return describePattern(value);
@@ -130,7 +175,7 @@ function valueText(field, value, names) {
   }
   if (/Cents$/.test(field)) return money(value);
   if (/AccountId$|^accountId$/.test(field)) return names.account(value);
-  if (/CategoryId$|^parentId$/.test(field)) return names.category(value);
+  if (/CategoryId$|^(categoryId|parentId)$/.test(field)) return names.category(value);
   if (/^(aprBps|apyBps)$/.test(field)) return `${value / 100}%`;
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -202,9 +247,25 @@ function warningText(warning, review, names) {
   }
 }
 
-// Problems that would be new: doubled money, a bank transaction twice, a closed account with money.
-export function problemLines({ doubleCounted, duplicateBankIds, closedWithBalance, overCovered = [] }, names, ...copies) {
+// A paycheck that does not come to zero, with the deposits it lost, or a deposit whose paycheck is gone.
+function paycheckLine(one, names, copies) {
+  if (one.entryId !== undefined) return `${entryText(one.entryId, names, ...copies)}: its paycheck was deleted.`;
+  const data = copies.find(copy => copy?.paychecks?.some(p => p.id === one.paycheckId));
+  const paycheck = data?.paychecks.find(p => p.id === one.paycheckId);
+  const what = paycheck ? recordText('paychecks', paycheck, names) : 'A paycheck';
+  const off = one.cents === null ? 'cannot be added up'
+    : one.cents > 0 ? `is short by ${money(one.cents)}: not all of the gross is accounted for`
+      : `is over by ${money(-one.cents)}: more is listed than the gross`;
+  const lost = paycheck ? paycheckFigures(data, paycheck).missing : [];
+  return `${what} ${off}.${lost.length ? ` Deleted: ${lost.map(r => `${names.account(r.accountId)} ${
+    money(r.amountCents)}, deleted`).join('; ')}.` : ''}`;
+}
+
+// Problems that would be new: doubled money, a bank transaction twice, a closed account with money, a paycheck off.
+export function problemLines(problems, names, ...copies) {
+  const { doubleCounted, duplicateBankIds, closedWithBalance, overCovered = [], paychecks = [] } = problems;
   return [
+    ...paychecks.map(one => paycheckLine(one, names, copies)),
     ...overCovered.map(one => `The budget for ${names.category(one.categoryId)} in ${one.month} would be ${
       money(-one.cents)} below zero: more was taken to cover other categories than it had.`),
     ...doubleCounted.map(({ oldId, newId }) => `The same money may be counted twice: ${
@@ -227,7 +288,7 @@ const amountField = field => field.replace(/^template\./, '');
 const amountText = (field, value, names) => (amountField(field) === 'splits'
   ? (value ?? []).map(([category, cents]) => `${category ? names.category(category) : 'no category'} ${money(cents)}`).join(', ')
     || 'none'
-  : valueText(amountField(field), value, names));
+  : valueText(amountField(field), value ?? (field === 'lines' ? [] : value), names));
 
 // `from` is the copy that had the entry reconciled: 'base' is this device's, 'incoming' the file's.
 function markWeakenedLines(list, review, names) {
@@ -395,7 +456,7 @@ export function refusalLines(result) {
 // ---------------------------------------------------------------- unsaved changes and Undo
 
 const KINDS = {
-  added: 'Added', changed: 'Changed', deleted: 'Deleted', file: 'In the saved file', other: 'Changed',
+  added: 'Added', changed: 'Changed', deleted: 'Deleted', linked: 'Linked', file: 'In the saved file', other: 'Changed',
 };
 
 // A deleted record is named as it was saved: that is what an Undo brings back.
@@ -413,6 +474,11 @@ export function lineDetail({ data, saved, pickers }, line) {
       : 'It is still here. Opening the file again will offer the deletion.';
   }
   if (kind === 'file') return now ? 'The saved file has a newer version than this device.' : 'It is not on this device.';
+  if (kind === 'linked' || onlyLink(line)) {
+    const names = lookup(saved, data);
+    return now.paycheckId === undefined ? `It was taken off ${names.paycheck(was.paycheckId)}.`
+      : `It was linked to ${names.paycheck(now.paycheckId)}.`;
+  }
   if (kind !== 'changed') return '';
   return changes(was ?? {}, now, lookup(saved, data)) || 'Marks or bookkeeping only.';
 }
@@ -427,11 +493,47 @@ function dueAgain(data, saved, line) {
   return [...handledIds(data)].some(id => !left.has(id) && rules.some(rule => id.startsWith(`rec:${rule.id}:`)));
 }
 
+// Of an Undo that touches a paycheck: the entries whose link alone moves, and what each paycheck is then off by.
+function paidLines({ lines, data, saved }, line, names) {
+  const result = undoLine(data, saved, line);
+  if (!result.ok) return [];
+  const members = line.together.map(key => lines.find(one => one.key === key));
+  const out = [];
+  const touched = new Set(members.filter(one => one.collection === 'paychecks').map(one => one.id));
+  const after = new Map(result.data.entries.map(r => [r.id, r]));
+  for (const record of data.entries) {
+    const next = after.get(record.id);
+    if (!next || next.paycheckId === record.paycheckId) continue;
+    for (const id of [record.paycheckId, next.paycheckId]) if (id !== undefined) touched.add(id);
+    // Said by its own line where it goes as a whole.
+    if (members.some(one => one.id === record.id)) continue;
+    const what = recordText('entries', record, names);
+    out.push(next.paycheckId === undefined ? `${what} stays, and is taken off ${names.paycheck(record.paycheckId)}.`
+      : `${what} goes back on ${names.paycheck(next.paycheckId)}.`);
+  }
+  for (const { collection, now, was } of members) {
+    if (collection === 'entries') for (const one of [now, was]) if (one?.paycheckId) touched.add(one.paycheckId);
+  }
+  const live = liveIds(result.data, manifest).get('paychecks');
+  for (const id of touched) {
+    if (!live.has(id)) continue;
+    const cents = paycheckFigures(result.data, result.data.paychecks.find(p => p.id === id)).unallocatedCents;
+    if (cents === 0) continue;
+    out.push(`${names.paycheck(id).replace(/^t/, 'T')} will then be ${cents > 0 ? 'short' : 'over'} by ${
+      money(cents === null ? null : Math.abs(cents))}.`);
+  }
+  return out;
+}
+
 // What undoing `line` does, with the lines that go with it.
 export function undoQuestion(listed, line) {
   const { lines, data, saved } = listed;
   const names = lookup(saved, data);
   const members = line.together.map(key => lines.find(one => one.key === key));
+  if (line.kind === 'linked') {
+    return [`Take ${lineRecord(listed, line)} off ${names.paycheck(line.now.paycheckId)}. The entry stays.`,
+      ...paidLines(listed, line, names)];
+  }
   const out = members.map(one => {
     const what = lineRecord(listed, one);
     if (one.kind === 'added') {
@@ -446,6 +548,7 @@ export function undoQuestion(listed, line) {
     return `Put back the saved values of ${what}: ${changes(one.now, one.was ?? {}, names) || 'marks or bookkeeping only'}.`;
   });
   if (dueAgain(data, saved, line)) out.push('The repeating item will be due again.');
+  out.push(...paidLines(listed, line, names));
   // An opening balance that an import moved goes back with its rows.
   const tried = undoLine(data, saved, line);
   for (const account of tried.ok ? data.accounts : []) {
@@ -471,7 +574,11 @@ export function undoQuestion(listed, line) {
   if (members.some(one => one.kind === 'changed' && one.collection === 'entries' && one.now.pairedFrom !== undefined
     && one.was.pairedFrom === undefined)) out.push('The entry that was joined to it comes back.');
   if (members.length > 1) {
-    out.unshift(members.some(one => one.collection === 'recurringRules')
+    out.unshift(members.some(one => one.collection === 'categories' && one.kind === 'deleted')
+      ? 'Deleting a category changed all of these, so they are undone together.'
+      : members.some(one => one.collection === 'paychecks')
+      ? 'A paycheck and the deposits it added are undone together.'
+      : members.some(one => one.collection === 'recurringRules')
       ? 'The account and its repeating transfer were added together, so they are undone together.'
       : members.some(one => one.collection === 'accounts') ? 'The account and the import that made it are undone together.'
       : paired ? 'These were marked in one step, so they are undone together.' : line.collection.startsWith('budget') ? 'Budget was moved between these, so they are undone together.'

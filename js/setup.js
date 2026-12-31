@@ -4,7 +4,9 @@
 
 import { editRecord, effectiveMark, liveIds, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
-import { budgetOverrides, budgetView } from './budget.js';
+import { budgetOverrides, budgetView, countedRecords, readingOf } from './budget.js';
+import { choosable, named } from './learned.js';
+import { neverTransfer } from './nottransfers.js';
 import { addDays, liveRules, occurrences } from './recurring.js';
 import { saveRule } from './recurringcommands.js';
 import { setYearBudgets } from './register.js';
@@ -15,7 +17,7 @@ import {
   makeCategory, manifest, rememberedFacts, unmatchTransfer,
 } from './schema.js';
 import { latestSplits, namer } from './suggest.js';
-import { categoryLabels, categoryTwin, isReservedCategoryName, nameKey, pathKey, placeCategory } from './view.js';
+import { categoryLabels, isReservedCategoryName, nameKey } from './view.js';
 
 const refused = (code, message, more) => ({ ok: false, code, message, ...more });
 const spec = manifest.collections.entries;
@@ -33,15 +35,16 @@ const sideOf = r => ({
   categoryIds: (r.splits ?? []).map(s => s.categoryId), status: effectiveMark(r, spec, 'status'),
 });
 
-// Entries that could be one end of a transfer.
-export function ends(data, live) {
+// Entries that could be one end of a transfer. A paycheck's entry is none, unless asked for with `withLinked`.
+export function ends(data, live, { withLinked = false } = {}) {
   const byId = new Map(data.entries.map(r => [r.id, r]));
   const accounts = live.get('accounts');
   // Converted before, and the record it became is still there.
   const taken = r => [r.convertedTo, convertedId(r.id)]
     .some(id => byId.has(id) && selfLive(byId.get(id), spec));
   return liveOf(data, 'entries', live)
-    .filter(r => r.type === 'entry' && !balanceOnly(r) && r.amountCents !== 0 && accounts.has(r.accountId) && !taken(r));
+    .filter(r => r.type === 'entry' && !balanceOnly(r) && r.amountCents !== 0 && accounts.has(r.accountId) && !taken(r)
+      && (withLinked || r.paycheckId === undefined));
 }
 
 const opposite = (out, into) => out.amountCents < 0 && into.amountCents === -out.amountCents
@@ -52,7 +55,8 @@ export const possiblePair = (out, into) => opposite(out, into) && daysApart(out.
 // otherOuts}. Nearest dates are paired first, each entry once. `ambiguous` where either end could have gone elsewhere
 // (`otherIns`, `otherOuts`). `categorised` where pairing would take a category off. `year` keeps pairs with an end in it.
 export function transferPairs(data, { year } = {}) {
-  const all = ends(data, liveIds(data, manifest));
+  const never = neverTransfer(data);
+  const all = ends(data, liveIds(data, manifest)).filter(r => !never(r));
   const usable = all.filter(r => !reconciled(r));
   const insByCents = new Map();
   for (const r of usable) {
@@ -104,6 +108,7 @@ export function applyPairs(data, { pairs }, now) {
   // copies all of it for every pair.
   const slim = Object.fromEntries(Object.keys(manifest.collections).map(name => [name, []]));
   Object.assign(slim, { accounts: data.accounts, categories: data.categories });
+  const never = neverTransfer(data);
   const changed = new Map();
   const made = [];
   const dropped = [];
@@ -112,6 +117,10 @@ export function applyPairs(data, { pairs }, now) {
     // Two picked by hand may be any number of days apart.
     if (!open.has(outId) || !open.has(inId) || !(byHand ? opposite : possiblePair)(out, into)) {
       return refused('changed', 'An entry has changed since the pairs were listed. Look at them again.',
+        { outId, inId });
+    }
+    if (never(out) || never(into)) {
+      return refused('never-transfer', 'This payer is listed as never a transfer. Remove it from that list first.',
         { outId, inId });
     }
     const own = [out, into];
@@ -154,7 +163,8 @@ export function addOtherHalf(data, { entryId, otherAccountId, anyway }, now) {
   if (!other || other.id === own.accountId || other.status === 'closed' || other.type === 'bitcoin') {
     return refused('bad-account', 'Choose another open account that holds money.');
   }
-  const there = open.filter(r => r.accountId === other.id && r.amountCents === -own.amountCents
+  // A paycheck's deposit is no end of a transfer, but it may well be this money.
+  const there = ends(data, live, { withLinked: true }).filter(r => r.accountId === other.id && r.amountCents === -own.amountCents
     && daysApart(r.date, own.date) <= THERE_DAYS);
   if (there.length && !anyway) {
     return refused('may-be-there', `${other.name} already has an entry of this amount. It may be the other half.`,
@@ -214,22 +224,6 @@ function commonest(values) {
 
 const uncategorised = (data, live) => liveOf(data, 'entries', live)
   .filter(r => r.type === 'entry' && !balanceOnly(r) && !r.splits?.length);
-
-// Categories that can be chosen: live, not archived, not called "Transfer".
-const choosable = (data, live) => liveOf(data, 'categories', live)
-  .filter(c => !c.archived && !isReservedCategoryName(c.name));
-
-// The category the bank's word names: by its full label, else by a name only one has. Of the kind of the money first.
-function named(categories, labels, text, kind) {
-  const wanted = pathKey(text);
-  for (const list of [categories.filter(c => c.kind === kind), categories]) {
-    for (const read of [c => labels.get(c.id), c => c.name]) {
-      const found = list.filter(c => pathKey(read(c)) === wanted);
-      if (found.length === 1) return found[0].id;
-    }
-  }
-  return categoryTwin(categories, placeCategory(categories, { name: text }))?.id ?? null;
-}
 
 // {groups, reconciledLeftOut}, the largest total first. A group is {key, direction: 'out' | 'in', label, payees, ids,
 // count, totalCents, bankCategory: {name, count, categoryId} | null, lastCategoryId}. Money in and out are apart.
@@ -609,7 +603,11 @@ function existing(data, live, categoryId, year) {
 //   monthly amount then spreads it over the year, and the month it falls in will be short.
 export function proposals(data, targetYear, sourceYear = targetYear - 1) {
   const live = liveIds(data, manifest);
-  const present = liveOf(data, 'entries', live).filter(r => !balanceOnly(r)).map(r => r.date.slice(0, 7))
+  const reading = readingOf(data);
+  // What the reading counts: in Gross the paychecks stand for their deposits, on their pay dates.
+  const counted = countedRecords(data, live, reading).map(one => one.record);
+  const ids = new Set(counted.map(r => r.id));
+  const present = counted.filter(r => !balanceOnly(r)).map(r => r.date.slice(0, 7))
     .filter(month => month.startsWith(`${sourceYear}-`)).sort();
   const result = {
     targetYear, sourceYear, coveredMonths: 0, firstMonth: present[0] ?? null, lastMonth: present.at(-1) ?? null,
@@ -638,7 +636,8 @@ export function proposals(data, targetYear, sourceYear = targetYear - 1) {
   }
 
   const labels = categoryLabels(data);
-  const repeating = recurringPayments(data).filter(one => one.categoryId);
+  // A payment seen only in paychecks' deposits is not what is counted.
+  const repeating = recurringPayments(data).filter(one => one.categoryId && one.ids.some(id => ids.has(id)));
   for (const [categoryId, { row, months }] of rows) {
     // Nothing counted in any month.
     if (months.every(m => m.cents === 0)) continue;
@@ -650,6 +649,9 @@ export function proposals(data, targetYear, sourceYear = targetYear - 1) {
     }
     const total = months.reduce((sum, m) => sum + BigInt(m.cents), 0n);
     if (row.missing || row.deleted) leave('it is not a category any more', exact(total));
+    else if (row.otherReading) {
+      leave(`its budget counts only in ${reading === 'gross' ? 'Take-home' : 'Gross'}`, exact(total));
+    }
     else if (isReservedCategoryName(row.name)) leave('“Transfer” is not budgeted', exact(total));
     else if (total <= 0n) leave('as much or more came back as went, so there is nothing to budget', exact(total));
     else {
@@ -658,7 +660,7 @@ export function proposals(data, targetYear, sourceYear = targetYear - 1) {
       const mine = repeating.filter(one => one.categoryId === categoryId);
       // What was paid in the months covered for yearly charges: scaling it up would count them more than once.
       const once = new Set(mine.filter(one => one.frequency === 'yearly').flatMap(one => one.ids));
-      let fixed = data.entries.filter(r => once.has(r.id) && r.date.slice(0, 7) >= result.firstMonth
+      let fixed = counted.filter(r => once.has(r.id) && r.date.slice(0, 7) >= result.firstMonth
         && r.date.slice(0, 7) <= result.lastMonth)
         .flatMap(r => (r.splits ?? []).filter(s => s.categoryId === categoryId))
         .reduce((sum, s) => sum + BigInt(row.kind === 'income' ? s.amountCents : -s.amountCents), 0n);

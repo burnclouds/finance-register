@@ -1,15 +1,18 @@
 // The budget: one month, its categories, and the windows that set amounts and change categories.
 
-import { budgetOverrides, budgetView, categoryYear, coverSources, coversOf, shiftMonth, yearReview } from '../budget.js';
+import {
+  budgetOverrides, budgetView, categoryYear, coverSources, coversOf, readingOf, savedView, shiftMonth, yearReview,
+} from '../budget.js';
 import { budgetYearCsv, monthlyCsv } from '../csv.js';
 import { today } from '../draft.js';
 import { plain } from '../forms.js';
 import { parseCents, splitAnnualCents } from '../money.js';
 import { hasBudget } from '../setupguide.js';
+import { STARTER_CATEGORIES, addStarterCategories, depositCategories } from '../paycheckcommands.js';
 import * as commands from '../register.js';
-import { categoryLabels } from '../view.js';
+import { categoryLabels, nameKey } from '../view.js';
 import { money } from '../wording.js';
-import { MONTHS, chartNodes, chartTables, chartTitle, entryNodes, entryTables, monthName } from './budgetchart.js';
+import { MONTHS, chartNodes, chartTables, chartTitle, entryNodes, entryTables, monthName, readingTag } from './budgetchart.js';
 import { newCategory } from './category.js';
 import { deleteCategoryDialog, editCategoryDialog } from './categoryedit.js';
 import { button, dialog, el, field, amountInput, select } from './dom.js';
@@ -248,6 +251,64 @@ async function coverDialog(app, targetId, month) {
   });
 }
 
+// The amount planned to be saved into an account each month.
+async function plannedDialog(app, row) {
+  const box = amountInput('planned');
+  if (row.plannedCents !== null) box.value = plain(row.plannedCents);
+  await dialog({
+    title: `Planned saving: ${row.name}`, action: 'Set',
+    body: [el('p', { class: 'note' }, 'The same amount every month. Leave empty for none.'), field('Each month', box)],
+    submit: async say => {
+      const read = readBox(box);
+      if (read.reason) {
+        say(read.reason);
+        return false;
+      }
+      const result = await app.gateway.write(commands.editAccount, { id: row.accountId, plannedSavingCents: read.cents },
+        'Saving…');
+      if (!result.ok) say(app.gateway.refusal(result));
+      return result.ok;
+    },
+  });
+}
+
+// On first going over to Gross: what is worth doing, each its own choice.
+async function grossOffer(app) {
+  const data = app.data();
+  const live = data.categories.filter(c => !c.deletedAt);
+  const labels = categoryLabels(data);
+  const takeHome = depositCategories(data).filter(id => !live.find(c => c.id === id)?.onlyIn);
+  const have = new Set(live.map(c => nameKey(c.name)));
+  // Once any category is for one reading only, the starter set has been seen.
+  const missing = live.some(c => c.onlyIn) ? [] : STARTER_CATEGORIES.filter(([name]) => !have.has(nameKey(name)));
+  if (!takeHome.length && !missing.length) return;
+  const choice = (name, text) => {
+    const box = el('input', { type: 'checkbox', name });
+    box.checked = true;
+    return [box, el('label', { class: 'check' }, box, text)];
+  };
+  const [mark, markLabel] = takeHome.length ? choice('markTakeHome',
+    `Budget ${takeHome.map(id => labels.get(id)).join(', ')} in Take-home only (its expected amount is net pay)`) : [];
+  const [add, addLabel] = missing.length ? choice('addStarter',
+    `Add categories: ${missing.map(([name]) => name).join(', ')}`) : [];
+  await dialog({
+    title: 'Budgeting from gross pay', action: 'Do these', cancel: 'Not now',
+    body: [markLabel, addLabel],
+    submit: async say => {
+      for (const [wanted, command, input] of [[mark, commands.setOnlyIn, { ids: takeHome, onlyIn: 'takeHome' }],
+        [add, addStarterCategories, {}]]) {
+        if (!wanted?.checked) continue;
+        const result = await app.gateway.write(command, input, 'Saving…');
+        if (!result.ok) {
+          say(app.gateway.refusal(result));
+          return false;
+        }
+      }
+      return true;
+    },
+  });
+}
+
 // What setting next year's amount would use, for a choice that is one yearly figure: {cents} or {reason}.
 function chosen(row, choice) {
   if (choice.how === 'actual') return { cents: row.line.spentCents };
@@ -398,6 +459,26 @@ export function budgetScreen(app) {
   let charting = null;
   const notice = el('p', { class: 'problem', role: 'alert' });
   const body = el('div');
+  // Take-home or Gross: shown once there is a paycheck to make the difference.
+  const readingBox = el('div', { class: 'reading' });
+  function drawReading() {
+    const data = app.data();
+    const reading = readingOf(data);
+    const wanted = reading === 'gross' || (data.paychecks ?? []).some(p => !p.deletedAt);
+    readingBox.hidden = !wanted || Boolean(charting);
+    const pick = (value, label) => button(label, async () => {
+      if (readingOf(app.data()) === value) return;
+      const result = await app.gateway.write(commands.setBudgetReading, { reading: value }, 'Changing the reading…');
+      if (!result.ok) notice.textContent = app.gateway.refusal(result);
+      else if (value === 'gross') await grossOffer(app);
+      refocus(`reading:${value}`);
+    }, { class: `button small ${reading === value ? 'primary' : ''}`, 'aria-pressed': String(reading === value),
+      'data-key': `reading:${value}` });
+    readingBox.replaceChildren(el('div', { class: 'actions' }, pick('takeHome', 'Take-home'), pick('gross', 'Gross')),
+      el('p', { class: 'note' }, reading === 'gross'
+        ? 'Gross: income is gross pay, and taxes and deductions are spending.'
+        : 'Take-home: income is what reaches your accounts.'));
+  }
 
   const archivedBox = el('input', { type: 'checkbox', name: 'showArchived' });
   archivedBox.addEventListener('change', () => {
@@ -506,7 +587,7 @@ export function budgetScreen(app) {
       el('a', { href: '#payees', class: 'button small' }, 'Payees'),
       printButton),
     el('div', { class: 'month-nav' }, previous, title, next),
-    setupLead, archivedLabel, notice, body);
+    readingBox, setupLead, archivedLabel, notice, body);
   title.setAttribute('aria-live', 'polite');
 
   // Back to the control that was used, which has been drawn again since.
@@ -536,7 +617,8 @@ export function budgetScreen(app) {
     const found = chartFound();
     if (charting.month) {
       body.replaceChildren(el('h3', {}, chartTitle(found)),
-        ...entryNodes(app.data(), found, charting.month, (accountId, id) => app.openEntry(accountId, id)));
+        ...entryNodes(app.data(), found, charting.month, (accountId, id) => app.openEntry(accountId, id),
+          async id => { await app.openPaycheck(id); refresh(); }));
     } else {
       body.replaceChildren(...chartNodes(found, seen => {
         charting.month = seen;
@@ -587,6 +669,11 @@ export function budgetScreen(app) {
       button('Delete', open(`edit:${row.id}`, () => deleteCategoryDialog(app, row.id)),
         { class: 'button small danger', 'aria-label': `Delete ${label}` }));
     const source = sourceNote(row);
+    if (row.otherReading) {
+      return el('li', { class: `budget-row depth-${Math.min(row.depth, 3)}`, 'data-id': row.id },
+        el('div', { class: 'budget-name' }, el('h4', {}, row.name), otherBadge(), tools),
+        figures(row.kind, row.line));
+    }
     return el('li', { class: `budget-row depth-${Math.min(row.depth, 3)}`, 'data-id': row.id },
       el('div', { class: 'budget-name' }, el('h4', {}, row.name),
         row.archived && el('span', { class: 'badge' }, 'Archived'),
@@ -603,6 +690,29 @@ export function budgetScreen(app) {
           open(`set:${row.id}`, () => setDialog(app, row.id, month)),
           { class: 'button small', 'data-key': `set:${row.id}`, 'aria-label': `Amount for ${row.name}` }),
         row.kind === 'expense' && el('label', { class: 'check' }, rollover, 'Carry over')));
+  }
+
+  const otherBadge = () => el('span', { class: 'badge' },
+    `Budgeted in ${readingOf(app.data()) === 'gross' ? 'Take-home' : 'Gross'} only`);
+
+  // Money put away, which is spending in neither reading.
+  function savedNodes() {
+    const found = savedView(app.data(), month);
+    if (!found.rows.length) return [];
+    const some = one => one.plannedCents || one.contributedCents || one.takenOutCents || one.employerCents;
+    const lines = one => el('dl', { class: 'figures' },
+      figure('Planned', budgeted(one.plannedCents)), figure('Put in', money(one.contributedCents)),
+      one.takenOutCents !== 0 && figure('Taken out', money(one.takenOutCents)),
+      one.employerCents !== 0 && figure('Employer', money(one.employerCents)));
+    return [el('h3', {}, 'Saved'),
+      el('p', { class: 'note' }, 'Money into savings, HSA and retirement accounts. It is not spending.'),
+      el('ul', { class: 'budget-rows' }, found.rows.map(row => el('li', { class: 'budget-row saved-row' },
+        el('div', { class: 'budget-name' }, el('h4', {}, row.name)), lines(row),
+        row.accountId && el('div', { class: 'budget-actions' }, button('Set planned', async () => {
+          await plannedDialog(app, row);
+          refocus(`planned:${row.accountId}`);
+        }, { class: 'button small', 'data-key': `planned:${row.accountId}`, 'aria-label': `Planned for ${row.name}` }))))),
+      found.rows.some(some) && el('div', { class: 'budget-total' }, el('h3', {}, 'Total saved'), lines(found.totals))];
   }
 
   const totalsNode = (title, kind, totals) => el('div', { class: `budget-total ${kind}` },
@@ -647,7 +757,8 @@ export function budgetScreen(app) {
       yearFigures(row.kind, row.line),
       row.total && el('div', { class: 'subtotal' }, el('p', {}, `${row.name} with subcategories`),
         yearFigures(row.kind, row.total)),
-      !row.missing && el('div', { class: 'year-next' },
+      row.otherReading && el('p', {}, otherBadge()),
+      !row.missing && !row.otherReading && el('div', { class: 'year-next' },
         el('p', { class: 'note' }, `For ${reviewing + 1}, now ${annualCents === null ? 'not set' : `${money(annualCents)} a year`}${
           months.length ? `; ${months.length === 1 ? '1 month has its' : `${months.length} months have their`} own amount` : ''}.`),
         field(`${row.name} in ${reviewing + 1}`, fill), typedField));
@@ -667,11 +778,13 @@ export function budgetScreen(app) {
           figure('Money in', money(review.uncategorised.inCents))),
         el('p', { class: 'note' }, 'Not in the totals here.')),
       ...part('Income', review.income, 'income'),
+      review.notCopied && el('p', { class: 'note' }, `Not copied, being budgeted only in the other reading: ${
+        review.notCopied.map(id => categoryLabels(app.data()).get(id) ?? 'a deleted category').join(', ')}.`) || '',
       el('div', { class: 'actions' },
         button('Export year (CSV)', () => app.download(budgetYearCsv(app.data(), reviewing),
-          `budget-year-${reviewing}.csv`, 'text/csv;charset=utf-8'), { class: 'button' }),
+          `budget-year-${reviewing}${readingTag(app.data()).file}.csv`, 'text/csv;charset=utf-8'), { class: 'button' }),
         button('Export by month (CSV)', () => app.download(monthlyCsv(app.data(), String(reviewing)),
-          `category-by-month-${reviewing}.csv`, 'text/csv;charset=utf-8'), { class: 'button' })),
+          `category-by-month-${reviewing}${readingTag(app.data()).file}.csv`, 'text/csv;charset=utf-8'), { class: 'button' })),
       el('div', { class: 'actions' }, button('Show what would change', async () => {
         if (await writeYear(app, reviewing + 1, picks)) picks.clear();
         refresh();
@@ -679,6 +792,7 @@ export function budgetScreen(app) {
   }
 
   function refresh() {
+    drawReading();
     if (app.budgetAsked) {
       month = app.budgetAsked;
       app.budgetAsked = null;
@@ -722,7 +836,8 @@ export function budgetScreen(app) {
         el('p', { class: 'note' }, 'Money out is in total spending; money in is in total income.')),
       totalsNode('Total expenses', 'expense', view.expense.totals),
       ...part('Income', view.income.rows, 'No income categories yet.'),
-      totalsNode('Total income', 'income', view.income.totals));
+      totalsNode('Total income', 'income', view.income.totals),
+      ...savedNodes().filter(Boolean));
     return true;
   }
 
@@ -752,7 +867,7 @@ export function budgetScreen(app) {
     const { outCents, inCents } = view.uncategorised;
     return {
       title: `Budget, ${monthName(month)}`,
-      notes: [showArchived ? 'Archived categories included.' : 'Archived categories with no money are left out.',
+      notes: [readingTag(app.data()).words, showArchived ? 'Archived categories included.' : 'Archived categories with no money are left out.',
         'Money in no category is in the totals.'],
       tables: [
         table('Expenses', ['Category', num('Budgeted'), num('Carried in'), num('Spent'), num('Remaining')], [
@@ -788,7 +903,7 @@ export function budgetScreen(app) {
     };
     return {
       title: `Budget year ${reviewing}`,
-      notes: ['Carry over is not counted.'],
+      notes: [readingTag(app.data()).words, 'Carry over is not counted.'],
       tables: [part('Expenses', review.expense, review.uncategorised.outCents, true),
         part('Income', review.income, review.uncategorised.inCents, false)],
     };
