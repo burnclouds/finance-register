@@ -464,7 +464,7 @@ export function registerScreen(app, accountId) {
           money((row.amountCents < 0 ? 0 - s.amountCents : s.amountCents) || 0)}`).join(', ')
         : row.category || 'No category';
       const out = row.amountCents < 0;
-      return [row.date, row.payee || (transfer ? 'a missing account' : '(no payee)'), category, row.memo,
+      return [row.date, row.named || row.payee || (transfer ? 'a missing account' : '(no payee)'), category, row.memo,
         out ? money(0 - row.amountCents) : '', out ? '' : money(row.amountCents),
         row.status === 'unreconciled' ? '' : row.status,
         ...(isCoin() ? [formatSats(row.sats), formatSats(row.runningSats)] : [money(row.runningCents)])];
@@ -483,7 +483,7 @@ export function registerScreen(app, accountId) {
     if (editing?.id === row.id) return el('li', { class: 'row editing', 'data-id': row.id }, editing.form.node);
     const transfer = row.type === 'transfer';
     // The other account of a transfer is its payee; Out or In says which way it went.
-    const payee = transfer ? row.payee || 'a missing account' : row.payee;
+    const payee = transfer ? row.payee || 'a missing account' : row.named || row.payee;
     const category = transfer ? row.category : row.splits.length > 1
       // In the direction of the row, as they are typed.
       ? row.splits.map(s => `${labels.get(s.categoryId) ?? 'missing category'} ${
@@ -497,6 +497,7 @@ export function registerScreen(app, accountId) {
       el('span', { class: 'r-date' }, row.date),
       el('div', { class: 'r-what' },
         el('strong', {}, payee || '(no payee)'),
+        row.named && el('span', { class: 'r-category' }, `Bank text: ${row.payee}`),
         category && el('span', { class: 'r-category' }, category),
         row.memo && el('span', { class: 'note' }, row.memo),
         isCoin() && row.amountCents !== 0 && el('span', { class: 'note' },

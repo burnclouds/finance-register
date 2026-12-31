@@ -3,6 +3,7 @@
 import { liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { balanceOnly, manifest, normalizePayee } from './schema.js';
+import { groupCategories, namer } from './payeenames.js';
 import { categoryLabels, isReservedCategoryName } from './view.js';
 
 const liveOf = (data, name, live = liveIds(data, manifest)) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
@@ -10,19 +11,7 @@ const liveOf = (data, name, live = liveIds(data, manifest)) => (data[name] ?? []
 const newestFirst = (a, b) => compare(b.date, a.date)
   || compare(Date.parse(b.createdAt) || 0, Date.parse(a.createdAt) || 0) || compare(b.id, a.id);
 
-// The one name a payee goes by, following aliases.
-export function namer(data, live = liveIds(data, manifest)) {
-  const same = new Map(liveOf(data, 'aliases', live).map(a => [normalizePayee(a.name), a.sameAs]));
-  return name => {
-    let current = name;
-    const seen = new Set();
-    while (same.has(normalizePayee(current)) && !seen.has(normalizePayee(current))) {
-      seen.add(normalizePayee(current));
-      current = same.get(normalizePayee(current));
-    }
-    return current;
-  };
-}
+export { namer };
 
 // Live entries with a payee, newest first, each with the key of the payee it counts as.
 function history(data, live) {
@@ -121,7 +110,14 @@ export function latestSplits(data) {
     }
   }
   const name = namer(data, live);
-  return payee => (payee.trim() && latest.get(normalizePayee(name(payee)))) || [];
+  const chosen = groupCategories(data, live);
+  return payee => {
+    if (!payee.trim()) return [];
+    // What was chosen for the payee's group comes before its latest entry.
+    const categoryId = chosen(payee);
+    if (usable.has(categoryId)) return [{ categoryId, amountCents: 0, memo: '' }];
+    return latest.get(normalizePayee(name(payee))) || [];
+  };
 }
 
 // What to fill in for a payee: {fill, other}. `fill` is {categoryId} or {splits} from the latest categorised entry, or
@@ -138,9 +134,11 @@ export function autofill(data, { payee = '', amountCents, typed = {} } = {}) {
     .filter(one => one.key === wanted && one.record.splits?.length
       && one.record.splits.every(s => usable.has(s.categoryId)))
     .map(one => one.record);
-  if (!past.length) return nothing;
+  const chosen = groupCategories(data, live)(payee);
+  const group = usable.has(chosen) ? chosen : null;
+  if (!past.length && !group) return nothing;
   const touched = Boolean(typed.categoryId) || Boolean(typed.splits?.length);
-  const latest = categorySet(past[0].splits);
+  const latest = categorySet(group ? [{ categoryId: group }] : past[0].splits);
   const groups = new Map();
   for (const record of past) {
     const set = categorySet(record.splits);
@@ -152,7 +150,7 @@ export function autofill(data, { payee = '', amountCents, typed = {} } = {}) {
   }
   const [most] = [...groups.values()].sort((a, b) => b.count - a.count);
   return {
-    fill: touched ? {} : fitted(past[0].splits, amountCents),
+    fill: touched ? {} : group ? { categoryId: group } : fitted(past[0].splits, amountCents),
     other: most ? { ...fitted(most.record.splits, amountCents), count: most.count } : null,
   };
 }

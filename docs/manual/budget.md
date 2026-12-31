@@ -46,7 +46,40 @@ If some months of that year have amounts of their own, they are listed, and you 
 A yearly amount is for its own year only; it does not continue into the next.
 
 ## Categories
-**Add category** adds a category or subcategory. **Edit** renames one or marks it **Archived**. An archived category is not offered for new entries; entries already in it stay as they are. It still shows in any month where it has money, and **Show archived** lists the rest so that one can be brought back. **Transfer** cannot be used as a name.
+**Add category** adds a category, or a subcategory when you choose **Inside**. **Edit** on a line lets you:
+
+- rename it, or mark it **Archived** (not offered for new entries; entries already in it stay, and **Show archived** lists it again). **Transfer** cannot be used as a name;
+- move it: choose another line under **Inside**, or **None (top level)**. It must stay expense or income, and cannot go under its own subcategory;
+- **Add subcategory**;
+- **Delete…** it.
+
+### Deleting a line
+The window says what uses the line, and asks:
+
+- **Move these to**: another category of the same kind, or **Uncategorised**. This covers entries, splits, transfer charges, repeating items and payee groups. Reconciled entries stay reconciled. Where the line is one part of a split, you must choose a category.
+- **Its budget amounts**: add them to the new line, month by month, or throw them away. **Covers** move with added amounts; a cover that would be from a line to itself, any cover when amounts are thrown away, and any cover when you choose **Uncategorised**, is removed.
+- **Move its subcategories to**: the top level or another line.
+
+**Unsaved changes** undoes the whole deletion at once. An entry you edit again after deleting keeps its own Undo. If another device had put an entry in the deleted line, merging brings the line back with that entry; delete it again.
+
+## Payees
+Press **Payees** on the Budget screen for every payee, with its number of entries and total. **Search** looks in the names and in the text the bank wrote, so a check number or a part of a reference finds it. **Show entries** lists a payee's entries. Transfers and entries with no payee are not listed.
+
+### Giving several one name and category
+Tick payees, or single entries (useful for checks), and press **Name and categorise**.
+
+- **Name**: what these are called from now on. The bank's text is kept on each entry, shown under the name in the register, and still used to find duplicates in imports. With no name, only the category is set.
+- **Category**: entries with none get it. Those already in another category are counted, and change only if you tick the box. Split entries are left alone.
+- **Also name later payees by a rule**: text that **starts with** or **contains** the words you give (at least 3 characters). The window lists every text it matches before you save. So one rule covers endings such as "Pat Doe Bill G Xyz" and "Pat Doe Bill a Qrs".
+
+The name and category then apply to later imports and to entries typed by hand. A group's category is used ahead of the last one you chose for that payee.
+
+A name belongs to a bank text, not to one entry. If you tick one entry whose text others share, such as a bare "Check", the window says how many others will be named too.
+
+### Changing a group
+- To rename it, add to it or change its category, tick it and press **Name and categorise**.
+- Saving payees is not one Undo: each entry and name has its own line under **Unsaved changes**.
+- **Edit group** takes texts or rules out, or removes the group. Entries and their categories stay as they are.
 
 ## What counts
 - Spending is the categories of your entries, by the date of each entry, plus transfer charges. A split counts each part in its own category.
