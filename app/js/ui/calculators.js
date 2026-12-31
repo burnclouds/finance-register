@@ -4,7 +4,7 @@ import { payoffPage } from './payoff.js';
 import { CALCULATORS, comparedLoans, MAX_COMPARED, predictorHistory } from '../calculators.js';
 import { today } from '../draft.js';
 import { accountDialog } from './accounts.js';
-import { amountInput, button, el, field, select } from './dom.js';
+import { amountInput, button, el, field, select, openDialog } from './dom.js';
 
 // Rows of a long table drawn at a time.
 const PAGE = 120;
@@ -16,7 +16,7 @@ function window_(title, ...body) {
     button('Close', () => box.close())), ...body);
   box.addEventListener('close', () => box.remove());
   document.body.append(box);
-  box.showModal();
+  openDialog(box);
   return box;
 }
 

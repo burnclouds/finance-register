@@ -1,0 +1,2 @@
+Shared scroll lock at all five dialog sites, CSS containment, manual and DOM stub updated. Regenerated service worker version. No existing app stylesheet test found, so the CSS check lives in dom-dialog.test.js. Targeted Node run passed all five files (dom-dialog, new-entry, transfer-category, calculators-screens, bank-categories). Full suite skipped as requested. No open design decisions. Next check wheel, trackpad, touch, long dialogs and restored position on desktop and phone.
+Codex usage, 2026-12-31 16:38 EST: missing reading and reset times.

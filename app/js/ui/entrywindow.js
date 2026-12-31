@@ -3,7 +3,7 @@
 
 import { editCommand, formFromRow } from '../forms.js';
 import { categoryLabels, registerView } from '../view.js';
-import { dialog, el } from './dom.js';
+import { dialog, el, openDialog } from './dom.js';
 import { entryForm } from './entryform.js';
 import { offWords } from './paychecks.js';
 
@@ -60,7 +60,7 @@ export async function openEntryWindow(app, id) {
       resolve(note);
     });
     document.body.append(box);
-    box.showModal();
+    openDialog(box);
     form.redraw();
   });
 }

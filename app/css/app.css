@@ -244,6 +244,8 @@ dialog.entry-dialog { width: min(40rem, calc(100vw - 1rem)); padding-top: 0; scr
 .badge { align-self: flex-start; padding: 0 .5rem; border: 1px solid var(--rule); border-radius: 999px; font-size: .8rem; }
 .badge.warn { background: var(--warn-paper); color: var(--warn-ink); }
 
+html.dialog-open, html.dialog-open body { overflow: hidden; overscroll-behavior: contain; }
+dialog { overscroll-behavior: contain; }
 dialog { width: min(28rem, calc(100vw - 1rem)); max-height: calc(100dvh - 1rem); overflow-y: auto; padding: 1rem; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 .dialog-body, .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; margin-block: .6rem; }

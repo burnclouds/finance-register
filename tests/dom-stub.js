@@ -5,6 +5,7 @@ const BUBBLES_NOT = new Set(['blur', 'focus', 'close']);
 
 class Node {
   constructor(tag) {
+    this.ownerDocument = document;
     this.tagName = tag.toUpperCase();
     this.childNodes = [];
     this.parentElement = null;
@@ -38,6 +39,8 @@ class Node {
   get classList() {
     const names = () => new Set((this.getAttribute('class') ?? '').split(' ').filter(Boolean));
     return {
+      add: name => this.classList.toggle(name, true),
+      remove: name => this.classList.toggle(name, false),
       contains: name => names().has(name),
       toggle: (name, on) => {
         const set = names();
@@ -164,6 +167,7 @@ export const document = {
 };
 
 export function install() {
+  document.documentElement = new Node('html');
   document.body = new Node('body');
   document.activeElement = document.body;
   document.listeners = [];
