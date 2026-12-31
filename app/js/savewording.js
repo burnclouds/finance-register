@@ -4,7 +4,7 @@ import { describePattern, handledIds, liveRules } from './recurring.js';
 import { SKIPPED } from './recurringcommands.js';
 import { liveIds } from '../kit/merge.js';
 import { manifest, notRecordedThen, oneSidedMark } from './schema.js';
-import { isNewStatement, onlyLink, undoLine } from './unsaved.js';
+import { flipsOf, isNewStatement, onlyLink, undoLine } from './unsaved.js';
 import { paycheckFigures } from './paychecks.js';
 import { categoryLabels } from './view.js';
 import { formatSats } from './btc.js';
@@ -534,7 +534,10 @@ export function undoQuestion(listed, line) {
     return [`Take ${lineRecord(listed, line)} off ${names.paycheck(line.now.paycheckId)}. The entry stays.`,
       ...paidLines(listed, line, names)];
   }
-  const out = members.map(one => {
+  // Hundreds of entries may have been turned round at once: they are counted, not listed.
+  const turned = members.filter(one => flipsOf(one).length && !(one.now.imports ?? []).some(n => n.made
+    && !(one.was?.imports ?? []).some(had => had.id === n.id)));
+  const out = members.filter(one => !turned.includes(one)).map(one => {
     const what = lineRecord(listed, one);
     if (one.kind === 'added') {
       return `Take out: ${what}. It was added since your last save.`;
@@ -547,6 +550,13 @@ export function undoQuestion(listed, line) {
     }
     return `Put back the saved values of ${what}: ${changes(one.now, one.was ?? {}, names) || 'marks or bookkeeping only'}.`;
   });
+  if (turned.length) {
+    out.unshift(`${count(turned.length, 'entry goes', 'entries go')} back to the money in and money out ${
+      turned.length === 1 ? 'it' : 'they'} had. Categories and other changes made to them since stay.`);
+    if (members.some(one => one.kind === 'added' && one.now?.type === 'transfer')) {
+      out.push('To take back a transfer alone, press Unmark on Match transfers instead.');
+    }
+  }
   if (dueAgain(data, saved, line)) out.push('The repeating item will be due again.');
   out.push(...paidLines(listed, line, names));
   // An opening balance that an import moved goes back with its rows.
@@ -574,7 +584,8 @@ export function undoQuestion(listed, line) {
   if (members.some(one => one.kind === 'changed' && one.collection === 'entries' && one.now.pairedFrom !== undefined
     && one.was.pairedFrom === undefined)) out.push('The entry that was joined to it comes back.');
   if (members.length > 1) {
-    out.unshift(members.some(one => one.collection === 'categories' && one.kind === 'deleted')
+    out.unshift(turned.length ? 'Money in and out were turned round on all of these in one step, so they are undone together.'
+      : members.some(one => one.collection === 'categories' && one.kind === 'deleted')
       ? 'Deleting a category changed all of these, so they are undone together.'
       : members.some(one => one.collection === 'paychecks')
       ? 'A paycheck and the deposits it added are undone together.'

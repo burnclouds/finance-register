@@ -81,7 +81,15 @@ With a money out and a money in column, a zero in the column a row does not use 
 
 Some banks write every amount without a sign, and say **Debit** or **Credit** (or **DR**, **CR**) in another column. With **Amount (one column)**, the file is refused if the amounts would contradict that column. If every row is a debit, tick **Invert**. A file with both kinds cannot be read this way; export it with separate money out and money in columns.
 
-If the dates could be read two ways, choose the **Date format**. If money in and money out are the wrong way round, tick **Invert**. The choices are remembered for the next file from the same institution and layout.
+If the dates could be read two ways, choose the **Date format**. If money in and money out are the wrong way round, tick **Invert**. The choices are remembered for the next file from the same institution and layout. For a credit card or loan, **Invert** is remembered with the account instead, because the same bank's checking file can have the same columns.
+
+### Credit card files with the signs the wrong way round
+Some banks write card purchases as positive and payments to the card as negative. In this app a purchase is money out and a payment to the card is money in. For a CSV with one amount column going into a **credit card** account, the app looks at the purchases and at the rows the bank calls card payments, and turns **Invert** on by itself if they are the wrong way round. A box above the rows says so, with a button to turn it off. For a new account this happens once you choose **Credit card** as its type.
+
+- If your choice looks wrong either way, the box says so. Check the rows before you import.
+- If the rows do not show which way the file is (few rows, or mixed signs), the way this account was read before is used.
+- If rows of the file are already in the account the wrong way round, or the account's older entries look that way, **Import** waits: importing now would put them there twice. Press **Turn round what is in** (the account), then go on. If the account is right after all, tick the box under the message.
+- Checking, savings and other accounts are not judged, and neither are OFX, QFX and QBO files.
 
 OFX, QFX and QBO files need no column choices. If a file holds several statements, the screen asks **This file holds several statements. Which one?**
 

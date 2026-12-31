@@ -131,6 +131,20 @@ With a current balance, **Edit account** shows the balance on that date as the r
 
 If the account has a finished reconcile statement, moving the starting balance leaves it short until you tick the imported rows (see **Tick all through** under [Reconcile](reconcile.md)).
 
+### Money in and out are reversed
+On a credit card or loan, purchases should be **money out** and payments to it **money in**. If a bank's CSV had them the other way and was imported like that, open the account and press **Money in and out are reversed**.
+
+The window lists each import, what it looks like, and ticks those that look reversed. It shows examples before and after, and the balance before and after. Nothing changes until **Turn them round**.
+
+- **Kept:** categories, payees, splits, memos and cleared or reconciled marks. The same bank file is still known as already imported.
+- **Entries typed by hand** are left alone unless you tick them. So is the amount of an imported entry you had already corrected yourself.
+- **Repeating items** on the account are listed, and ticked where they match the reversed entries.
+- **Not changed:** entries that are part of a paycheck, transfers with other accounts, deleted entries, and past statements. If a row of these imports is in a transfer, the window lists it and nothing can be turned round until you unmark it on **Match transfers**.
+- **Amount owed today:** check it with your bank. Type what you owe as a plain number; put a minus before it if the card owes you. If you had given the balance for a day, that balance is kept and the starting balance is worked out again.
+- **The same money twice:** a payment you had already entered as a transfer, or a purchase you typed yourself, may turn out to be the same as an entry from the file. The window lists these. Afterwards look at each and delete the extra one; nothing is deleted for you.
+- **Undo:** one **Undo** in **Unsaved changes** takes all of it back, until the next save. That includes transfers you have marked with these entries since. If the import itself is not saved yet, it goes too, so Quick Save first. Where Quick Save only downloads (phones, Firefox, Safari) there is no Undo, so the window asks for a saved copy first. Turning the same imports round again also puts them back; the window says when they were last turned.
+- **Another device:** save, and open that file there, before changing this account on it. An entry changed there afterwards, on the old copy, can bring its old amount back.
+
 ### Closing an account with a balance
 You are asked what to do, and nothing is changed until you press **Close account**:
 

@@ -229,6 +229,10 @@ export function startApp({ root, store, env, folder, save = download }) {
       hash: () => env.location.hash,
       // Whether a change written now could be undone.
       canUndo: async () => (await saving.changes()).canUndo === true,
+      // What the last save holds, or null: what Undo goes back to.
+      savedData: async () => (await saving.changes()).saved ?? null,
+      // A dated copy of what is stored now. It changes nothing about saving.
+      saveCopy: () => saving.saveCopy(),
       // The floating button on the Budget screen.
       addLine: () => current?.addLine?.(),
       // The paycheck window: an ID to change one, nothing for a new one.
