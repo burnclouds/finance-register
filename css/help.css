@@ -16,6 +16,5 @@
 .help-table th { background: var(--sheet); }
 .help code { font-size: .95em; }
 .help mark { background: var(--warn-paper); color: var(--warn-ink); }
-.help-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; text-decoration: none; margin-right: auto; }
 a.button[href^="help.html"] { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .menu-panel a.button[href^="help.html"] { display: flex; width: 100%; margin-bottom: .4rem; }

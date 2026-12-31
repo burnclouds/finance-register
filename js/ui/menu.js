@@ -83,9 +83,8 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     undoItem,
     restoreItem,
     driveGroup,
-    el('div', { class: 'menu-tools', role: 'group', 'aria-label': 'Tools' }, importItem),
-    // A link, so that it stays usable while something is being saved.
-    helpLink('Help', { class: 'button' }),
+    el('div', { class: 'menu-tools', role: 'group', 'aria-label': 'Tools' },
+      importItem, helpLink('Help', { class: 'button' })),
     !pickers && el('p', { class: 'note' },
       'Quick Save downloads a dated file. On another device, or after working elsewhere, open the newest file first.'),
     el('p', { class: 'note' },
