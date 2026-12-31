@@ -240,7 +240,7 @@ test('a card or bank row starts left out and may be ticked', () => {
 
 const appInput = (data, more = {}) => ({
   ...input(data, csvRows(APP_CSV).rows, { account: { ...NEW, name: 'Cash App - Checking', type: 'checking', openingBalanceCents: 0, openingDate: '2026-01-05' } }),
-  bitcoin: { id: 'btc-1', name: 'Cash App - Bitcoin', type: 'savings', openingBalanceCents: 5000, openingDate: '2026-01-09' },
+  bitcoin: { id: 'btc-1', name: 'Cash App - Bitcoin', type: 'bitcoin', openingSats: 0, openingBalanceCents: 5000, openingDate: '2026-01-09' },
   ...more,
 });
 
@@ -253,6 +253,7 @@ test('Bitcoin buys and sells become transfers with a second account, undone with
     .map(e => [e.fromAccountId, e.toAccountId, e.amountCents, e.splits]);
   assert.deepEqual(transfers.sort(), [['btc-1', 'new-1', 20000, undefined], ['new-1', 'btc-1', 100000, undefined]]);
   assert.equal(S.accountBalanceCents(written.data, 'btc-1'), 85000);
+  assert.equal(S.accountSats(written.data, 'btc-1'), 800000);
   assert.equal(S.accountBalanceCents(written.data, 'new-1'), 150000 - 1250 - 2000 - 300 - 100000 + 20000 - 100);
   // The same file again: every row reads as imported.
   const again = planImport(written.data, 'new-1', csvRows(APP_CSV).rows);
@@ -293,7 +294,7 @@ test('an import into an existing account is as before', () => {
 
 test('a later payment-app file uses the Bitcoin account already there, and Undo keeps both accounts', () => {
   const first = importWithAccounts(empty(), appInput(empty()), later(1)).data;
-  const rows = csvRows([HEADER, '2026-02-02 10:00:00 EST,p20,Bitcoin Buy,USD,"-$30.00",$0,"-$30.00",BTC,,,COMPLETE,,,Your Cash'].join('\n')).rows;
+  const rows = csvRows([HEADER, '2026-02-02 10:00:00 EST,p20,Bitcoin Buy,USD,"-$30.00",$0,"-$30.00",BTC,"$100,000.00",0.00030000,COMPLETE,,,Your Cash'].join('\n')).rows;
   const written = importWithAccounts(first, {
     plan: planImport(first, 'new-1', rows), choices: {}, profile: { institution: 'Cash App' }, importId: 'import-2',
     transferTo: 'btc-1',
@@ -301,6 +302,7 @@ test('a later payment-app file uses the Bitcoin account already there, and Undo 
   assert.ok(written.ok, written.message);
   assert.equal(written.data.accounts.length, 2);
   assert.equal(S.accountBalanceCents(written.data, 'btc-1'), 88000);
+  assert.equal(S.accountSats(written.data, 'btc-1'), 830000);
   const undone = undoLine(written.data, first, changeLines(written.data, first).find(l => l.collection === 'entries'));
   assert.ok(undone.ok, undone.message);
   assert.deepEqual([undone.data.accounts.length, undone.data.entries.length], [2, first.entries.length]);

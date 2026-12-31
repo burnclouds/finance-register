@@ -14,6 +14,7 @@ Particular cases:
 - A repeating item you accepted, or said an entry was, since your last save is **due again**, not listed under **Skipped**. The question says so when that will happen. A skipped item that you brought back since your last save goes back to **Skipped**.
 - An import is taken back as one step. Entries it added are removed, so importing the same file again treats those rows as new. An entry it added again after you had deleted it is marked deleted instead, so that it is not added a third time.
 - An account or category you added is taken out. It is kept as a deleted record if a deleted entry still names it, and the Undo is refused while a live one does.
+- An import that moved an account's starting balance moves it back. Undo the import before undoing the account's own change.
 - A cover you added is removed, and both categories are as before.
 - A changed schedule cannot be undone while an unsaved entry stands for a date only the new schedule has. Undo that entry first; the message names its date.
 

@@ -15,8 +15,9 @@ Owner asked for all three (2026-12-30). Build after slice 9.
 - **Reports:** for a chosen year, category by month (spending and income) with totals, for taxes and spreadsheets; and
   the Budget screen's year view (budgeted, spent, difference).
 - Plain UTF-8, CRLF, quoted per RFC 4180, amounts as `-1234.56` with no symbol or thousands separator, ISO dates.
-- A text cell starting with `=`, `+`, `-`, `@`, tab or CR is prefixed with `'` so a spreadsheet cannot run it as a
-  formula. Amount cells are not.
+- In a text cell, `'` is put before an `=`, `+`, `-` or `@` at the start or after `;`, tab, `|`, comma, CR or LF
+  (spaces and double quotes between allowed), and before a leading tab or CR, so a spreadsheet cannot run it as a formula. A text cell
+  holding `;`, tab or `|` is quoted. Amount cells are unchanged.
 - A download made on the device; nothing is sent anywhere. It is not a backup and does not change the save state.
 
 ## 3. Printing

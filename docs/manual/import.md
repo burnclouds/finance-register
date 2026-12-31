@@ -12,10 +12,11 @@ There is no need to make an institution or an account first. Work down the scree
 3. **Account.** An open account is chosen for you only when the file's rows are already in it (or you came from its button). Where an account is merely named for this institution (and type), the screen names it and you choose it or **New account**: a name does not show whose file it is. With nothing like it, **New account** is chosen.
 
 ## New account
-The fields appear on the same screen. The account is written only when you press **Import**, together with its rows. **Cancel import** leaves no account, and no account is made if no row is being added.
+The fields appear on the same screen. **Import**, **Cancel import**, the note on Undo and the reason **Import** is not yet available are above the list of rows; **Go to it** beside the reason takes you to what it is about. **Show more** is at the end of the list. The account is written only when you press **Import**, together with its rows. **Cancel import** leaves no account, and no account is made if no row is being added.
 
-- **Name:** the institution and type, such as *Example Bank - Savings*, with a 2 added if taken. It follows those two until you edit it.
-- **Type:** from an OFX, QFX or QBO file. A CSV does not say, so you choose.
+- **Type:** from an OFX, QFX or QBO file. A CSV does not say, so you choose; a payment app's export suggests **Payment app or store balance**. A bank file cannot go into a Bitcoin, retirement or investment account, so those types are not offered.
+- **Name:** the institution and type, such as *Example Bank - Savings*, with a 2 added if taken. It follows those two until you edit it. It is never left blank: a cleared box shows the default greyed, fills with it when you leave it, and saves as it.
+- **Balance typed is:** an [opening or current balance](register.md#opening-or-current-balance). For a current balance, type the figure and its **Balance date**; the screen shows the starting balance worked out from the rows being added. Where the file's balance is settled, its figure and date are filled in. The rest of this list is about an opening balance.
 - **Opening balance** (**Amount owed** for a credit card or loan), before the first imported row. It is filled in only when the file's figures settle it: an OFX balance dated no later than the end of its listed transactions, or a CSV running balance that adds up row by row. The bank's figure and its date are shown. Check it.
 - Otherwise the screen says why, and you enter it from your statement. Type 0 if there was none; a blank box is not taken as zero. This is so when the file gives no balance, the balance does not add up, rows are held back, the listed transactions stop before the balance date, or a card's balance is positive (banks differ on what that means).
 - **Opening date:** the first imported row's date, unless you change it.
@@ -26,14 +27,34 @@ The file and your choices are kept on the import screen until you press **Import
 
 After the import, **Import another file** keeps the institution, unless the next file names another.
 
+## The balance after each row
+Each row in the preview says **Balance after:** the account's balance once that transaction is in, with your current choices. A card or loan reads **Owed**. A row that moves Bitcoin says **Bitcoin after:** as well, or alone.
+
+- It counts the account's entries already there, the rows to be added (those below **Show more** too) and any amount the import is to change. A matched or already imported row shows the balance after the entry it is.
+- **Not in the balance:** an unticked or skipped row. **Not counted until you choose:** an undecided one. Held rows have no balance.
+- Rows of one day are taken in the file's order, after entries of that day already in the register; the register then shows them in that order.
+- Nothing is shown until the starting figure is known: the opening or current balance of a new account, or your answer about [rows before the balance you typed](#rows-from-before-the-balance-you-typed).
+
+## Rows from before the balance you typed
+When rows to be added to an account you already have are dated on or before its balance date, the screen asks above **Import** whether the balance already includes them. **Import** waits for an answer. An existing Bitcoin account that takes the other side of a transfer is asked about too. See [Importing history later](register.md#opening-or-current-balance). Only rows being added count: an amount you let the import change on a matched entry is not part of the question.
+
 ## A payment app's export (Cash App style)
-It is recognised by its column headings and needs no column choices. Choose the type yourself; the file gives no balance, so enter the opening balance.
+It is recognised by its column headings and needs no column choices. The type **Payment app or store balance** is suggested; you can change it. The file gives no balance, so enter the opening or current balance. For other payment apps and stores, including PayPal and Amazon, type entries by hand or choose the CSV columns yourself.
 
 - The amount is **Net Amount**. The date is taken as written, whatever the time zone.
 - The payee is the sender or receiver, else the notes, else the transaction type.
-- Held back, with the reason: a status other than COMPLETE, a zero amount, a currency other than USD.
+- Held back, with the reason: a status other than COMPLETE, a zero amount, a currency other than USD (Bitcoin rows are [recorded by quantity](#a-payment-apps-export-cash-app-style) instead).
 - A row whose **Account** column names a card or bank, not the app's balance ("Cash", "Your Cash" or a name with "Balance"), is left unticked: that account's own file should have it. Tick it to import it anyway. Deposits and cash-outs are always ticked, as they move money in or out of the balance.
-- **Bitcoin** buys and sells are offered, ticked, as transfers with a second account, *<Institution> - Bitcoin* (savings), made with the import. They are not spending or income. It is held at dollar cost: its market value is not tracked, and selling at a gain or loss leaves that difference in its balance. Enter the dollar cost of the Bitcoin held before the first of these rows (0 if none). A later file uses the same account. Untick the offer to import them as ordinary rows.
+- **Bitcoin** is recorded by quantity on a [Bitcoin account](register.md#bitcoin-accounts), *<Institution> - Bitcoin*, made with the import and offered ticked. A later file uses the same account.
+  - A **buy** or **sell** paid from the balance is a transfer with it: the *Asset Amount* is the quantity, the *Asset Price* the trade's price.
+  - A **withdrawal**, **deposit** or any row in the currency BTC moves quantity only, no dollars.
+  - A buy paid by card or bank is left out unless you tick it; ticked, its quantity and dollar cost go on the Bitcoin account.
+  - A **fee** is written in the row's memo. It is not recorded as a separate charge: the row's *Net Amount* is what moves. A network fee taken in Bitcoin that the file's quantity does not include is not counted; check the quantity held against the app.
+  - A Bitcoin row whose quantity, or direction, cannot be read is held back and listed with the reason.
+  - A movement you already typed by hand (same quantity, within 3 days) is asked about.
+  - Enter the Bitcoin already held (0 if none), before the first of these rows or as of a date, and what it cost in dollars if you know.
+  - Untick the offer to import buys and sells as ordinary rows. Rows that move only Bitcoin are then left out, and the result says how many.
+  - None of this is spending or income.
 
 ## CSV columns
 A CSV file needs its columns matched to the register. The screen shows **Columns (as remembered)** when this institution and layout were used before, and **Columns (check these)** when they were not. The columns are **Date**, **Payee**, **Memo**, either **Amount (one column)** or both **Money out column** and **Money in column**, and optionally **Bank ID**, **Status** and **Category**.
@@ -98,7 +119,7 @@ An import never reconciles. Its entries are marked **âœ“ cleared** at most. **âœ
 After the import, **Import another file** starts the next one.
 
 ## Undo
-One **Undo** in the list of unsaved changes takes back the whole import, with any account made for it (refused while something entered since uses that account). The remembered column layout is listed on its own. Matched entries lose the ID, posted date and status the import gave them (an app-made ID that a bank's ID replaced comes back), and keep any other edits. An amount the import changed goes back, unless you have since changed it again, reconciled the entry or split it; a category chosen since is kept. Entries the import added are taken out, with any edits made to them since, so the same file imported again treats those rows as new. See [Undo](saving.md).
+One **Undo** in the list of unsaved changes takes back the whole import, with any account made for it (refused while something entered since uses that account). A starting balance the import moved goes back too, and the question says so; if you have typed an opening balance since, that one stays. The account's own line cannot be undone while such an import is unsaved: undo the import first. The remembered column layout is listed on its own. Matched entries lose the ID, posted date and status the import gave them (an app-made ID that a bank's ID replaced comes back), and keep any other edits. An amount the import changed goes back, unless you have since changed it again, reconciled the entry or split it; a category chosen since is kept. Entries the import added are taken out, with any edits made to them since, so the same file imported again treats those rows as new. See [Undo](saving.md).
 
 Undo needs a file that **Quick Save** writes to. A register that was never saved, or a browser where Quick Save only downloads, has no Undo for an import. The screen says so before and after **Import**.
 

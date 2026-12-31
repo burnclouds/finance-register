@@ -1,8 +1,12 @@
 // Bank export readers: bytes to text, OFX/QFX statements, CSV tables and their column mapping.
-// Pure and self-contained (no imports, DOM or storage), so it can move into a shared kit.
+// Pure (no DOM or storage; only btc.js and money.js for a payment app's Bitcoin), so it can move into a shared kit.
 // Money is read from the digits as whole cents. Whatever cannot be read is refused or held with a reason.
 
+import { formatSats, parseSats } from './btc.js';
+import { formatCents } from './money.js';
+
 export const MAX_BYTES = 20 * 1024 * 1024;
+
 
 const fail = reason => ({ ok: false, reason });
 class Refusal extends Error {}
@@ -640,11 +644,53 @@ const COLUMN_KEYS = ['dateCol', 'payeeCol', 'memoCol', 'amountCol', 'outflowCol'
 // A payment app's export, told by its header: it is read without any column being chosen.
 const PAYMENT_APP = ['Date', 'Transaction ID', 'Transaction Type', 'Currency', 'Net Amount', 'Asset Type', 'Status', 'Notes',
   'Name of sender/receiver', 'Account'];
-const isPaymentApp = header => PAYMENT_APP.every(name => header.includes(name));
+export const isPaymentApp = header => PAYMENT_APP.every(name => header.includes(name));
 // What its Account column says for the app's own balance; anything else is a card or a bank.
 const OWN_BALANCE = /\bbalance\b|^(your )?cash( app)?$/i;
 // Money moved in or out of the balance, though the column names the bank at the other end.
 const TO_OR_FROM_BANK = /deposit|cash ?(out|in)\b|add cash|withdraw/i;
+
+const isTrade = type => /bitcoin/i.test(type) && /\b(buy|sell|sale)\b/i.test(type);
+const SENT = /withdraw|\bsen[dt]\b|cash ?out/i;
+const RECEIVED = /deposit|receiv|boost|reward|cash ?in\b/i;
+// A row that moves Bitcoin and no dollars of the balance: in the currency BTC, or a Bitcoin movement that is no trade.
+const movesCoin = (type, currency) => currency === 'BTC' || (/bitcoin|\bbtc\b/i.test(type) && !isTrade(type)
+  && (SENT.test(type) || RECEIVED.test(type)));
+
+// The quantity, price and fee of a row that moves Bitcoin. `sats` has no sign; null where none can be read.
+function coinFacts(cell) {
+  const inBtc = cell('Currency').toUpperCase() === 'BTC';
+  const texts = [cell('Asset Amount'), ...(inBtc ? [cell('Net Amount'), cell('Amount')] : [])];
+  const found = texts.map(text => parseSats(text.replace(/[()]/g, ''))).find(one => one.ok && one.sats !== 0);
+  const price = parseAmount(cell('Asset Price'));
+  const fee = parseAmount(cell('Fee'));
+  return { sats: found ? Math.abs(found.sats) : null, ...(price > 0 && { priceCents: price }), ...(fee && { fee: Math.abs(fee) }) };
+}
+
+// Said in the memo, so that nothing of the trade is lost, the fee among it.
+const coinWords = ({ sats, priceCents, fee }) => [formatSats(sats), priceCents && `at ${formatCents(priceCents)}`,
+  fee && `fee ${formatCents(fee)}`].filter(Boolean).join(', ');
+
+// A row that moves Bitcoin and no dollars: {reason}, or the row.
+function coinRow(cell) {
+  const status = cell('Status').toUpperCase();
+  if (status !== 'COMPLETE') return { reason: `Nothing moved: its status is ${status || 'blank'}.` };
+  const { sats, ...facts } = coinFacts(cell);
+  if (sats === null) return { reason: 'This moves Bitcoin, but its quantity cannot be read.' };
+  const type = cell('Transaction Type');
+  const signed = String(cell('Asset Amount') || cell('Net Amount')).trim();
+  const direction = SENT.test(type) ? -1 : RECEIVED.test(type) ? 1 : /^[-(]/.test(signed) ? -1 : 0;
+  if (!direction) return { reason: 'This moves Bitcoin, but whether in or out cannot be told.' };
+  const notes = cell('Notes');
+  const payee = cell('Name of sender/receiver') || notes || type;
+  const worth = cell('Currency').toUpperCase() === 'USD' ? parseAmount(cell('Net Amount')) : null;
+  return {
+    payee,
+    memo: [notes !== payee && notes, coinWords({ sats, ...facts }), worth && `worth ${formatCents(Math.abs(worth))}`]
+      .filter(Boolean).join(' · '),
+    cents: 0, bitcoin: true, coinOnly: true, sats: direction * sats, ...facts,
+  };
+}
 
 // What one of its rows is: {reason} to hold it, or what to lay over the row read from the chosen columns.
 function paymentAppRow(cell, row) {
@@ -657,11 +703,16 @@ function paymentAppRow(cell, row) {
   const notes = cell('Notes');
   const account = cell('Account');
   const payee = row.payee || notes || type;
+  const elsewhere = account && !OWN_BALANCE.test(account) && !TO_OR_FROM_BANK.test(type) && { elsewhere: account };
+  if (!isTrade(type)) return { payee, memo: notes === payee ? '' : notes, ...elsewhere };
+  const { sats, ...facts } = coinFacts(cell);
+  if (sats === null) return { reason: 'A Bitcoin buy or sell whose quantity cannot be read.' };
+  // As the Bitcoin account sees it: money out buys, money in sells.
   return {
     payee,
-    memo: notes === payee ? '' : notes,
-    ...(account && !OWN_BALANCE.test(account) && !TO_OR_FROM_BANK.test(type) && { elsewhere: account }),
-    ...(/bitcoin/i.test(type) && /\b(buy|sell|sale)\b/i.test(type) && { bitcoin: true }),
+    memo: [notes !== payee && notes, coinWords({ sats, ...facts })].filter(Boolean).join(' · '),
+    ...elsewhere,
+    bitcoin: true, sats: row.cents < 0 ? sats : -sats, ...facts,
   };
 }
 
@@ -744,6 +795,15 @@ export function mapRows(table, profile) {
       hold('The date is missing or does not match the date format.');
       continue;
     }
+    const txId = text('idCol');
+    const cell = name => (cells[table.header.indexOf(name)] ?? '').trim();
+    // Before the amount is read: a row in BTC has none in dollars.
+    if (app && movesCoin(cell('Transaction Type'), cell('Currency').toUpperCase())) {
+      const { reason, ...more } = coinRow(cell);
+      if (reason) hold(reason);
+      else rows.push({ line, date, ...more, ...(txId && { txId }) });
+      continue;
+    }
     let cents;
     if (single) {
       cents = parseAmount(text('amountCol'));
@@ -760,7 +820,6 @@ export function mapRows(table, profile) {
       hold('The amount is missing or cannot be read.');
       continue;
     }
-    const txId = text('idCol');
     const row = {
       line, date, payee: text('payeeCol'), memo: text('memoCol'), cents,
       ...(txId && { txId }),
@@ -769,7 +828,7 @@ export function mapRows(table, profile) {
       ...(balance >= 0 && { balanceCents: parseAmount((cells[balance] ?? '').trim()) }),
     };
     if (app) {
-      const { reason, ...more } = paymentAppRow(name => (cells[table.header.indexOf(name)] ?? '').trim(), row);
+      const { reason, ...more } = paymentAppRow(cell, row);
       if (reason) {
         hold(reason);
         continue;
@@ -782,8 +841,8 @@ export function mapRows(table, profile) {
   // One ID on posted rows of different dates or amounts is no transaction ID (a cheque number, say): the whole column
   // is left out, and the rows are given IDs as where there is none.
   const seen = new Map();
-  const ignoredIds = rows.some(({ txId, date, cents, pending }) => {
-    if (!txId || pending) return false;
+  const ignoredIds = rows.some(({ txId, date, cents, pending, coinOnly }) => {
+    if (!txId || pending || coinOnly) return false;
     const what = `${date} ${cents}`;
     if (!seen.has(txId)) seen.set(txId, what);
     return seen.get(txId) !== what;

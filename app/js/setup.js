@@ -10,7 +10,7 @@ import { saveRule } from './recurringcommands.js';
 import { setYearBudgets } from './register.js';
 import { newProblems } from './review.js';
 import { payeeGroupKey } from './payees.js';
-import { annualBudgetId, convertPairToTransfer, convertedId, makeCategory, manifest } from './schema.js';
+import { annualBudgetId, balanceOnly, convertPairToTransfer, convertedId, makeCategory, manifest } from './schema.js';
 import { latestSplits, namer } from './suggest.js';
 import { categoryLabels, isReservedCategoryName, nameKey } from './view.js';
 
@@ -38,7 +38,7 @@ function ends(data, live) {
   const taken = r => [r.convertedTo, convertedId(r.id)]
     .some(id => byId.has(id) && selfLive(byId.get(id), spec));
   return liveOf(data, 'entries', live)
-    .filter(r => r.type === 'entry' && r.amountCents !== 0 && accounts.has(r.accountId) && !taken(r));
+    .filter(r => r.type === 'entry' && !balanceOnly(r) && r.amountCents !== 0 && accounts.has(r.accountId) && !taken(r));
 }
 
 const possiblePair = (out, into) => out.amountCents < 0 && into.amountCents === -out.amountCents
@@ -143,7 +143,7 @@ function commonest(values) {
 }
 
 const uncategorised = (data, live) => liveOf(data, 'entries', live)
-  .filter(r => r.type === 'entry' && !r.splits?.length);
+  .filter(r => r.type === 'entry' && !balanceOnly(r) && !r.splits?.length);
 
 // Categories that can be chosen: live, not archived, not called "Transfer".
 const choosable = (data, live) => liveOf(data, 'categories', live)
@@ -217,7 +217,8 @@ export function applyCategory(data, { ids, categoryId }, now) {
   const entries = data.entries.map(record => {
     if (!wanted.has(record.id) || !live.get('entries').has(record.id) || record.type !== 'entry') return record;
     skipped.gone -= 1;
-    if (record.splits?.length) skipped.categorised += 1;
+    if (balanceOnly(record)) skipped.gone += 1;
+    else if (record.splits?.length) skipped.categorised += 1;
     else if (reconciled(record)) skipped.reconciled += 1;
     else {
       categorised += 1;
@@ -380,7 +381,7 @@ function payeeSeries(data, live) {
   const name = namer(data, live);
   const groups = new Map();
   for (const record of liveOf(data, 'entries', live)) {
-    if (record.type !== 'entry' || !record.amountCents || !(record.payee ?? '').trim()) continue;
+    if (record.type !== 'entry' || balanceOnly(record) || !record.amountCents || !(record.payee ?? '').trim()) continue;
     const key = JSON.stringify([record.amountCents > 0 ? 'in' : 'out', payeeGroupKey(name(record.payee))]);
     groups.set(key, [...(groups.get(key) ?? []), record]);
   }
@@ -538,7 +539,7 @@ function existing(data, live, categoryId, year) {
 //   monthly amount then spreads it over the year, and the month it falls in will be short.
 export function proposals(data, targetYear, sourceYear = targetYear - 1) {
   const live = liveIds(data, manifest);
-  const present = liveOf(data, 'entries', live).map(r => r.date.slice(0, 7))
+  const present = liveOf(data, 'entries', live).filter(r => !balanceOnly(r)).map(r => r.date.slice(0, 7))
     .filter(month => month.startsWith(`${sourceYear}-`)).sort();
   const result = {
     targetYear, sourceYear, coveredMonths: 0, firstMonth: present[0] ?? null, lastMonth: present.at(-1) ?? null,

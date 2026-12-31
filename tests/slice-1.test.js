@@ -224,7 +224,7 @@ const everything = () => register({
 });
 
 test('the schema has every collection, and a full register round trips', () => {
-  assert.equal(S.SCHEMA_VERSION, 2);
+  assert.equal(S.SCHEMA_VERSION, 3);
   assert.equal(manifest.app, 'finance-register');
   assert.deepEqual(Object.keys(manifest.collections), [
     'accounts', 'categories', 'annualBudgets', 'budgetMonths', 'budgetCovers', 'entries', 'statementCheckpoints',

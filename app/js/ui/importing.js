@@ -4,17 +4,20 @@
 // Rows are redrawn one at a time, so that a category box in use stays.
 
 import { DATE_FORMATS, MAX_BYTES, mapRows, readBankFile } from '../bankfile.js';
-import { findProfile, planImport } from '../importing.js';
+import { fileRank, findProfile, planImport } from '../importing.js';
+import { balanceThrough, importQuestion, importShift, satsThrough } from '../balance.js';
+import { formatSats } from '../btc.js';
 import { bitcoinAccount, importWithAccounts, matchAccount, typeFromFile } from '../importaccount.js';
+import { statementsOf } from '../reconcile.js';
 import {
   CLASS_WORDS, actionOf, chosen, dateChoices, itemFlags, itemMark, keptFile, moneyWords, sampleRows, startingProfile,
-  tally, usableColumns, withColumn,
+  rowMoney, runningBalances, tally, usableColumns, withColumn,
 } from '../importpreview.js';
 import { resolveName } from '../forms.js';
 import { searchCategories } from '../suggest.js';
-import { accountList, categoryLabels } from '../view.js';
-import { makeAccount } from '../schema.js';
-import { TYPE_NAMES, money } from '../wording.js';
+import { accountList, categoryLabels, registerView } from '../view.js';
+import { MONEY_TYPES, makeAccount } from '../schema.js';
+import { TYPE_NAMES, balanceText, money } from '../wording.js';
 import { categoryBox } from './category.js';
 import { newAccountFields } from './newaccount.js';
 import { combo } from './combo.js';
@@ -38,7 +41,7 @@ export function importScreen(app) {
   // to be made). Otherwise both follow the file.
   const blank = () => ({
     institution: '', typed: false, accountId: '', picked: false, why: '', statement: null, profile: null, remembered: false,
-    choices: {}, seen: [], account: {}, bitcoin: {},
+    choices: {}, seen: [], account: {}, bitcoin: {}, include: {},
   });
   let file = app.imports.file();
   let state = { ...blank(), ...app.imports.state() };
@@ -55,6 +58,9 @@ export function importScreen(app) {
   let heldLimit = PAGE;
   let onlyUndecided = false;
   const rowNodes = new Map();
+  // The balance after each row, by row index, as words; and the registers it is worked out over.
+  let afterRows = new Map();
+  let registers = { data: null, views: new Map() };
   // What the new-account fields came to: the accounts to make with the import.
   let accounts = { why: '' };
 
@@ -68,12 +74,19 @@ export function importScreen(app) {
       if (rows) {
         // A row recorded as a transfer has no category.
         for (const item of plan?.items ?? []) {
+          // With no Bitcoin account, a row that moves only Bitcoin cannot be added.
+          if (item.row.coinOnly) {
+            if (state.bitcoin.off) choiceOf(item.index).action = 'skip';
+            else delete state.choices[item.index];
+            continue;
+          }
           const choice = item.row.bitcoin && state.choices[item.index];
           if (choice) {
             delete choice.categoryId;
             delete choice.categoryText;
           }
         }
+        drawSummary();
         drawList();
       }
       keep();
@@ -96,8 +109,12 @@ export function importScreen(app) {
   });
   const footer = el('div', { class: 'import-end' });
   const result = el('div');
-  const work = el('div', {}, source, columns, problem, summary, newAccount.bitcoinNode, tools, list, more,
-    footer);
+  // Whether the rows are in a balance typed for an account that is already there.
+  const include = el('div');
+  let asked = '';
+  // What decides the import, and Import itself, come before the rows, of which there may be hundreds.
+  const work = el('div', {}, source, columns, problem, summary, newAccount.bitcoinNode, tools, include, footer, list,
+    more);
   const node = el('section', { class: 'register importing' }, head, notice, result, work);
 
   // ---- where it goes
@@ -171,7 +188,7 @@ export function importScreen(app) {
   source.append(fileField, fileLine, institution.node, field('Account', account), whyAccount, newAccount.node, gateNote);
 
   function drawAccounts() {
-    const open = accountList(app.data());
+    const open = accountList(app.data()).filter(a => MONEY_TYPES.includes(a.type));
     account.replaceChildren(...(open.length ? [el('option', { value: '' }, 'Choose…')] : []),
       ...open.map(a => el('option', { value: a.id }, `${a.name} (${TYPE_NAMES[a.type]})`)),
       el('option', { value: 'new' }, 'New account'));
@@ -228,6 +245,7 @@ export function importScreen(app) {
   function startOver() {
     state.choices = {};
     state.seen = [];
+    state.include = {};
     limit = PAGE;
     heldLimit = PAGE;
     onlyUndecided = false;
@@ -320,7 +338,7 @@ export function importScreen(app) {
     columns.replaceChildren(columnsBox, ...(ignored ? [ignored] : []), ...(rows.length ? [el('div', { class: 'samples' },
       el('p', { class: 'note' }, 'Sample rows. Check that money in and money out are the right way round.'),
       el('ul', {}, rows.map(row => el('li', {}, `${row.date} ${row.payee || '(no payee)'}: `,
-        el('strong', {}, moneyWords(row.cents))))))] : []));
+        el('strong', {}, rowMoney(row))))))] : []));
   }
 
   // ---- the plan
@@ -329,7 +347,8 @@ export function importScreen(app) {
   function replan() {
     planned = app.data();
     plan = null;
-    if (state.accountId && state.accountId !== 'new' && !accountList(planned).some(a => a.id === state.accountId)) {
+    if (state.accountId && state.accountId !== 'new'
+      && !accountList(planned).some(a => a.id === state.accountId && MONEY_TYPES.includes(a.type))) {
       state.accountId = '';
       state.picked = false;
       state.choices = {};
@@ -464,6 +483,76 @@ export function importScreen(app) {
       }));
   }
 
+  // The balance line of one row: empty while the starting figure is not known.
+  const balanceLine = index => el('p', { class: 'note row-balance' }, afterRows.get(index) ?? '');
+
+  // Works out the balance after every row, those not yet shown among them, and writes it on the rows on show.
+  function drawBalances(open) {
+    afterRows = new Map();
+    if (plan) {
+      const data = app.data();
+      if (registers.data !== data) registers = { data, views: new Map() };
+      const view = id => {
+        if (!registers.views.has(id)) registers.views.set(id, registerView(data, id));
+        return registers.views.get(id);
+      };
+      const rank = fileRank(plan.rows);
+      const actions = plan.items.map(item => actionOf(item, state.choices[item.index]));
+      // {words, byId, byIndex} for one account, or null. `unit` is 'cents' or 'sats'.
+      const over = (id, unit, fresh, moves) => {
+        const account = id && data.accounts.find(a => a.id === id);
+        const question = open.find(one => one.account.id === id);
+        const figure = unit === 'sats' ? 'openingSats' : 'openingBalanceCents';
+        const opening = !account ? fresh?.opening : !question ? account[figure] ?? 0
+          : !question.answer ? null : question.answer === 'no' ? account[figure] ?? 0 : question.shift?.changes[figure];
+        const kind = account?.type ?? fresh?.type;
+        if (opening === null || opening === undefined || !kind) return null;
+        const existing = (account ? view(id).rows : []).map(row => (
+          { id: row.id, date: row.date, amount: unit === 'sats' ? row.sats : row.amountCents }));
+        const added = [];
+        const changed = new Map();
+        for (const item of plan.items) {
+          const amount = moves(item.row);
+          if (amount === null) continue;
+          if (actions[item.index] === 'add') {
+            added.push({ index: item.index, date: item.row.date, amount, order: rank(item.index) });
+          } else if (actions[item.index] === 'match-bank') changed.set(item.target.id, amount);
+        }
+        return {
+          words: cents => (cents === null ? 'unknown' : unit === 'sats' ? formatSats(cents) : balanceText(kind, cents)),
+          ...runningBalances(opening, existing, added, changed),
+        };
+      };
+      const isNew = state.accountId === 'new';
+      const money = over(isNew ? null : state.accountId, 'cents',
+        { opening: accounts.openingCents, type: accounts.kind }, row => (row.coinOnly || onCoin(row) ? null : row.cents));
+      const coin = (accounts.transferTo || accounts.bitcoin)
+        ? over(accounts.transferTo, 'sats', { opening: accounts.openingSats, type: 'bitcoin' },
+          row => (row.bitcoin ? row.sats : null)) : null;
+      for (const item of plan.items) {
+        const { row, index } = item;
+        const action = actions[index];
+        const parts = [];
+        for (const [one, label, moved] of [[money, 'Balance after', !row.coinOnly && !onCoin(row)],
+          [coin, 'Bitcoin after', Boolean(row.bitcoin)]]) {
+          if (!one || !moved) continue;
+          if (action === 'add') parts.push(`${label}: ${one.words(one.byIndex.get(index))}`);
+          // Matched, or left as it is in the register: the balance after that entry.
+          else if (item.target && one.byId.has(item.target.id)
+            && (action === 'match' || action === 'match-bank' || item.class === 'imported'
+              || item.class === 'changed-amount' && action === 'skip')) {
+            parts.push(`${label}: ${one.words(one.byId.get(item.target.id))}`);
+          } else parts.push(action === null ? `${label}: not counted until you choose` : 'Not in the balance');
+        }
+        if (parts.length) afterRows.set(index, [...new Set(parts)].join(' · '));
+      }
+    }
+    for (const [index, li] of rowNodes) {
+      const line = li.querySelector('.row-balance');
+      if (line) line.textContent = afterRows.get(index) ?? '';
+    }
+  }
+
   function fillRow(li, item) {
     const { row } = item;
     const action = actionOf(item, state.choices[item.index]);
@@ -472,20 +561,23 @@ export function importScreen(app) {
       el('div', { class: 'import-head' },
         el('span', { class: 'r-date' }, row.date),
         el('strong', {}, row.payee || '(no payee)'),
-        el('span', { class: `import-amount ${row.cents < 0 ? 'out' : 'in'}` }, moneyWords(row.cents))),
+        el('span', { class: `import-amount ${(row.coinOnly ? row.sats : row.cents) < 0 ? 'out' : 'in'}` }, rowMoney(row))),
       ...[
         row.memo && row.memo !== row.payee && el('span', { class: 'note' }, row.memo),
         el('span', { class: 'badge' }, CLASS_WORDS[item.class]),
         ...itemFlags(item).map(text => el('span', { class: 'badge warn' }, text)),
+        balanceLine(item.index),
         item.target && el('div', { class: 'import-target' },
           el('span', { class: 'note' }, 'In the register: '), targetWords(item)),
         choicePart(item),
-        action === 'add' && (asTransfer(row) ? el('p', { class: 'note' }, 'A transfer: not spending or income.')
-          : categoryPart(item)),
+        action === 'add' && (onCoin(row) ? el('p', { class: 'note' }, 'On the Bitcoin account: not spending or income.')
+          : asTransfer(row) ? el('p', { class: 'note' }, 'A transfer: not spending or income.') : categoryPart(item)),
+        row.coinOnly && state.bitcoin.off && el('p', { class: 'note' }, 'Left out: Bitcoin is not being recorded.'),
       ].filter(Boolean));
   }
 
   const asTransfer = row => row.bitcoin && !state.bitcoin.off && state.institution.trim();
+  const onCoin = row => asTransfer(row) && (row.coinOnly || row.elsewhere);
 
   function redrawRow(item, focus) {
     const li = rowNodes.get(item.index);
@@ -570,24 +662,128 @@ export function importScreen(app) {
     tools.setAttribute('class', 'actions');
   }
 
+  // The accounts that are there and take rows dated by their balance date: {account, rows, question, answer, shift}.
+  function questions() {
+    if (!plan) return [];
+    const data = app.data();
+    const adding = plan.items.filter(item => actionOf(item, state.choices[item.index]) === 'add').map(item => item.row);
+    const into = [[state.accountId, adding.filter(row => !row.coinOnly && !onCoin(row))
+      .map(row => ({ date: row.date, cents: row.cents }))]];
+    // An existing Bitcoin account takes the other side of each transfer, and what moves only Bitcoin.
+    if (accounts.transferTo) {
+      into.push([accounts.transferTo, adding.filter(row => row.bitcoin)
+        .map(row => ({ date: row.date, cents: 0 - row.cents || 0, sats: row.sats }))]);
+    }
+    return into.flatMap(([id, rows]) => {
+      const account = data.accounts.find(a => a.id === id);
+      const question = account && importQuestion(account, rows);
+      if (!question) return [];
+      const picked = state.include[id];
+      const answer = question.choices.includes(picked) ? picked : question.default;
+      const shift = answer && answer !== 'no' ? importShift(account, rows, answer) : null;
+      return [{ account, rows, question, answer, shift }];
+    });
+  }
+
+  function answerWords(one, choice) {
+    const { account, rows, question } = one;
+    const { date } = question;
+    const data = app.data();
+    // A Bitcoin account's balance is said in Bitcoin.
+    const coin = account.type === 'bitcoin';
+    const through = coin ? satsThrough : balanceThrough;
+    const now = through(data, account.id, date);
+    const shown = cents => (coin ? formatSats(cents) : balanceText(account.type, cents));
+    const figure = coin ? 'openingSats' : 'openingBalanceCents';
+    if (choice === 'no') {
+      const after = now + rows.filter(row => row.date <= date).reduce((sum, row) => sum + (coin ? row.sats ?? 0 : row.cents), 0);
+      return `No, add them on top: the balance on ${date} becomes ${shown(after)} (now ${shown(now)}). The opening `
+        + 'balance stays.';
+    }
+    const { changes, included } = importShift(account, rows, choice);
+    const which = question.choices.length > 2 ? (choice === 'before' ? ` dated before ${date}` : ` up to and including ${date}`) : '';
+    const rest = rows.filter(row => row.date <= date).length - included.length;
+    return `Yes, it includes ${which ? `those${which}` : 'them'}: the balance stays ${
+      shown(through(data, account.id, changes.balanceDate))} on ${changes.balanceDate}. The opening balance ${
+      shown(account[figure])} on ${account.openingDate} becomes ${shown(changes[figure])} on ${
+      changes.openingDate}.${rest ? ` The ${plural(rest, 'row')} of ${date} ${rest === 1 ? 'is' : 'are'} added on top.` : ''}`;
+  }
+
+  function drawIncludes(list) {
+    const key = JSON.stringify(list.map(one => [one.account.id, one.account.name, one.account.openingBalanceCents,
+      one.account.openingDate, one.account.balanceDate, one.rows, one.answer,
+      balanceThrough(app.data(), one.account.id, one.question.date)]));
+    if (key === asked) return;
+    asked = key;
+    const held = document.activeElement?.getAttribute?.('name');
+    include.replaceChildren(...list.map((one, i) => {
+      const { account, question, answer } = one;
+      const about = question.marked ? `Its balance was typed as of ${question.date}.`
+        : `Its opening balance is dated ${question.date}.`;
+      const reconciled = statementsOf(app.data(), account.id).length;
+      return el('fieldset', { class: 'include-question' },
+        el('legend', {}, `Does the balance of “${account.name}” already include these rows?`),
+        el('p', { class: 'note' }, `${plural(question.rows.length, 'row')} to be added ${
+          question.rows.length === 1 ? 'is' : 'are'} dated ${question.date} or earlier. ${about}`),
+        question.choices.map(choice => {
+          const radio = el('input', { type: 'radio', name: `include-${i}`, value: choice });
+          radio.checked = answer === choice;
+          radio.addEventListener('change', () => {
+            state.include[account.id] = choice;
+            keep();
+            drawFooter();
+          });
+          return el('label', { class: 'check' }, radio, el('span', {}, answerWords(one, choice)));
+        }),
+        reconciled > 0 && el('p', { class: 'note' }, 'This account has a finished statement. If the opening balance moves, '
+          + 'it will not match again until the imported rows are ticked.'));
+    }));
+    if (held?.startsWith('include-')) include.querySelector(`[name=${held}]`)?.focus();
+  }
+
   function drawFooter() {
     const cancel = (file || state.institution || state.picked) && button('Cancel import', cancelImport);
     accounts = newAccount.draw({
       data: app.data(), plan, read,
+      header: file?.format === 'csv' ? file.table.header : null,
       statement: file?.format === 'ofx' ? file.statements[state.statement] : null,
     });
+    const open = questions();
+    drawIncludes(open);
+    drawBalances(open);
+    const unsaid = open.some(one => !one.answer) || open.some(one => one.answer !== 'no' && !one.shift);
     const found = plan && tally(plan.items, state.choices);
     const go = button('Import', run, { class: 'button primary', 'data-action': 'import' });
     const adds = found && found.add > 0;
     go.disabled = !found || !plan.items.length || found.undecided > 0 || found.badCategory > 0 || !state.institution.trim()
-      || Boolean(accounts.why) || (state.accountId === 'new' && !adds);
+      || Boolean(accounts.why) || (state.accountId === 'new' && !adds) || unsaid;
+    // A reason about something elsewhere on the page comes with the way to it.
+    const undecided = () => {
+      const item = plan.items.find(one => actionOf(one, state.choices[one.index]) === null
+        || (actionOf(one, state.choices[one.index]) === 'add' && state.choices[one.index]?.categoryText !== undefined));
+      if (!item) return;
+      if (!rowNodes.has(item.index)) {
+        onlyUndecided = true;
+        limit = PAGE;
+        drawSummary();
+        drawList();
+      }
+      rowNodes.get(item.index)?.querySelector('input')?.focus();
+    };
     const why = !file || !plan ? ''
       : !plan.items.length ? 'No rows can be imported.'
         : found.undecided ? `${plural(found.undecided, 'row still needs', 'rows still need')} a choice.`
           : found.badCategory ? `${plural(found.badCategory, 'row has', 'rows have')} category text that names no category.`
             : !state.institution.trim() ? 'Enter the institution.'
-              : state.accountId === 'new' && !adds ? 'No row is being added, so there is no account to make.' : accounts.why;
+              : state.accountId === 'new' && !adds ? 'No row is being added, so there is no account to make.'
+                : accounts.why || (unsaid ? 'Say whether the balance already includes the earlier rows.' : '');
+    const to = !why || !plan?.items.length ? null
+      : found.undecided || found.badCategory ? undecided
+        : !state.institution.trim() ? () => institution.node.querySelector('input').focus()
+          : accounts.why ? accounts.control && (() => accounts.control.focus())
+            : unsaid ? () => include.querySelector('input')?.focus() : null;
     footer.replaceChildren(...[why && el('p', { class: 'problem why' }, why),
+      to && button('Go to it', to, { class: 'button small', 'data-action': 'go-to' }),
       file && el('p', { class: 'note' }, UNDO_NOTE),
       el('div', { class: 'actions' }, file && go, cancel)].filter(Boolean));
   }
@@ -644,6 +840,8 @@ export function importScreen(app) {
       account: accounts.account ?? undefined,
       bitcoin: accounts.bitcoin,
       transferTo: accounts.transferTo,
+      includes: Object.fromEntries(questions()
+        .map(one => [one.account.id, { answer: one.answer, ...one.shift?.changes }])),
     };
     const held = read.held.length;
     importing = true;
@@ -663,7 +861,7 @@ export function importScreen(app) {
       return;
     }
     // The screen's data is behind: read it again, so that what no longer applies is dropped.
-    if (['changed', 'bad-category', 'bad-account', 'closed-account', 'duplicate-name'].includes(written.code)) {
+    if (['changed', 'include-unanswered', 'bad-category', 'bad-account', 'closed-account', 'duplicate-name'].includes(written.code)) {
       await app.reload();
       notice.textContent = `Nothing was written. ${notice.textContent || 'The register has changed since the preview. Look at the rows again.'}`;
       return;
@@ -684,6 +882,7 @@ export function importScreen(app) {
       el('p', { class: 'notice' }, `${made.length ? `New ${made.length === 1 ? 'account' : 'accounts'}: ${made.join(', ')}. ` : ''
       }Imported into ${name}. Added: ${done.added}. Matched: ${done.matched}. Skipped: ${done.skipped}.${
         done.carried ? ` ID added to a replacing entry: ${done.carried}.` : ''}${
+        done.coinsLeft ? ` Bitcoin movements left out: ${done.coinsLeft}.` : ''}${
         done.amountsChanged ? ` Amounts changed to the bank’s: ${done.amountsChanged}.` : ''}${
         done.held ? ` Held back and not imported: ${done.held}.` : ''}`),
       warningBox(warningLines(data, {
@@ -722,6 +921,12 @@ export function importScreen(app) {
     }
     const { accountId } = asked;
     if (!accountId || accountId === state.accountId) return true;
+    const wanted = app.data().accounts.find(a => a.id === accountId);
+    if (wanted && !MONEY_TYPES.includes(wanted.type)) {
+      notice.textContent = 'A bank file is not imported into a Bitcoin, retirement or investment account. Choose the '
+        + 'account the money is in.';
+      return true;
+    }
     if (file && state.accountId) {
       const name = app.data().accounts.find(a => a.id === state.accountId)?.name ?? 'another account';
       notice.textContent = `An import into ${name} is under way. Import or cancel it first.`;

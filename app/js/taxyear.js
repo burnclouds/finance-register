@@ -7,9 +7,10 @@
 const yearOf = date => date.slice(0, 4);
 const firstDay = year => `${year}-01-01`;
 
-// The balance as `date` begins.
+// The balance as `date` begins: cents, or satoshis on a Bitcoin account.
 const balanceBefore = ({ account, rows }, date) => {
   const last = rows.findLast(row => row.date < date);
+  if (account.type === 'bitcoin') return last ? last.runningSats : account.openingSats ?? 0;
   return last ? last.runningCents : account.openingBalanceCents;
 };
 

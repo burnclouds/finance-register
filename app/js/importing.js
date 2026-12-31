@@ -27,8 +27,8 @@ import { editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, union
 import { canonical, compare } from '../kit/records.js';
 import { newProblems } from './review.js';
 import {
-  GENERATED, WINDOW_DAYS, attachBankId, bankFacts, isDate, isRowId, lineage, makeImportProfile, manifest,
-  missingReferences, normalizePayee, rememberedFacts, rowId,
+  GENERATED, INVESTMENT_TYPES, WINDOW_DAYS, attachBankId, bankFacts, isDate, isRowId, lineage, makeImportProfile,
+  manifest, missingReferences, normalizePayee, rememberedFacts, rowId,
 } from './schema.js';
 import { payeeGroupKey } from './payees.js';
 import { NEAR } from './recurring.js';
@@ -61,7 +61,34 @@ const bankIdOf = row => {
 };
 
 const goodRow = row => row && isDate(row.date) && Number.isSafeInteger(row.cents)
-  && typeof row.payee === 'string';
+  && typeof row.payee === 'string' && (row.sats === undefined || (Number.isSafeInteger(row.sats) && row.sats !== 0));
+
+// The quantity a record's side moves, without its sign; undefined where it records none.
+const coinsOf = (record, side) => (side ? record[`${side}Sats`] ?? record[`${side === 'from' ? 'to' : 'from'}Sats`]
+  : record.sats === undefined ? undefined : Math.abs(record.sats));
+
+// Rows that move Bitcoin and none of this account's money are looked for on the entries that hold satoshis, by bank ID
+// and quantity. One typed by hand is asked about.
+function findCoins(data, items, isLive) {
+  const records = [...data.entries].filter(r => r.sats !== undefined).sort((a, b) => compare(a.id, b.id));
+  const claimed = new Set();
+  const take = (item, fits) => records.find(r => !claimed.has(r.id) && r.sats === item.row.sats && fits(r));
+  const mark = (item, cls, record, more) => {
+    claimed.add(record.id);
+    Object.assign(item, { class: cls, ...more, target: targetView(record, '') });
+  };
+  const listed = items.filter(item => !item.row.pending && item.bank);
+  for (const item of listed) {
+    const found = take(item, r => isLive(r) && [...bankFacts(r), ...rememberedFacts(r)].some(f => f.id === item.bank.id));
+    if (found) mark(item, 'imported', found);
+  }
+  for (const item of items.filter(one => one.class === 'new')) {
+    const near = r => daysApart(r.date, item.row.date) <= WINDOW_DAYS;
+    const found = take(item, r => isLive(r) && near(r) && !bankFacts(r).length);
+    if (found) mark(item, 'entered', found);
+    else if (records.some(r => !isLive(r) && r.sats === item.row.sats && near(r))) item.deletedBefore = true;
+  }
+}
 
 // Where each row stands among rows like it in this file, and its ID: the bank's, else for a posted row one made from
 // the row. Pending rows are counted last, so that leaving one out does not renumber the others. `repeat` counts the
@@ -89,6 +116,13 @@ function ordinals(rows) {
     found[i] = { key, n: key === same ? repeat : count(key), repeat, bank };
   }
   return found;
+}
+
+// Where each row of a file stands in time: the file's order, turned round where its dates run newest first. Entries
+// added by an import are given this order among those of one day.
+export function fileRank(rows) {
+  const newestFirst = rows.length > 1 && rows[0].date > rows.at(-1).date;
+  return index => (newestFirst ? rows.length - 1 - index : index);
 }
 
 // The ID of the entry a row makes: from the file alone, but for `again`, used where the ID is already taken.
@@ -142,6 +176,10 @@ export function planImport(data, accountId, rows) {
   const account = data.accounts.find(a => a.id === accountId);
   if (!account || !live.get('accounts').has(accountId)) return refused('bad-account', 'That account is not there.');
   if (account.status === 'closed') return refused('closed-account', 'Reopen the account before importing into it.');
+  if (account.type === 'bitcoin' || INVESTMENT_TYPES.includes(account.type)) {
+    return refused('balance-record', 'A bank file cannot be imported into a Bitcoin, retirement or investment account. '
+      + 'Choose the account the file’s money is in.');
+  }
   if (!Array.isArray(rows) || !rows.every(goodRow)) return refused('bad-rows', 'A row has no usable date or amount.');
 
   const records = [...data.entries].sort((a, b) => compare(a.id, b.id));
@@ -163,6 +201,9 @@ export function planImport(data, accountId, rows) {
 
   const places = ordinals(rows);
   const items = rows.map((row, index) => ({ index, row, class: 'new', bank: places[index].bank }));
+  findCoins(data, items.filter(item => item.row.coinOnly || (item.row.bitcoin && item.row.elsewhere)), isLive);
+  // What is left for the account of the file.
+  const money = items.filter(item => !item.row.coinOnly && !(item.row.bitcoin && item.row.elsewhere));
   // One record, or side of a transfer, absorbs one row.
   const claimed = new Set();
   const claimKey = (record, side) => JSON.stringify([record.id, side ?? '*']);
@@ -173,7 +214,7 @@ export function planImport(data, accountId, rows) {
     if (daysFrom(record, side, item.row.date) > WINDOW_DAYS) item.dateDiffers = true;
   };
   // Posted rows first, so that a pending one takes nothing from them.
-  const inTurn = [...items].sort((a, b) => Boolean(a.row.pending) - Boolean(b.row.pending) || a.index - b.index);
+  const inTurn = [...money].sort((a, b) => Boolean(a.row.pending) - Boolean(b.row.pending) || a.index - b.index);
 
   // 1. By bank ID. All exact rows first, so that nothing else takes their records.
   const deletedIds = new Set();
@@ -273,6 +314,9 @@ export function planImport(data, accountId, rows) {
     const payee = payeeKey(item.row.payee);
     for (const { record, side } of standing.get(item.row.cents) ?? []) {
       if (!near(item, record, side)) continue;
+      // Another quantity is another trade.
+      const coins = item.row.sats === undefined ? undefined : coinsOf(record, side);
+      if (coins !== undefined && coins !== Math.abs(item.row.sats)) continue;
       // A record that holds another of this account's IDs of this kind is another transaction. An ID the app made says
       // no such thing, of the row or of the record.
       const field = bank && sided(side, bank.kind);
@@ -319,7 +363,7 @@ export function planImport(data, accountId, rows) {
   const pastSplits = latestSplits(data);
   for (const item of items) {
     const { row } = item;
-    if (item.class === 'new') {
+    if (item.class === 'new' && !row.coinOnly) {
       const gone = ({ record, side }) => near(item, record, side)
         && payeeKey(record.payee ?? '').group === payeeKey(row.payee).group;
       if (deletedIds.has(item.index) || deleted.get(row.cents)?.some(gone)) item.deletedBefore = true;
@@ -330,9 +374,12 @@ export function planImport(data, accountId, rows) {
         });
       }
     }
-    item.splits = item.class === 'imported' ? [] : splitsFor(data, pastSplits(row.payee), row.cents);
+    item.splits = item.class === 'imported' || row.bitcoin ? [] : splitsFor(data, pastSplits(row.payee), row.cents);
     item.categoryId = item.splits[0]?.categoryId ?? null;
-    item.beforeOpening = row.date < account.openingDate;
+    item.beforeOpening = !row.coinOnly && row.date < account.openingDate;
+    // The match keeps an entry that records no Bitcoin, so the quantity would be counted nowhere: said on the row.
+    if (row.bitcoin && item.target && !row.coinOnly && item.class !== 'imported'
+      && coinsOf(data.entries.find(r => r.id === item.target.id), item.target.side) === undefined) item.noCoin = true;
     Object.assign(item, choicesFor(item));
   }
   return { ok: true, accountId, rows, items };
@@ -346,6 +393,7 @@ function choicesFor(item) {
 
 function choicesByClass({ class: cls, row, repeatedId, target, keeps }) {
   if (cls === 'imported') return { choices: ['skip'], default: 'skip' };
+  if (cls === 'entered') return { choices: ['skip', 'add'], default: null };
   // The bank has not posted it: left out unless asked for, and it cannot be matched.
   if (row.pending) return { choices: ['skip', 'add'], default: 'skip' };
   // Money that did not come from or reach this account (a payment app paid by card): the same.
@@ -366,7 +414,7 @@ const signature = item => canonical([item.class, item.target?.id ?? null, item.t
 
 // A row recorded as money moved to or from another account of the user's: a transfer, with the bank's facts on the
 // side of the account the file is for. Nothing is known of the other side.
-function newTransfer(accountId, otherId, item, id, importId, at) {
+function newTransfer(accountId, otherId, item, id, importId, at, order) {
   const { row } = item;
   const out = row.cents < 0;
   const side = out ? 'from' : 'to';
@@ -374,7 +422,7 @@ function newTransfer(accountId, otherId, item, id, importId, at) {
   const time = new Date(at).toISOString();
   const record = {
     id,
-    createdAt: time,
+    createdAt: new Date(new Date(at).getTime() + order).toISOString(),
     updatedAt: GENERATED,
     type: 'transfer',
     fromAccountId: out ? accountId : otherId,
@@ -387,6 +435,9 @@ function newTransfer(accountId, otherId, item, id, importId, at) {
       [sided(side, `${bank.kind}AccountId`)]: accountId,
     }),
     ...(!row.pending && { [sided(side, 'postedDate')]: row.date }),
+    // The quantity goes to the Bitcoin account's side.
+    ...(row.sats && { [row.sats > 0 ? 'toSats' : 'fromSats']: Math.abs(row.sats) }),
+    ...(row.priceCents && { priceCents: row.priceCents }),
     imports: [{ id: importId, made: true, at: time }],
   };
   for (const group of Object.values(spec.groups)) {
@@ -397,7 +448,7 @@ function newTransfer(accountId, otherId, item, id, importId, at) {
   return row.pending ? record : setMark(record, spec, side, 'cleared', GENERATED);
 }
 
-function newEntry(accountId, item, id, importId, categoryId, at) {
+function newEntry(accountId, item, id, importId, categoryId, at, order) {
   const { row } = item;
   const bank = !row.pending && item.bank;
   let { splits } = item;
@@ -405,7 +456,7 @@ function newEntry(accountId, item, id, importId, categoryId, at) {
   const time = new Date(at).toISOString();
   const record = {
     id,
-    createdAt: time,
+    createdAt: new Date(new Date(at).getTime() + order).toISOString(),
     updatedAt: GENERATED,
     type: 'entry',
     accountId,
@@ -417,6 +468,7 @@ function newEntry(accountId, item, id, importId, categoryId, at) {
     ...(bank && { [bank.kind]: bank.id, [`${bank.kind}Cents`]: row.cents, [`${bank.kind}AccountId`]: accountId }),
     ...(!row.pending && { postedDate: row.date }),
     ...(row.bankCategory && { bankCategory: row.bankCategory }),
+    ...(item.coins && { sats: row.sats, ...(row.priceCents && { priceCents: row.priceCents }) }),
     imports: [{ id: importId, made: true, at: time }],
   };
   for (const group of Object.values(spec.groups)) {
@@ -479,7 +531,9 @@ function absorb(record, accountId, item, importId, at, takeAmount) {
 
 // `choices` is {[index]: 'match' | 'match-bank' | 'add' | 'skip' | {action, categoryId}}; a row left out takes its default.
 // `categoryId` (null for none) applies to an added row. `profile` is for `saveProfile`, saved in the same change.
-// With `transferTo`, an account, the added rows marked `bitcoin` are recorded as transfers with it.
+// With `transferTo`, a Bitcoin account, the added rows marked `bitcoin` are recorded with their quantity: a trade paid
+// from the balance as a transfer with it, the rest as entries on it. Without it a row that moves only Bitcoin is left out
+// (`coinsLeft` counts them).
 // {ok, data, id, added, matched, carried, skipped, doubleCounted, duplicateBankIds, closedWithBalance,
 // missingReferences} or a refusal: 'changed' (with `changed`, the rows, and the new `plan`), 'undecided' (with
 // `undecided`), 'bad-choice', 'bad-category', and those of `planImport`. Nothing is written on a refusal.
@@ -509,15 +563,29 @@ export function applyImport(data, plan, choices = {}, now = new Date(),
     return refused('bad-category', 'Choose categories that exist.');
   }
 
+  if (transferTo && data.accounts.find(a => a.id === transferTo)?.type !== 'bitcoin') {
+    return refused('bad-account', 'Bitcoin can only be recorded on a Bitcoin account.');
+  }
   const places = ordinals(fresh.rows);
+  const rank = fileRank(fresh.rows);
   const records = new Map(data.entries.map(r => [r.id, r]));
   const added = [];
-  const counts = { added: 0, matched: 0, carried: 0, skipped: 0, amountsChanged: 0 };
+  const counts = { added: 0, matched: 0, carried: 0, skipped: 0, amountsChanged: 0, coinsLeft: 0 };
   for (const { item, action, categoryId } of chosen) {
-    if (action === 'add') {
-      const id = recordId(plan.accountId, places[item.index], records);
-      const record = transferTo && item.row.bitcoin ? newTransfer(plan.accountId, transferTo, item, id, importId, now)
-        : newEntry(plan.accountId, item, id, importId, categoryId, now);
+    if (action === 'add' && item.row.coinOnly && !transferTo) {
+      counts.coinsLeft += 1;
+      counts.skipped += 1;
+    } else if (action === 'add') {
+      const { row } = item;
+      // Recorded on the Bitcoin account itself: no money of the file's account moved.
+      const coins = transferTo && (row.coinOnly || (row.bitcoin && row.elsewhere));
+      const into = coins ? transferTo : plan.accountId;
+      const id = recordId(into, places[item.index], records);
+      const order = rank(item.index);
+      const record = !coins && transferTo && row.bitcoin
+        ? newTransfer(plan.accountId, transferTo, item, id, importId, now, order)
+        : newEntry(into, coins ? { ...item, coins, splits: [], row: { ...row, cents: 0 - row.cents || 0 } } : item,
+          id, importId, coins ? undefined : categoryId, now, order);
       const errors = spec.validate(record);
       if (errors.length) return refused('invalid', errors.join('; '));
       records.set(id, record);

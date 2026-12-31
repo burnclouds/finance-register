@@ -9,13 +9,21 @@ import { validateSplits } from './money.js';
 export const APP_ID = 'finance-register';
 // Any new collection, group, mark coverage or union option raises this: an older copy of the app then refuses the file
 // instead of damaging it. A test pins it to the shape of the manifest.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export { KIT_VERSION };
 
 const UNEDITED = '1970-01-01T00:00:00.000Z';
 // The time of a record the app builds from data alone: any real edit or deletion is later.
 export const GENERATED = '1970-01-01T00:00:00.001Z';
-export const ACCOUNT_TYPES = ['checking', 'savings', 'credit', 'cash', 'loan'];
+// Balance only: a value in dollars that the statement gives.
+export const INVESTMENT_TYPES = ['401k', 'tsp', 'ira', 'investment'];
+export const MONEY_TYPES = ['checking', 'savings', 'credit', 'cash', 'loan', 'wallet'];
+export const ACCOUNT_TYPES = [...MONEY_TYPES, ...INVESTMENT_TYPES, 'bitcoin'];
+// What an entry on an investment account is: the change in value, or money put in that came through no account.
+export const FLOWS = ['value', 'employee', 'match'];
+export const IRA_KINDS = ['traditional', 'roth'];
+// An entry that only records a balance: it is never income or spending.
+export const balanceOnly = record => record.flow !== undefined || record.sats !== undefined;
 export const WEEK_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MARKS = ['unreconciled', 'cleared', 'reconciled'];
 
@@ -147,6 +155,16 @@ function validateAccount(record) {
   need('type', oneOf(ACCOUNT_TYPES));
   need('openingBalanceCents', isCents);
   need('openingDate', isDate);
+  // The day a balance was typed as of (balance.js).
+  may('balanceDate', isDate);
+  // A Bitcoin account holds satoshis; its cents are the dollars put in. `openingCostUnknown`: none was given.
+  if (record.type === 'bitcoin') need('openingSats', Number.isSafeInteger);
+  may('openingSats', Number.isSafeInteger);
+  may('openingCostUnknown', isFlag);
+  may('priceCents', isCount);
+  may('priceDate', isDate);
+  say((record.priceCents === undefined) === (record.priceDate === undefined), 'a price and its date go together');
+  may('iraKind', oneOf(IRA_KINDS));
   may('creditLimitCents', isAmount);
   may('targetCents', isAmount);
   may('aprBps', isAmount);
@@ -232,6 +250,13 @@ function validateEntry(record) {
   may('imports', v => Array.isArray(v) && v.every(one => isPlain(one) && isName(one.id)));
   may('chargeCents', isAmount);
   may('chargeCategoryId', v => v === '' || isName(v));
+  may('flow', oneOf(FLOWS));
+  // Price per Bitcoin of the trade, from an import or typed.
+  may('priceCents', isCount);
+  say(!balanceOnly(record) || !record.splits?.length, 'a balance record has no category');
+  say(record.flow === undefined || record.sats === undefined, 'an entry is a value record or a Bitcoin one, not both');
+  may('sats', v => Number.isSafeInteger(v) && v !== 0);
+  for (const field of ['fromSats', 'toSats']) may(field, isCount);
   if (record.type === 'entry') {
     need('accountId', isName);
     need('amountCents', isCents);
@@ -354,7 +379,7 @@ const idCategory = pattern => r => [pattern.exec(r.id)?.at(-1)];
 const refer = (from, to, ids) => ({ from, to, ids });
 
 // Which entry fields decide where money goes, and the groups that can hold a mark.
-const MONEY_FIELDS = ['amountCents', 'fromAccountId', 'toAccountId', 'chargeCents'];
+const MONEY_FIELDS = ['amountCents', 'fromAccountId', 'toAccountId', 'chargeCents', 'fromSats', 'toSats'];
 const MARK_GROUPS = ['status', 'from', 'to'];
 
 // Warnings for one entry that the two copies hold differently. It sees only this record: see `doubleCounted`.
@@ -418,12 +443,16 @@ function fromVersion1(data) {
 export const manifest = {
   app: APP_ID,
   schemaVersion: SCHEMA_VERSION,
-  upgrades: { 1: fromVersion1 },
+  // Version 3 adds the account types `wallet`, `bitcoin` and the investment ones, `balanceDate`, satoshis, prices and
+  // `flow`; nothing already there changes.
+  upgrades: { 1: fromVersion1, 2: data => data },
   collections: {
     accounts: {
       groups: {
         // Apart, so that a rename elsewhere cannot undo a balance correction.
-        opening: ownGroup('openingUpdatedAt', 'openingBalanceCents', 'openingDate'),
+        opening: ownGroup('openingUpdatedAt', 'openingBalanceCents', 'openingDate', 'balanceDate', 'openingSats',
+          'openingCostUnknown'),
+        price: ownGroup('priceUpdatedAt', 'priceCents', 'priceDate'),
         status: ownGroup('statusUpdatedAt', 'status', 'closedDate', 'closedReason', 'closedAt'),
       },
       validate: validateAccount,
@@ -615,6 +644,22 @@ export function beforeOpening(data, record) {
 // The same for every live entry.
 export const entriesBeforeOpening = data => liveRecords(data, 'entries').flatMap(record => beforeOpening(data, record));
 
+// The satoshis a record moves in an account.
+export function satsOn(record, accountId) {
+  if (record.type === 'entry') return record.accountId === accountId ? record.sats ?? 0 : 0;
+  if (record.fromAccountId === accountId) return 0 - (record.fromSats ?? 0);
+  return record.toAccountId === accountId ? record.toSats ?? 0 : 0;
+}
+
+// The satoshis a Bitcoin account holds, or null if that cannot be held exactly or the account is not there.
+export function accountSats(data, accountId) {
+  const account = data.accounts.find(a => a.id === accountId);
+  if (!account) return null;
+  const sum = liveRecords(data, 'entries')
+    .reduce((all, r) => all + BigInt(satsOn(r, accountId)), BigInt(account.openingSats ?? 0));
+  return Number.isSafeInteger(Number(sum)) ? Number(sum) : null;
+}
+
 // The opening balance and every live entry, whatever its date. Null if it cannot be held exactly.
 export function accountBalanceCents(data, accountId) {
   const account = data.accounts.find(a => a.id === accountId);
@@ -637,9 +682,13 @@ export function canCloseAccount(data, accountId) {
   const account = liveRecords(data, 'accounts').find(a => a.id === accountId);
   if (!account) return { ok: false, code: 'not-found' };
   if (account.status === 'closed') return { ok: false, code: 'already-closed' };
-  const balanceCents = accountBalanceCents(data, accountId);
+  // A Bitcoin account is empty when it holds no Bitcoin, whatever the dollars in and out came to. Its `balanceCents`
+  // here is the satoshi count, the figure an "anyway" answers for.
+  const coin = account.type === 'bitcoin';
+  const balanceCents = coin ? accountSats(data, accountId) : accountBalanceCents(data, accountId);
   if (balanceCents === null) return { ok: false, code: 'balance-out-of-range' };
-  return balanceCents === 0 ? { ok: true, balanceCents } : { ok: false, code: 'nonzero-balance', balanceCents };
+  return balanceCents === 0 ? { ok: true, balanceCents }
+    : { ok: false, code: 'nonzero-balance', balanceCents, ...(coin && { sats: balanceCents }) };
 }
 
 // ---------------------------------------------------------------- conversion
@@ -845,12 +894,22 @@ export function convertPairToTransfer(data, { outId, inId, noteId }, now) {
 
 // ---------------------------------------------------------------- checks over the whole data
 
+// One line of `closedWithBalance`, or null where the account is empty.
+export function closedFigure(account, cents, sats) {
+  if (account.type !== 'bitcoin') {
+    const balanceCents = cents();
+    return balanceCents === 0 ? null : { accountId: account.id, balanceCents };
+  }
+  const held = sats();
+  return held === 0 ? null : { accountId: account.id, balanceCents: cents(), sats: held };
+}
+
 // Closed accounts that hold money, as after a merge: [{accountId, balanceCents}]. They stay closed.
 export function closedWithBalance(data) {
   return liveRecords(data, 'accounts')
     .filter(a => a.status === 'closed')
-    .map(a => ({ accountId: a.id, balanceCents: accountBalanceCents(data, a.id) }))
-    .filter(a => a.balanceCents !== 0);
+    .map(a => closedFigure(a, () => accountBalanceCents(data, a.id), () => accountSats(data, a.id)))
+    .filter(Boolean);
 }
 
 // Live records that point at a record which is not there: [{collection, id, target, targetId}].
@@ -1052,11 +1111,12 @@ export function deletedBankIds(data) {
 
 // Every amount a record holds, by collection. An absent transfer charge is zero.
 const AMOUNTS = {
-  accounts: ['openingBalanceCents', 'creditLimitCents', 'targetCents'],
+  accounts: ['openingBalanceCents', 'creditLimitCents', 'targetCents', 'openingSats', 'priceCents'],
   annualBudgets: ['annualCents'],
   budgetMonths: ['budgetedCents'],
   budgetCovers: ['amountCents'],
-  entries: ['amountCents', 'chargeCents', ...ALL_BANK_FIELDS.map(([, cents]) => cents)],
+  entries: ['amountCents', 'chargeCents', 'sats', 'fromSats', 'toSats', 'priceCents',
+    ...ALL_BANK_FIELDS.map(([, cents]) => cents)],
   statementCheckpoints: ['endingBalanceCents'],
   recurringRules: ['template.amountCents', 'template.chargeCents'],
 };
@@ -1139,7 +1199,9 @@ function reimported(old, side, fact, id) {
       dropped.push({ field: `${field}Cents`, value: cents, why: 'the bank gave another amount later' });
     }
   }
-  const held = side ? [] : old.splits ?? [];
+  const held = side || balanceOnly(old) ? [] : old.splits ?? [];
+  // A transfer's Bitcoin side, signed for the entry it becomes.
+  const coins = side ? at('sats') && (side === 'from' ? 0 - at('sats') : at('sats')) : old.sats;
   const fits = !held.length || validateSplits(amountCents, held).ok;
   if (!fits) dropped.push({ field: 'splits', value: structuredClone(held), why: 'they do not add up to the amount from the bank' });
   const fields = Object.fromEntries(Object.entries({
@@ -1159,6 +1221,9 @@ function reimported(old, side, fact, id) {
     sortOrder: at('sortOrder'),
     bankCategory: side ? undefined : old.bankCategory,
     answers: old.answers,
+    sats: coins || undefined,
+    flow: old.flow,
+    priceCents: old.priceCents,
     reimportedFrom: old.id,
   }).filter(([, value]) => value !== undefined));
   const record = { id, createdAt: old.createdAt ?? GENERATED, updatedAt: GENERATED, ...fields };

@@ -1,0 +1,248 @@
+{
+  "app": "finance-register",
+  "fileId": "file-v2",
+  "schemaVersion": 2,
+  "kitVersion": "0.5.0",
+  "accounts": [
+    {
+      "id": "v2-0001",
+      "createdAt": "2026-03-01T00:00:01.000Z",
+      "updatedAt": "2026-03-01T00:00:01.000Z",
+      "status": "active",
+      "name": "Example Checking",
+      "type": "checking",
+      "openingBalanceCents": 100000,
+      "openingDate": "2026-01-10",
+      "openingUpdatedAt": "2026-03-01T00:00:01.000Z",
+      "statusUpdatedAt": "2026-03-01T00:00:01.000Z"
+    },
+    {
+      "id": "v2-0002",
+      "createdAt": "2026-03-01T00:00:02.000Z",
+      "updatedAt": "2026-03-01T00:00:02.000Z",
+      "status": "active",
+      "name": "Example Savings",
+      "type": "savings",
+      "openingBalanceCents": 500000,
+      "openingDate": "2026-01-10",
+      "openingUpdatedAt": "2026-03-01T00:00:02.000Z",
+      "statusUpdatedAt": "2026-03-01T00:00:02.000Z"
+    },
+    {
+      "id": "v2-0003",
+      "createdAt": "2026-03-01T00:00:03.000Z",
+      "updatedAt": "2026-03-01T00:00:03.000Z",
+      "status": "active",
+      "name": "Example Card",
+      "type": "credit",
+      "openingBalanceCents": -25000,
+      "openingDate": "2026-01-10",
+      "openingUpdatedAt": "2026-03-01T00:00:03.000Z",
+      "statusUpdatedAt": "2026-03-01T00:00:03.000Z"
+    },
+    {
+      "id": "v2-0004",
+      "createdAt": "2026-03-01T00:00:04.000Z",
+      "updatedAt": "2026-03-01T00:00:04.000Z",
+      "status": "active",
+      "name": "Example Cash",
+      "type": "cash",
+      "openingBalanceCents": 4000,
+      "openingDate": "2026-01-10",
+      "openingUpdatedAt": "2026-03-01T00:00:04.000Z",
+      "statusUpdatedAt": "2026-03-01T00:00:04.000Z"
+    },
+    {
+      "id": "v2-0005",
+      "createdAt": "2026-03-01T00:00:05.000Z",
+      "updatedAt": "2026-03-01T00:00:05.000Z",
+      "status": "active",
+      "name": "Example Loan",
+      "type": "loan",
+      "openingBalanceCents": -900000,
+      "openingDate": "2026-01-10",
+      "openingUpdatedAt": "2026-03-01T00:00:05.000Z",
+      "statusUpdatedAt": "2026-03-01T00:00:05.000Z"
+    },
+    {
+      "id": "v2-0006",
+      "createdAt": "2026-03-01T00:00:06.000Z",
+      "updatedAt": "2026-03-01T00:00:06.000Z",
+      "status": "closed",
+      "name": "Old Account",
+      "type": "checking",
+      "openingBalanceCents": 0,
+      "openingDate": "2026-01-10",
+      "openingUpdatedAt": "2026-03-01T00:00:06.000Z",
+      "statusUpdatedAt": "2026-03-01T00:00:20.000Z",
+      "closedDate": "2026-03-01",
+      "closedAt": "2026-03-01T00:00:20.000Z"
+    },
+    {
+      "id": "v2-0007",
+      "createdAt": "2026-03-01T00:00:07.000Z",
+      "updatedAt": "2026-03-01T00:00:07.000Z",
+      "status": "active",
+      "name": "Gone Account",
+      "type": "cash",
+      "openingBalanceCents": 0,
+      "openingDate": "2026-01-10",
+      "openingUpdatedAt": "2026-03-01T00:00:07.000Z",
+      "statusUpdatedAt": "2026-03-01T00:00:07.000Z",
+      "deletedAt": "2026-03-01T00:00:21.000Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "v2-0008",
+      "createdAt": "2026-03-01T00:00:08.000Z",
+      "updatedAt": "2026-03-01T00:00:08.000Z",
+      "kind": "expense",
+      "rollover": false,
+      "archived": false,
+      "name": "Food",
+      "rolloverUpdatedAt": "2026-03-01T00:00:08.000Z",
+      "archivedUpdatedAt": "2026-03-01T00:00:08.000Z"
+    },
+    {
+      "id": "v2-0009",
+      "createdAt": "2026-03-01T00:00:09.000Z",
+      "updatedAt": "2026-03-01T00:00:09.000Z",
+      "kind": "expense",
+      "rollover": true,
+      "archived": false,
+      "name": "Fun",
+      "rolloverUpdatedAt": "2026-03-01T00:00:09.000Z",
+      "archivedUpdatedAt": "2026-03-01T00:00:09.000Z"
+    }
+  ],
+  "annualBudgets": [],
+  "budgetMonths": [
+    {
+      "id": "bm:2026-03:v2-0008",
+      "createdAt": "2026-03-01T00:00:10.000Z",
+      "updatedAt": "2026-03-01T00:00:10.000Z",
+      "budgetedCents": 40000
+    },
+    {
+      "id": "bm:2026-03:v2-0009",
+      "createdAt": "2026-03-01T00:00:11.000Z",
+      "updatedAt": "2026-03-01T00:00:11.000Z",
+      "budgetedCents": 1000
+    }
+  ],
+  "budgetCovers": [
+    {
+      "id": "cover:2026-03:v2-0008:v2-0009:1000:1",
+      "createdAt": "2026-03-01T00:00:17.000Z",
+      "updatedAt": "2026-03-01T00:00:17.000Z",
+      "month": "2026-03",
+      "fromCategoryId": "v2-0008",
+      "toCategoryId": "v2-0009",
+      "amountCents": 1000
+    }
+  ],
+  "entries": [
+    {
+      "id": "v2-0010",
+      "createdAt": "2026-03-01T00:00:12.000Z",
+      "updatedAt": "2026-03-01T00:00:12.000Z",
+      "payee": "Early Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "v2-0008",
+          "amountCents": -500,
+          "memo": ""
+        }
+      ],
+      "accountId": "v2-0001",
+      "date": "2026-01-02",
+      "amountCents": -500,
+      "type": "entry",
+      "status": "reconciled",
+      "statusBasis": "a320acbf4bf5e958",
+      "statusUpdatedAt": "2026-03-01T00:00:19.000Z"
+    },
+    {
+      "id": "v2-0011",
+      "createdAt": "2026-03-01T00:00:13.000Z",
+      "updatedAt": "2026-03-01T00:00:13.000Z",
+      "payee": "Same Day",
+      "memo": "",
+      "splits": [],
+      "accountId": "v2-0001",
+      "date": "2026-01-10",
+      "amountCents": -700,
+      "type": "entry",
+      "status": "reconciled",
+      "statusBasis": "d12c452d178e26db",
+      "statusUpdatedAt": "2026-03-01T00:00:19.000Z"
+    },
+    {
+      "id": "v2-0012",
+      "createdAt": "2026-03-01T00:00:14.000Z",
+      "updatedAt": "2026-03-01T00:00:14.000Z",
+      "payee": "Sample Shop",
+      "memo": "",
+      "splits": [
+        {
+          "categoryId": "v2-0009",
+          "amountCents": -2000,
+          "memo": ""
+        }
+      ],
+      "accountId": "v2-0003",
+      "date": "2026-03-04",
+      "amountCents": -2000,
+      "type": "entry"
+    },
+    {
+      "id": "v2-0013",
+      "createdAt": "2026-03-01T00:00:15.000Z",
+      "updatedAt": "2026-03-01T00:00:15.000Z",
+      "memo": "",
+      "chargeCents": 0,
+      "fromAccountId": "v2-0001",
+      "toAccountId": "v2-0002",
+      "amountCents": 20000,
+      "date": "2026-02-01",
+      "type": "transfer"
+    },
+    {
+      "id": "v2-0014",
+      "createdAt": "2026-03-01T00:00:16.000Z",
+      "updatedAt": "2026-03-01T00:00:16.000Z",
+      "memo": "",
+      "chargeCents": 1200,
+      "fromAccountId": "v2-0001",
+      "toAccountId": "v2-0005",
+      "amountCents": 30000,
+      "date": "2026-03-01",
+      "chargeCategoryId": "v2-0008",
+      "type": "transfer"
+    }
+  ],
+  "statementCheckpoints": [
+    {
+      "id": "stmt:v2-0001:2026-01-31:98800:1",
+      "createdAt": "2026-03-01T00:00:19.000Z",
+      "updatedAt": "2026-03-01T00:00:19.000Z",
+      "accountId": "v2-0001",
+      "statementDate": "2026-01-31",
+      "endingBalanceCents": 98800,
+      "reconciledAt": "2026-03-01T00:00:19.000Z",
+      "entryIds": [
+        "v2-0010",
+        "v2-0011"
+      ]
+    }
+  ],
+  "recurringRules": [],
+  "importProfiles": [],
+  "aliases": [],
+  "settings": {
+    "weekStart": "sunday",
+    "updatedAt": "1970-01-01T00:00:00.000Z"
+  }
+}

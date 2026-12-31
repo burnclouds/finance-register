@@ -9,7 +9,7 @@ import { effectiveMark, liveIds, selfLive } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { validateSplits } from './money.js';
 import { payeeGroupKey } from './payees.js';
-import { isDate, lineage, manifest, normalizePayee, recurringEntryId } from './schema.js';
+import { isDate, lineage, manifest, normalizePayee, recurringEntryId, INVESTMENT_TYPES, balanceOnly } from './schema.js';
 import { namer } from './suggest.js';
 
 export const FREQUENCIES = ['weekly', 'monthlyDate', 'monthlyWeekday', 'yearly', 'days'];
@@ -169,6 +169,10 @@ export function referenceProblem(data, shape) {
   for (const id of accountsOf(shape)) {
     const account = data.accounts.find(a => a.id === id);
     if (!account || !selfLive(account, manifest.collections.accounts)) return 'Its account is not there.';
+    if (account.type === 'bitcoin') return 'A Bitcoin account takes no repeating item: each movement needs its quantity.';
+    if (shape.type !== 'transfer' && INVESTMENT_TYPES.includes(account.type)) {
+      return 'An investment account takes a repeating transfer only. Record its value and contributions on its register.';
+    }
     if (account.status === 'closed') return `The account ${account.name} is closed.`;
   }
   for (const id of categoriesOf(shape)) {
@@ -241,7 +245,8 @@ function finder(data) {
   const placeOf = r => JSON.stringify(r.type === 'transfer' ? [r.fromAccountId, r.toAccountId] : [r.accountId]);
   const places = new Map();
   for (const record of data.entries) {
-    if (!live.get('entries').has(record.id) || ofRule(record.answers) || lineage(byId, record).some(ofRule)) continue;
+    if (!live.get('entries').has(record.id) || balanceOnly(record) || record.fromSats !== undefined
+      || record.toSats !== undefined || ofRule(record.answers) || lineage(byId, record).some(ofRule)) continue;
     const place = placeOf(record);
     if (!places.has(place)) places.set(place, []);
     places.get(place).push({ record, day: toDay(record.date) });

@@ -1,6 +1,7 @@
 // Reconciling one account: the statement's date, the bank's balance, the entries to tick and the difference. Each tick
 // is written at once. What is typed is kept for the tab.
 
+import { formatSats, parseSats } from '../btc.js';
 import { today } from '../draft.js';
 import { badDate } from '../forms.js';
 import { parseCents } from '../money.js';
@@ -37,8 +38,15 @@ export function reconcileScreen(app, accountId) {
 
   const owed = () => commands.DEBT_TYPES.includes(view.account.type);
   // The statement's balance as stored: null if not typed, or not an amount.
+  const coin = () => view.unit === 'sats';
+  const figures = cents => (coin() ? formatSats(cents) : balanceText(view.account.type, cents));
   function ending() {
     if (!amount.value.trim()) return { cents: null, problem: '' };
+    // A Bitcoin account is reconciled in Bitcoin: `cents` is then satoshis.
+    if (coin()) {
+      const found = parseSats(amount.value);
+      return found.ok ? { cents: found.sats, problem: '' } : { cents: null, problem: found.reason };
+    }
     const parsed = parseCents(amount.value);
     if (!parsed.ok) return { cents: null, problem: parsed.reason };
     return { cents: owed() ? openingFromOwed(parsed.cents) : parsed.cents, problem: '' };
@@ -88,7 +96,8 @@ export function reconcileScreen(app, accountId) {
     await dialog({
       title: 'Add an adjustment entry?', action: 'Add adjustment',
       body: [
-        el('p', {}, `An entry of ${money(Math.abs(differenceCents))} ${differenceCents < 0 ? 'out of' : 'into'} ${
+        el('p', {}, `An entry of ${coin() ? formatSats(Math.abs(differenceCents)) : money(Math.abs(differenceCents))} ${
+          differenceCents < 0 ? 'out of' : 'into'} ${
           view.account.name}, dated ${asked.statementDate}, already ticked and in no category.`),
         el('p', { class: 'note' }, 'Look for a missing or mistyped entry first. This does not mark anything reconciled; press Done after.'),
         field('Reason', reason),
@@ -112,7 +121,8 @@ export function reconcileScreen(app, accountId) {
         el('span', { class: 'note' }, [row.date, row.postedDate && `posted ${row.postedDate}`, row.category, row.memo]
           .filter(Boolean).join(' · '))),
       el('span', { class: `r-amount ${out ? 'out' : 'in'}` },
-        el('span', { class: 'r-label' }, out ? 'Out ' : 'In '), money(out ? 0 - row.amountCents : row.amountCents))));
+        el('span', { class: 'r-label' }, out ? 'Out ' : 'In '),
+        (coin() ? formatSats : money)(out ? 0 - row.amountCents : row.amountCents))));
   }
 
   function draw() {
@@ -127,15 +137,15 @@ export function reconcileScreen(app, accountId) {
     const { account } = view;
     head.replaceChildren(el('a', { href: `#a/${accountId}`, class: 'back' }, '‹ Register'),
       el('div', { class: 'title' }, el('h2', {}, `Reconcile ${account.name}`)));
-    amountLabel.textContent = owed() ? 'Amount owed the bank shows' : 'Balance the bank shows';
+    amountLabel.textContent = coin() ? 'Bitcoin the statement shows' : owed() ? 'Amount owed the bank shows' : 'Balance the bank shows';
     amountProblem.textContent = problem;
     const wrongDate = badDate(date.value);
     const difference = view.differenceCents;
     const figure = (name, text) => el('div', { class: 'figure' }, el('dt', {}, name), el('dd', {}, text));
     totals.replaceChildren(
-      figure('Bank balance', cents === null ? 'Not given' : balanceText(account.type, cents)),
-      figure('Reconciled and ticked', balanceText(account.type, view.countedCents)),
-      figure('Difference', cents === null ? 'Not known' : money(difference)));
+      figure('Bank balance', cents === null ? 'Not given' : figures(cents)),
+      figure('Reconciled and ticked', figures(view.countedCents)),
+      figure('Difference', cents === null ? 'Not known' : coin() ? formatSats(difference) : money(difference)));
     const blocked = wrongDate || cents === null || difference === null;
     const done = button('Done', finish, { class: 'button primary', 'data-action': 'finish' });
     done.disabled = blocked || difference !== 0;

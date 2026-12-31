@@ -9,7 +9,7 @@ import {
   accountSuggestions, autofill, isPastPayee, payeeSuggestions, transferSuggestions, transferText,
 } from '../suggest.js';
 import { TRANSFER_CATEGORY, accountList, categoryLabels } from '../view.js';
-import { beforeOpening } from '../schema.js';
+import { beforeOpening, MONEY_TYPES } from '../schema.js';
 import { money } from '../wording.js';
 import { categoryBox } from './category.js';
 import { combo } from './combo.js';
@@ -171,7 +171,8 @@ export function entryForm(app, {
     payeeBox = null;
     if (transferRow) {
       const accounts = accountList(data, { showClosed: true })
-        .filter(a => a.id !== form.accountId && (a.status !== 'closed' || a.id === form.otherAccountId));
+        .filter(a => a.id !== form.accountId && a.type !== 'bitcoin'
+          && (a.status !== 'closed' || a.id === form.otherAccountId));
       const control = select('otherAccountId', accounts.map(a => [a.id, choiceName(a)]), form.otherAccountId);
       control.addEventListener('change', () => {
         form.otherAccountId = control.value;
@@ -406,7 +407,8 @@ export function entryForm(app, {
   // For an edit, any open account and the one it is in. For a new entry, the open ones, and none until one is chosen.
   const accountChoices = () => {
     const open = accountList(app.data(), { showClosed: true })
-      .filter(a => a.status !== 'closed' || (editing && a.id === form.accountId))
+      // Bitcoin, retirement and investment accounts have their own windows; one already being edited stays.
+      .filter(a => (editing && a.id === form.accountId) || (a.status !== 'closed' && MONEY_TYPES.includes(a.type)))
       .map(a => [a.id, choiceName(a)]);
     return editing ? open : [['', 'Choose…'], ...open];
   };

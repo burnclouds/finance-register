@@ -6,6 +6,7 @@
 
 import { asSaved, deleteRecord, editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { canonical, groupsOf, knownKeys, ms, sameJson, specOf } from '../kit/records.js';
+import { shiftedSince, unshifted } from './balance.js';
 import { addDays, occurrences } from './recurring.js';
 import { newProblems } from './review.js';
 import { lineage, manifest, missingReferences, reimports } from './schema.js';
@@ -259,6 +260,9 @@ function group(lines, data, saved) {
       const marked = new Set(line.now.entryIds ?? []);
       seen.push(data.entries.filter(r => marked.has(r.id)));
     }
+    // Its Undo may also move an opening balance back, so the account must be as it was listed.
+    const moved = new Set(members.flatMap(one => newImports(one).flatMap(mark => (mark.pins ?? []).map(pin => pin.accountId))));
+    if (moved.size) seen.push(data.accounts.filter(a => moved.has(a.id)));
     line.seen = canonical(seen);
     if (line.collection === 'entries' || line.collection === 'accounts') {
       for (const one of members) Object.assign(one, { together: line.together, seen: line.seen });
@@ -501,7 +505,12 @@ export function undoLine(data, saved, shown) {
   }
   const early = acceptedSince(data, saved, members);
   if (early) return early;
-  const next = { ...data };
+  // Its opening balance alone would go back, leaving the rows that moved it.
+  if (line.collection === 'accounts' && line.was && shiftedSince(data, saved, line.id)
+    && ['openingBalanceCents', 'openingDate', 'balanceDate', 'openingSats'].some(key => line.now[key] !== line.was[key])) {
+    return refused('import-first', 'An import not yet saved moved this opening balance. Undo the import first.');
+  }
+  let next = { ...data };
   for (const one of members) {
     const record = undone(one);
     if (isSingle(one.collection)) next[one.collection] = record;
@@ -513,5 +522,6 @@ export function undoLine(data, saved, shown) {
   }
   restorePaired(next, members);
   dropSources(data, saved, next, members);
+  next = unshifted(data, next, saved);
   return dropAdded(next, members) ?? problem(data, saved, next, members) ?? { ok: true, data: next };
 }

@@ -1,16 +1,21 @@
 // The accounts list, and the windows that add, edit, close and reopen an account.
 
+import { formatSats } from '../btc.js';
 import { today } from '../draft.js';
 import {
-  accountFieldsFor, accountValues, addAccountCommand, badDate, blankAccount, editAccountCommand, plain, retypeAccount,
+  BALANCE_KINDS, accountFieldsFor, accountValues, addAccountCommand, badDate, balanceLabels, balanceValues, blankAccount,
+  editAccountCommand, plain, retypeAccount, startingWords,
 } from '../forms.js';
 import { parseCents } from '../money.js';
 import { addAccountWithRule } from '../recurringcommands.js';
 import * as commands from '../register.js';
-import { accountList, warnings } from '../view.js';
-import { TYPE_NAMES, balanceText } from '../wording.js';
+import { defaultName, knownInstitutions } from '../importaccount.js';
+import { IRA_KINDS, MONEY_TYPES } from '../schema.js';
+import { accountGroups, accountList, warnings } from '../view.js';
+import { TYPE_NAMES, balanceText, money } from '../wording.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
 import { warningBox, warningLines } from './records.js';
+import { nameBox } from './namebox.js';
 import { nextMonthly } from './recurring.js';
 
 const LABELS = {
@@ -84,43 +89,112 @@ function focusReturn() {
 // `record` to edit it; without it a new account, which `prefill` ({values, notes, monthlyCents?, monthlyNote?}) may fill
 // in part. With a monthly figure, and an open account to pay from, a payment rule is offered.
 export async function accountDialog(app, record, prefill) {
-  const opened = record ? accountValues(record) : { ...blankAccount(today()), ...prefill?.values };
+  const opened = record ? accountValues(record, app.data(), today()) : { ...blankAccount(today()), ...prefill?.values };
   let values = { ...opened };
   const fields = el('div', { class: 'fields' });
-  const payers = !record && prefill?.monthlyCents > 0 ? accountList(app.data()) : [];
+  const payers = !record && prefill?.monthlyCents > 0
+    ? accountList(app.data()).filter(a => MONEY_TYPES.includes(a.type)) : [];
   const payment = payers.length ? paymentRule(prefill, payers) : null;
 
+  // The balance box as the app filled it, for a current balance of an account that exists: while it is untouched it
+  // follows the date.
+  let filled = record ? opened.amount : null;
+  const starting = el('p', { class: 'note starting', role: 'status' });
+  let shownOpening;
+  const sayStarting = () => {
+    const said = startingWords(values, app.data(), record);
+    shownOpening = said.openingCents;
+    starting.textContent = said.words;
+  };
   const bind = (control, name) => {
     control.value = values[name];
-    control.addEventListener('input', () => { values[name] = control.value; });
+    control.addEventListener('input', () => {
+      values[name] = control.value;
+      sayStarting();
+    });
     return control;
   };
+  // The user's own name, where one stands. An account that exists starts with its name as that.
+  const own = record ? { name: record.name } : (values.name ? { name: values.name } : {});
+  // The default: "Institution - Type". For an account that exists the institution is what its name starts with.
+  const fallback = () => defaultName(
+    record ? { ...app.data(), accounts: app.data().accounts.filter(a => a.id !== record.id) } : app.data(),
+    record ? (record.name.includes(' - ') ? record.name.split(' - ')[0] : '') : values.institution ?? '',
+    values.type,
+  );
+  const institution = input('institution', { list: 'institutions' });
+  const institutions = el('datalist', { id: 'institutions' },
+    knownInstitutions(app.data()).map(name => el('option', { value: name })));
+  const name = input('name');
+  const named = nameBox(name, { held: () => own, fallback });
+  institution.value = values.institution ?? '';
+  institution.addEventListener('input', () => {
+    values.institution = institution.value;
+    named.draw();
+  });
+
   function draw(focus) {
-    const debt = commands.DEBT_TYPES.includes(values.type);
-    const type = select('type', Object.entries(TYPE_NAMES), values.type);
-    type.addEventListener('change', () => {
-      values = retypeAccount(values, type.value, Boolean(record));
-      draw(true);
+    const labels = balanceLabels(values);
+    const kind = select('balanceKind', BALANCE_KINDS, values.balanceKind);
+    kind.addEventListener('change', () => {
+      values.balanceKind = kind.value;
+      // What the account has, said the other way, so that choosing alone changes no balance.
+      if (record) {
+        Object.assign(values, balanceValues({ ...record, type: values.type }, app.data(), today(), kind.value));
+        filled = values.amount;
+      }
+      draw('balanceKind');
     });
-    fields.replaceChildren(
-      field('Name', bind(input('name'), 'name')),
+    const amount = bind(input('amount'), 'amount');
+    const date = bind(input('openingDate', { type: 'date' }), 'openingDate');
+    date.addEventListener('input', () => {
+      if (!record || values.balanceKind !== 'current' || values.amount !== filled || !date.value) return;
+      const found = balanceValues({ ...record, type: values.type, balanceDate: date.value }, app.data(), today(), 'current');
+      values.amount = filled = amount.value = found.amount;
+      sayStarting();
+    });
+    const type = select('type', Object.entries(TYPE_NAMES), values.type);
+    const coin = values.type === 'bitcoin';
+    const ira = select('iraKind', [['', 'Not said'], ...IRA_KINDS.map(one => [one, one === 'roth' ? 'Roth' : 'Traditional'])],
+      values.iraKind ?? '');
+    ira.addEventListener('change', () => { values.iraKind = ira.value; });
+    type.addEventListener('change', () => {
+      const untouched = values.amount === filled;
+      values = retypeAccount(values, type.value, Boolean(record));
+      if (untouched) filled = values.amount;
+      draw('type');
+    });
+    fields.replaceChildren(...[
+      !record && field('Institution (optional)', institution),
+      !record && institutions,
       field('Type', type),
+      values.type === 'ira' && field('Kind of IRA', ira),
+      field('Name', name),
+      field('Balance typed is', kind),
       // Signed for money held, so the keypad must have a minus; a debt is typed as what is owed.
-      field(debt ? 'Amount owed' : 'Opening balance', bind(input('amount'), 'amount')),
-      field('Opening date', bind(input('openingDate', { type: 'date' }), 'openingDate')),
-      ...accountFieldsFor(values).map(name => field(LABELS[name], bind(amountInput(name), name))),
-    );
+      field(labels.amount, amount),
+      coin && field('Dollar cost of it (optional; blank if not known)', bind(amountInput('cost'), 'cost')),
+      field(labels.date, date),
+      starting,
+      ['401k', 'tsp', 'ira', 'investment'].includes(values.type)
+        && el('p', { class: 'note' }, 'A record of balances, not tax or cost-basis tracking.'),
+      ...accountFieldsFor(values).map(one => field(LABELS[one], bind(amountInput(one), one))),
+    ].filter(Boolean));
+    named.draw();
+    sayStarting();
     payment?.show(values.type);
-    if (focus) type.focus();
+    if (focus) fields.querySelector(`[name=${focus}]`)?.focus();
   }
   draw();
 
   const refocus = focusReturn();
   let id = record?.id;
-  const done = await dialog({
+  const closing = dialog({
     title: record ? 'Edit account' : 'New account', action: record ? 'Update' : 'Add account',
     body: [(prefill?.notes ?? []).map(note => el('p', { class: 'note' }, note)), fields, payment?.nodes ?? []],
     submit: async say => {
+      // A blank name saves as the default.
+      values.name = own.name?.trim() ? own.name : fallback();
       const command = record ? editAccountCommand(opened, values, record.id) : addAccountCommand(values);
       if (!command.ok) {
         say(command.message);
@@ -128,6 +202,8 @@ export async function accountDialog(app, record, prefill) {
         return false;
       }
       if (command.unchanged) return true;
+      // The starting figure shown goes with a current balance, so that another is not saved unseen.
+      const shown = record && command.input.balanceDate && { shownOpeningCents: shownOpening };
       const paying = payment?.read();
       if (paying?.reason) {
         say(paying.reason);
@@ -135,9 +211,15 @@ export async function accountDialog(app, record, prefill) {
         return false;
       }
       const result = await app.gateway.write(paying ? addAccountWithRule : commands[command.command],
-        paying ? { account: command.input, rule: paying.rule, today: today() } : command.input,
+        paying ? { account: command.input, rule: paying.rule, today: today() } : { ...command.input, ...shown },
         record ? 'Updating the account…' : 'Adding the account…');
       if (!result.ok) {
+        if (result.code === 'balance-changed') {
+          await app.reload();
+          sayStarting();
+          say('The entries changed while you were typing. Check the starting balance, then press Update again.');
+          return false;
+        }
         say(app.gateway.refusal(result));
         return false;
       }
@@ -145,6 +227,9 @@ export async function accountDialog(app, record, prefill) {
       return true;
     },
   });
+  // Add starts at the institution, which is first; Edit at the name.
+  if (record) name.focus();
+  const done = await closing;
   if (done && !record) location.hash = `#a/${id}`;
   app.refresh();
   refocus();
@@ -170,6 +255,7 @@ export async function closeDialog(app, account) {
       const request = { id: account.id, closedDate: date.value, closedReason: reason.value };
       const result = await app.gateway.write(commands.closeAccount, request, 'Closing the account…');
       if (result.code === 'nonzero-balance') return settleDialog(app, account, request, result.balanceCents);
+      // `balanceCents` is a Bitcoin account's satoshi count.
       if (!result.ok) say(app.gateway.refusal(result));
       return result.ok;
     },
@@ -181,9 +267,13 @@ export async function closeDialog(app, account) {
 // What to do with a balance. True once the account is closed; nothing is written otherwise.
 function settleDialog(app, account, request, balanceCents) {
   let shown = balanceCents;
-  const others = accountList(app.data()).filter(a => a.id !== account.id);
+  const coin = account.type === 'bitcoin';
+  const others = accountList(app.data()).filter(a => a.id !== account.id && a.type !== 'bitcoin');
   const balance = el('p');
-  const sayBalance = () => { balance.textContent = `Balance: ${balanceText(account.type, shown)}.`; };
+  const sayBalance = () => {
+    balance.textContent = coin ? `It still holds ${formatSats(shown)}. To move it, cancel and record it as sent or sold.`
+      : `Balance: ${balanceText(account.type, shown)}.`;
+  };
   sayBalance();
   const other = select('otherAccountId', [['', 'Choose…'], ...others.map(a => [a.id, a.name])], '');
   let how = '';
@@ -195,11 +285,12 @@ function settleDialog(app, account, request, balanceCents) {
   return dialog({
     title: 'The account still has a balance', action: 'Close account', danger: true,
     body: [balance,
-      others.length > 0 && [choice('transfer', 'Move it by transfer to or from another account'),
+      !coin && others.length > 0 && [choice('transfer', 'Move it by transfer to or from another account'),
         field('Other account', other)],
-      choice('adjust', 'Record an adjustment entry that brings it to zero'),
-      choice('anyway', 'Close anyway and keep the balance'),
-      el('p', { class: 'note' }, 'A transfer or adjustment is dated the closing date.')],
+      !coin && choice('adjust', ['401k', 'tsp', 'ira', 'investment'].includes(account.type)
+        ? 'Record a value change that brings it to zero' : 'Record an adjustment entry that brings it to zero'),
+      choice('anyway', coin ? 'Close anyway and keep the Bitcoin' : 'Close anyway and keep the balance'),
+      !coin && el('p', { class: 'note' }, 'A transfer or adjustment is dated the closing date.')],
     submit: async say => {
       // A balance that has since come to zero needs no choice.
       if (shown !== 0) {
@@ -233,7 +324,7 @@ function settleDialog(app, account, request, balanceCents) {
 export const closedTag = () => el('span', { class: 'closed-tag' }, 'Closed');
 
 export function accountsPane(app) {
-  const list = el('ul', { class: 'account-list' });
+  const list = el('ul', { class: 'account-groups' });
   const closedSlot = el('div');
   const warningSlot = el('div');
   // With no account yet, one can be made from the bank's file.
@@ -272,10 +363,20 @@ export function accountsPane(app) {
         el('span', { class: 'note' }, a.status === 'closed'
           ? [closedTag(), a.closedDate && [' ', el('span', { class: 'closed-date' }, a.closedDate), ' ·'], ` ${TYPE_NAMES[a.type]}`]
           : TYPE_NAMES[a.type]),
-        el('span', { class: 'account-balance' }, balanceText(a.type, a.balanceCents))));
+        el('span', { class: 'account-balance' }, a.type !== 'bitcoin' ? balanceText(a.type, a.balanceCents)
+          : [el('span', {}, formatSats(a.sats)), el('span', { class: 'note' },
+            a.balanceCents === null ? 'value unknown' : `est. ${money(a.balanceCents)}`)])));
+    const group = ({ id: key, title, accounts: mine, totalCents, estimate, unknown }) => el('li', { class: 'account-group' },
+      el('div', { class: 'group-head' }, el('h3', { id: `group-${key}` }, title),
+        el('span', { class: 'group-total' }, totalCents === null ? 'total unknown'
+          : `${estimate ? 'est. ' : ''}${key === 'debts' ? balanceText('credit', totalCents) : money(totalCents)}`)),
+      estimate && el('p', { class: 'note' }, 'Includes the estimated value of Bitcoin.'),
+      totalCents !== null && unknown.length > 0 && el('p', { class: 'note' },
+        `Not counted, value unknown: ${unknown.join(', ')}.`),
+      el('ul', { class: 'account-list', 'aria-labelledby': `group-${key}` }, mine.map(row)));
     const open = accounts.filter(a => a.status !== 'closed');
     const shut = accounts.filter(a => a.status === 'closed');
-    list.replaceChildren(...open.length ? open.map(row)
+    list.replaceChildren(...open.length ? accountGroups(open).map(group)
       : [el('li', { class: 'note' }, data.accounts.length ? 'No open accounts.' : 'Add your first account.')]);
     closedSlot.replaceChildren(...shut.length ? [el('hr', { class: 'closed-rule' }),
       el('h3', { id: 'closed-accounts' }, 'Closed'),

@@ -76,7 +76,7 @@ test('closed accounts come after a divider and a "Closed" heading, each tagged w
   showClosed(root);
   assert.deepEqual(lists(root), [['Example Beta', 'Example Delta'], ['Example Alpha', 'Example Gamma']]);
   assert.equal(pane(root).querySelectorAll('hr').length, 1);
-  assert.equal(pane(root).querySelector('h3').textContent, 'Closed');
+  assert.equal(pane(root).querySelectorAll('h3').at(-1).textContent, 'Closed');
   const [open, closed] = pane(root).querySelectorAll('.account-list');
   assert.equal(open.querySelector('.closed-tag'), null);
   assert.deepEqual(closed.querySelectorAll('.closed-tag').map(t => t.textContent), ['Closed', 'Closed']);
@@ -87,7 +87,7 @@ test('closed accounts come after a divider and a "Closed" heading, each tagged w
 
   showClosed(root, false);
   assert.equal(pane(root).querySelector('hr'), null);
-  assert.equal(pane(root).querySelector('h3'), null);
+  assert.equal(pane(root).querySelectorAll('h3').some(h => h.textContent === 'Closed'), false);
 });
 
 test('no divider without closed accounts; with only closed ones, the open list says so', async () => {
@@ -100,9 +100,9 @@ test('no divider without closed accounts; with only closed ones, the open list s
   await s.close(only);
   const again = await page(s);
   showClosed(again);
-  assert.match(pane(again).querySelector('.account-list').textContent, /^No open accounts\.$/);
+  assert.match(pane(again).querySelector('.account-groups').textContent, /^No open accounts\.$/);
   assert.equal(pane(again).querySelectorAll('hr').length, 1);
-  assert.deepEqual(lists(again), [[], ['Example Only']]);
+  assert.deepEqual(lists(again), [['Example Only']]);
 });
 
 test('the register heading is tagged while the account is closed', async () => {

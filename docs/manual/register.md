@@ -111,13 +111,25 @@ Google Drive can hold the register in place of a file on this device. **It is un
 - **Gap:** if Google ignores that check, a save made elsewhere at the same moment can be written over for a moment. The content is recovered only through the revision list. Save on one device at a time, and check the register after saving from two devices.
 
 ## Accounts
-- Types: checking, savings, credit card, cash and loan.
-- For a credit card or loan you type the **amount owed**. For the others you type the **opening balance**, which may be negative. Type 0 if there is none.
+- **Add account** asks for an **Institution** (optional, with those you have used offered), then **Type**, then **Name**. The name follows the two as *Institution - Type* (the type alone with no institution), with a 2 added if taken, until you type your own. In default names **Payment app or store balance** reads *Payment app* and **Investment or brokerage** reads *Investment*. A name is never left blank: clear the box and it shows the default greyed, fills with it when you leave the box, and saves as it.
+- Types: [Bitcoin](#bitcoin-accounts) and the [retirement and investment](#retirement-and-investment-accounts) types, described below; checking, savings, credit card, cash, loan, and **payment app or store balance**: PayPal, Cash App, Venmo, an Amazon gift card balance and the like. That last one is money you hold, like cash or savings: it may go to zero, and you move money to and from a bank with a transfer. A payment you made with a linked card belongs to the card's account, not here.
+- **Balance typed is** says what the figure means. See [Opening or current balance](#opening-or-current-balance). For a credit card or loan you type the **amount owed**; for the others the balance, which may be negative. Type 0 if there is none.
 - The other boxes (limit, interest rate, due day and so on) are optional.
-- **Edit account** changes any of these.
+- **Edit account** changes any of these (Name is under Type). A change to or from Bitcoin is refused, and so is one between everyday and retirement or investment types once the account has entries.
+- The **Accounts** list groups open accounts as **Cash**, **Debts**, and **Retirement and investments** (with Bitcoin), each with a total. A total with Bitcoin in it is marked an estimate; an account whose value is unknown is named as not counted, never taken as zero.
 - Two accounts cannot have the same name, closed ones included; capitals and spaces at either end do not count. The same holds for two categories inside the same parent. If two devices each added one, a warning lists the pair.
 - **Close account** hides an account and keeps its history. Tick **Show closed** to see closed accounts: they are listed below the open ones, under a line and a **Closed** heading, each tagged **Closed** with the date it was closed. The tag is also beside the name at the top of its register. Where a closed account appears among the account choices while you edit one of its entries, it reads **(closed)**. Use **Reopen** to use it again.
 - Go to the list or another account and back, and each account is scrolled where you left it, with the rows you had shown. Filters apply to every account and are kept over a reload; rows added with **Show more** are not.
+
+### Opening or current balance
+- **Opening balance:** what the account held before the first transaction on the **Opening date**.
+- **Current balance:** what it holds at the end of the **Balance date**, with that day's transactions in it. The app works out the starting balance that makes the account come to that figure, from the entries dated up to that day, and shows it before you save. Entries dated later are not in the figure you type. If the balance date is earlier than the opening date, the opening date moves back to it.
+
+With a current balance, **Edit account** shows the balance on that date as the register has it now, and choosing the other kind changes no balance by itself. Typing an opening balance replaces the current one.
+
+**Importing history later.** When an import adds rows dated on or before the account's balance date, the app asks whether the balance you typed already includes them. For a current balance **Yes** is chosen: the starting balance and opening date move back, and the balance on your date stays. For an opening balance nothing is chosen. You can say that it includes the rows before the opening date, or those on that day too, or none. **No** adds the rows on top. Old and new figures are shown beside each answer, and **Undo** of the import takes the move back with the rows.
+
+If the account has a finished reconcile statement, moving the starting balance leaves it short until you tick the imported rows (see **Tick all through** under [Reconcile](reconcile.md)).
 
 ### Closing an account with a balance
 You are asked what to do, and nothing is changed until you press **Close account**:
@@ -127,6 +139,25 @@ You are asked what to do, and nothing is changed until you press **Close account
 - **Close anyway:** the balance stays, and a warning says so.
 
 **Cancel** leaves everything as it was. The transfer or entry is dated the closing date, and is saved together with the closing: you never get one without the other. Reopening does not remove it; delete it from the register if you want the balance back. If the balance changed while the question was open, whichever you chose (**Close anyway** too), nothing is closed: the new figure is shown and you are asked again.
+
+## Retirement and investment accounts
+Types **401(k)**, **TSP**, **IRA** (traditional or Roth, if you say) and **Investment or brokerage**. They are a record of balances: no holdings, shares or prices, and **not tax or cost-basis tracking**. None of what follows is income or spending, in the budget, History, the calculators or the guided budget setup, and this money is not counted as emergency savings.
+
+- Give the value as an **opening** or **current value**.
+- **Update value:** type the value your statement shows and its date. The difference from what the register had on that date is recorded as a dated **Value change** (a gain or a loss). It keeps that amount even if you later add or change something dated earlier, so check the value again after such a change. It can be edited and deleted.
+- **Contributions:** money moved from a bank account is an ordinary **transfer** (New entry, on the bank account), not spending. Pay that never passed through a bank account is recorded with **Add contribution**, as **yours** or the **employer's**.
+- The register shows the value, what you started with, what was put in (transfers, yours, employer) and the change in value, this year and in all.
+- These accounts take no ordinary entry and no bank file import. A repeating item into one must be a transfer. An adjustment at reconcile or closing is recorded as a value change.
+
+## Bitcoin accounts
+The balance is a quantity of Bitcoin, to 8 decimal places. Dollars appear beside it.
+
+- **Record Bitcoin:** **Buy** and **Sell** move dollars from or to another account as a transfer, with the quantity. **Received** and **Sent** move quantity only. A price per Bitcoin is optional. To change one, press **Edit** on the row, on either account.
+- **Set price:** a price you type, with its date. The estimate uses the latest price: the one typed, or one on a later trade. **No price is looked up.** With no price the value reads **unknown**, not zero.
+- The register shows the Bitcoin held; **dollars put in** (buys less sells, **not a tax cost basis**); the price and its date; the **estimated value**; and the difference. The opening dollar cost is optional; where it was not given, the difference reads unknown.
+- Buying, selling, sending and receiving are not spending or income.
+- Reconcile is in Bitcoin. Closing goes by the Bitcoin held: record it as sold or sent first, or close and keep it.
+- A Bitcoin account takes no ordinary entry, repeating item or bank file of its own. A payment app's file records its Bitcoin rows here (see [Import](import.md#a-payment-apps-export-cash-app-style)).
 
 ## Adding an entry
 Press **+ New entry**, at the bottom right of the accounts screen and of every account. A window opens over the page.
@@ -178,7 +209,7 @@ To close a year of imported entries, see **Tick all through** under [Reconcile](
 ## Finding entries
 **Search and filter** narrows by text, category, mark and dates, among the years shown. When earlier years are not included, the app says so and how many more entries pass there; press **Search all years** to include them (**Clear** ends that). Filters stay, through editing and reloading, until you press **Clear**. If something you just added is hidden by them, the app says so. The balance beside each row is always that of the whole account.
 
-Rows are listed newest first, 200 at a time (**Show more**).
+Rows are listed newest first, 200 at a time (**Show more**). Each row shows the account's **Balance** after it, in the year view too.
 
 ## Export CSV
 **Export CSV**, at the top of a register, makes a file for a spreadsheet or for tax time. Choose this account or **All accounts** (closed ones too), then **Download**. The search and filters on the register apply, and the window says which they are. The file is made on your device and sent nowhere. It is not a backup, cannot be opened as a register, and does not change what Quick Save shows as saved.
@@ -187,13 +218,14 @@ Rows are listed newest first, 200 at a time (**Show more**).
 - A split has one row for each part, so that category totals add up. If a filter matches one part, all of the entry's parts are included. An entry memo and a part memo are joined with " / ".
 - A transfer shows the other account as its payee and **Transfer** as its category. A charge is a row of its own in the paying account, in the charge's category. In the receiving account there is no charge row, even if a category filter matched the charge.
 - Amounts have no symbol or thousands separator, such as `-1234.56`; dates are like `2026-03-09`. An amount too large to work out reads `unknown`.
-- A text that starts with `=`, `+`, `-`, `@` or a tab gets a `'` in front, so that a spreadsheet does not run it as a formula.
+- So that a spreadsheet does not run a text as a formula, a `'` is put before an `=`, `+`, `-` or `@` at the start of a text, or after a semicolon, tab, `|`, comma or line break within it (even with spaces or double quotes between). A text that starts with a tab gets one in front too. Amounts are not changed.
+- Where a Bitcoin account is in the export, a **BTC** column holds the quantity, and for that account alone **BTC balance** takes the place of **Balance**.
 - The file is UTF-8 with no byte-order mark. If accented letters look wrong in a spreadsheet, choose UTF-8 when you import it.
 
 Yearly reports are on **History** (a year) and in the budget's **Year review**.
 
 ## Print
-**Print**, at the top of a register, prints every entry of every year that passes the filters, not only those shown, newest first, with statement lines when nothing is searched. The heading says the account, dates and filters. Your browser's print window can save it as a PDF. **Print** is also on the budget and History. The browser's own Print command gives the same page, unless a window is open over it.
+A Bitcoin register prints **BTC** and **BTC balance** columns. **Print**, at the top of a register, prints every entry of every year that passes the filters, not only those shown, newest first, with statement lines when nothing is searched. The heading says the account, dates and filters. Your browser's print window can save it as a PDF. **Print** is also on the budget and History. The browser's own Print command gives the same page, unless a window is open over it.
 
 ## Warnings
 A yellow box says when something needs a look: a closed account with a balance, entries dated before the account opened, money that may be counted twice, or a record pointing at something that is not there.

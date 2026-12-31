@@ -2,6 +2,7 @@
 
 ## Open
 
+- [Slice 13, opening or current balance, payment-app accounts, schema 3](handoff/slice-13-2026-12-30.md): built; all tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed. No way back to version 2: save copies first.
 - [Slice 12, the register is this tax year](handoff/slice-12-2026-12-30.md): built; all tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed.
 - [Slice 11, account made while importing, payment-app export](handoff/slice-11-2026-12-30.md): built; all 981 tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed.
 
@@ -76,6 +77,7 @@
 - [Slice 8 task 3, loan interest at Accept and emergency-savings averaging](handoff/slice-8-task3-2026-12-30.md): built; named tests pass; no browser check. Closes task 2's open question. Not committed, not reviewed.
 
 - Slice 9, merge, undo and file format (2026-12-30; built, uncommitted, not reviewed): [kit 0.5.0](handoff/slice-9-kit-2026-12-30.md), [format and budget](handoff/slice-9-format-2026-12-30.md), [Undo and saving](handoff/slice-9-undo-2026-12-30.md). Next: review and browser check.
+- [Slice 14](handoff/slice-14-2026-12-30.md), Bitcoin, retirement and investment accounts, default names, preview balances (2026-12-30; built, uncommitted, not reviewed). Next: review.
 
 ## Closed
 

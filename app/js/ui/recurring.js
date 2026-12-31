@@ -1,5 +1,6 @@
 // The Recurring screen: what is due, what is coming, what was skipped, and the rules. Nothing posts by itself.
 
+import { MONEY_TYPES } from '../schema.js';
 import { amountFromInputs, splitAmountFromInput, today } from '../draft.js';
 import { badDate, parseCharge, plain, resolveName } from '../forms.js';
 import {
@@ -374,9 +375,10 @@ export async function ruleDialog(app, { rule, entry } = {}) {
     frequency: 'monthlyDate', interval: 1, weekend: 'keep', endRule: { type: 'never' }, ...start,
   };
   const type = select('type', [['entry', 'Entry'], ['transfer', 'Transfer']], template.type ?? 'entry');
-  const open = accountList(data);
+  const open = accountList(data).filter(a => a.type !== 'bitcoin');
   const accountSelect = (name, id) => {
-    const options = [['', 'Choose…'], ...open.map(a => [a.id, a.name])];
+    const usable = name === 'accountId' ? open.filter(a => MONEY_TYPES.includes(a.type)) : open;
+    const options = [['', 'Choose…'], ...usable.map(a => [a.id, a.name])];
     // One now closed is still shown, so that it is not changed without being seen.
     if (id && !open.some(a => a.id === id)) options.push([id, `${accountName(data, id)} (closed)`]);
     return select(name, options, id ?? '');

@@ -124,7 +124,18 @@ dialog.wide { width: min(40rem, calc(100vw - 1rem)); }
 .account-list a[aria-current=page] { border-color: var(--accent); border-width: 2px; }
 .account-name { font-weight: 600; }
 .account-list .note { grid-row: 2; }
-.account-balance { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
+.account-balance { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; text-align: right; }
+.account-balance .note { display: block; }
+.account-groups { list-style: none; margin: .75rem 0; padding: 0; display: grid; gap: .8rem; }
+.account-group .account-list { margin: .35rem 0 0; }
+.group-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 .5rem; }
+.group-head h3 { margin: 0; font-size: 1rem; }
+.group-total { font-weight: 700; font-variant-numeric: tabular-nums; }
+.account-group .note { margin: .15rem 0; overflow-wrap: anywhere; }
+.balance-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem 1rem; margin: .5rem 0; }
+.balance-facts > div { min-width: 0; }
+.balance-facts dt { color: var(--ink-soft); font-size: .9rem; }
+.balance-facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .closed-rule { margin: 1rem 0 .5rem; border: 0; border-top: 2px solid var(--ink-soft); }
 .accounts h3 { margin: 0; font-size: 1rem; }
 .closed-tag { display: inline-block; padding: 0 .45rem; border-radius: 4px; background: var(--ink); color: var(--sheet); font-size: .8rem; font-weight: 700; white-space: nowrap; }
@@ -405,4 +416,7 @@ dialog.calc-dialog { width: min(44rem, calc(100vw - 1rem)); padding-top: 0; over
 /* The account made while importing, and the Bitcoin offer: fields in place, within the screen's width. */
 fieldset.new-account, fieldset.new-bitcoin { min-width: 0; margin: 0.75rem 0; }
 fieldset.new-bitcoin input[type="checkbox"] { flex: none; }
+fieldset.include-question { min-width: 0; margin: 0.75rem 0; overflow-wrap: anywhere; }
+fieldset.include-question input[type="radio"] { flex: none; }
+fieldset.include-question .check { margin-bottom: 0.6rem; }
 .new-from p, .new-agrees p { margin: 0.25rem 0; }

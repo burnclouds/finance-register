@@ -2,6 +2,7 @@
 
 import { detectDateFormat, suggestProfile } from './bankfile.js';
 import { findProfile } from './importing.js';
+import { formatSats } from './btc.js';
 import { money } from './wording.js';
 
 export const COLUMN_KEYS = ['dateCol', 'payeeCol', 'memoCol', 'amountCol', 'outflowCol', 'inflowCol', 'idCol', 'statusCol',
@@ -70,6 +71,31 @@ export function sampleRows(rows, count = 3) {
   return found;
 }
 
+// The balance after each event, over what the register holds and what is being added. `existing` is the register's rows
+// in its order, {id, date, amount}; `added` is {index, date, amount, order}. On one day the register's come first, then
+// the added ones in their order. `changed` maps an entry's ID to the amount the import gives it. The result is
+// {byId, byIndex}, a balance that cannot be held exactly being null.
+export function runningBalances(opening, existing, added, changed = new Map()) {
+  const next = [...added].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.order - b.order));
+  const [byId, byIndex] = [new Map(), new Map()];
+  let sum = BigInt(opening);
+  const step = amount => {
+    sum += BigInt(amount);
+    return Number.isSafeInteger(Number(sum)) ? Number(sum) : null;
+  };
+  let at = 0;
+  for (const one of existing) {
+    while (at < next.length && next[at].date < one.date) byIndex.set(next[at].index, step(next[at++].amount));
+    byId.set(one.id, step(changed.get(one.id) ?? one.amount));
+  }
+  while (at < next.length) byIndex.set(next[at].index, step(next[at++].amount));
+  return { byId, byIndex };
+}
+
+// What a row moves, in words.
+export const rowMoney = row => (row.coinOnly ? `Bitcoin ${row.sats < 0 ? 'out' : 'in'} ${formatSats(Math.abs(row.sats))}`
+  : moneyWords(row.cents));
+
 export const moneyWords = cents => (cents < 0 ? `Money out ${money(0 - cents)}` : `Money in ${money(cents)}`);
 
 // What of an item the user's choice rests on: if this differs, the choice no longer applies.
@@ -86,12 +112,14 @@ export const CLASS_WORDS = {
   repeating: 'May be this repeating entry',
   'changed-amount': 'Same bank ID, different amount',
   moved: 'Already on an entry in another account',
+  entered: 'Same quantity of Bitcoin entered by hand',
 };
 
 export function itemFlags(item) {
   return [
     item.row.pending && 'Pending at the bank',
-    item.row.elsewhere && `Paid from “${item.row.elsewhere}”, not this account’s balance, so it is left out unless ticked: that account’s own file should have it`,
+    item.row.elsewhere && `Paid from “${item.row.elsewhere}”, not this account’s balance, so it is left out unless ticked: ${
+      item.row.bitcoin ? 'ticked, its Bitcoin and cost go on the Bitcoin account' : 'that account’s own file should have it'}`,
     item.repeatedId && 'This row’s ID is used more than once',
     item.reused && 'An entry dated more than 3 days away has this bank ID and amount; add it only if this is another transaction',
     item.deletedBefore && 'An entry like this was deleted before; it is not brought back',
@@ -102,6 +130,7 @@ export function itemFlags(item) {
     item.dateDiffers && 'The date is more than 3 days from the entry’s',
     item.nearTaken && 'A similar entry was taken by another row',
     item.beforeOpening && 'Dated before the account’s opening date',
+    item.noCoin && 'That entry records no Bitcoin: matching it leaves this row’s quantity out of the Bitcoin account',
     item.carry && 'The row’s ID will be added to the entry that replaced the imported one',
   ].filter(Boolean);
 }

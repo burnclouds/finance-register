@@ -2,11 +2,12 @@
 // account a file is for, and writing the account and the rows as one change. Pure: no DOM or storage.
 
 import { liveIds } from '../kit/merge.js';
+import { effectOn, importQuestion, importShift, shiftAccount } from './balance.js';
 import { accountsWithRows, applyImport } from './importing.js';
 import { DEBT_TYPES, addAccount } from './register.js';
-import { manifest, normalizePayee } from './schema.js';
+import { MONEY_TYPES, manifest, normalizePayee, satsOn } from './schema.js';
 import { accountList, nameKey } from './view.js';
-import { TYPE_NAMES } from './wording.js';
+import { SHORT_TYPE_NAMES } from './wording.js';
 
 const FILE_TYPES = { CHECKING: 'checking', SAVINGS: 'savings', MONEYMRKT: 'savings', CREDITCARD: 'credit', CREDITLINE: 'credit' };
 // The type an OFX statement says, or '' where it does not.
@@ -21,9 +22,23 @@ export function freeName(data, name) {
   return found;
 }
 
-// '' until both are known.
-export const accountName = (data, institution, type) => (institution.trim() && TYPE_NAMES[type]
-  ? freeName(data, `${institution.trim()} - ${TYPE_NAMES[type]}`) : '');
+// The default name: "Institution - Type", or the type alone without an institution. '' until the type is known.
+export const defaultName = (data, institution, type) => (SHORT_TYPE_NAMES[type] ? freeName(data,
+  [institution.trim(), SHORT_TYPE_NAMES[type]].filter(Boolean).join(' - ')) : '');
+
+// The import's, where the institution is always asked for: '' until both are known.
+export const accountName = (data, institution, type) => (institution.trim() ? defaultName(data, institution, type) : '');
+
+// Institutions already used: those of the import settings, and what stands before " - " in an account's name.
+export function knownInstitutions(data) {
+  const profiles = liveIds(data, manifest).get('importProfiles');
+  const accounts = liveIds(data, manifest).get('accounts');
+  const found = [
+    ...(data.importProfiles ?? []).filter(p => profiles.has(p.id)).map(p => p.institution),
+    ...data.accounts.filter(a => accounts.has(a.id) && a.name.includes(' - ')).map(a => a.name.split(' - ')[0]),
+  ].map(name => name.trim()).filter(Boolean);
+  return [...new Map(found.map(name => [nameKey(name), name])).values()].sort((a, b) => a.localeCompare(b));
+}
 
 // ---------------------------------------------------------------- the opening balance
 
@@ -104,11 +119,14 @@ export const balanceWith = (openingCents, added, date) => openingCents + total(a
 
 const bitcoinName = institution => `${institution.trim()} - Bitcoin`;
 
-// The open savings account that holds this institution's Bitcoin, or null.
+// The open Bitcoin account that holds this institution's, or null: the one of the default name, else the only one whose
+// name starts with the institution (as " 2" does, or a name the user changed the end of).
 export function bitcoinAccount(data, institution, notId) {
   if (!institution.trim()) return null;
   const wanted = nameKey(bitcoinName(institution));
-  return accountList(data).find(a => a.id !== notId && a.type === 'savings' && nameKey(a.name) === wanted)?.id ?? null;
+  const open = accountList(data).filter(a => a.id !== notId && a.type === 'bitcoin');
+  const theirs = open.filter(a => nameKey(a.name).startsWith(nameKey(`${institution.trim()} - `)));
+  return (open.find(a => nameKey(a.name) === wanted) ?? (theirs.length === 1 ? theirs[0] : null))?.id ?? null;
 }
 
 export const newBitcoinName = (data, institution) => freeName(data, bitcoinName(institution));
@@ -116,7 +134,8 @@ export const newBitcoinName = (data, institution) => freeName(data, bitcoinName(
 // The account a file is taken to be for: {id, why}. An open account is chosen only for rows already in it: a name does
 // not show whose file it is, so a name alone gives '' and the user chooses. 'new' where nothing is like it.
 export function matchAccount(data, { institution, type, rows }) {
-  const open = accountList(data);
+  // A file's money is never in a Bitcoin, retirement or investment account.
+  const open = accountList(data).filter(a => MONEY_TYPES.includes(a.type));
   const holding = accountsWithRows(data, rows);
   const held = open.filter(a => holding.has(a.id)).sort((a, b) => holding.get(b.id) - holding.get(a.id));
   if (held.length && (held.length === 1 || holding.get(held[0].id) > holding.get(held[1].id))) {
@@ -124,8 +143,7 @@ export function matchAccount(data, { institution, type, rows }) {
   }
   const start = `${normalizePayee(institution)} - `;
   if (institution.trim()) {
-    const theirs = open.filter(a => normalizePayee(a.name).startsWith(start)
-      && normalizePayee(a.name) !== normalizePayee(bitcoinName(institution)));
+    const theirs = open.filter(a => normalizePayee(a.name).startsWith(start));
     const like = type ? theirs.filter(a => a.type === type) : theirs;
     if (like.length) {
       return { id: '', why: `This may be for ${like.map(a => a.name).join(' or ')}. Choose it, or New account.` };
@@ -138,10 +156,52 @@ export function matchAccount(data, { institution, type, rows }) {
 
 const refused = (code, message) => ({ ok: false, code, message });
 
+// The rows of an import may be in a balance typed before it. For an account that was there, `includes` answers
+// (`importQuestion`), with the figures the user was shown; one made now with a `balanceDate` is made to come to the
+// figure typed for that day.
+function moveOpenings(data, next, includes, made, importId, now) {
+  const had = new Set(data.entries.map(r => r.id));
+  const fresh = next.entries.filter(r => !had.has(r.id));
+  const rowsOf = id => fresh.flatMap(r => {
+    const cents = effectOn(r, id);
+    const sats = cents === null ? 0 : satsOn(r, id);
+    return cents === null ? [] : [{ id: r.id, date: r.date, cents, ...(sats && { sats }) }];
+  });
+  let so = next;
+  for (const { id, balanceDate } of made) {
+    const account = so.accounts.find(a => a.id === id);
+    if (balanceDate === undefined || !account) continue;
+    const shift = importShift(account, rowsOf(id), 'all');
+    if (!shift) return refused('balance-out-of-range', 'The starting balance cannot be worked out exactly.');
+    so = shiftAccount(so, id, [], shift, undefined, now);
+  }
+  for (const account of data.accounts) {
+    const rows = rowsOf(account.id);
+    const question = rows.length && importQuestion(account, rows);
+    if (!question) continue;
+    const given = includes[account.id];
+    if (!question.choices.includes(given?.answer)) {
+      return refused('include-unanswered', `Say whether the balance of “${account.name}” already includes these rows.`,
+        { accountId: account.id });
+    }
+    if (given.answer === 'no') continue;
+    const shift = importShift(account, rows, given.answer);
+    if (!shift) return refused('balance-out-of-range', 'The starting balance cannot be worked out exactly.');
+    if (Object.entries(shift.changes).some(([key, value]) => given[key] !== value)) {
+      return refused('changed', 'The register has changed since the preview. Look at the rows again.');
+    }
+    so = shiftAccount(so, account.id, rows, shift, importId, now);
+  }
+  return { ok: true, data: so };
+}
+
 // The command of the import screen. `account` and `bitcoin`, where given, are accounts to make ({id, name, type,
-// openingBalanceCents, openingDate}); `transferTo` is an existing Bitcoin account. An account is written only with rows
-// of its own: the main one is refused without any, the Bitcoin one left out.
-export function importWithAccounts(data, { plan, choices, profile, importId, account, bitcoin, transferTo }, now) {
+// openingBalanceCents, openingDate}, or with `balanceDate` the balance on that day); `transferTo` is an existing
+// Bitcoin account. An account is written only with rows of its own: the main one is refused without any, the Bitcoin
+// one left out. `includes` is {[accountId]: {answer, openingBalanceCents?, openingDate?, balanceDate?}}.
+export function importWithAccounts(data, {
+  plan, choices, profile, importId = crypto.randomUUID(), account, bitcoin, transferTo, includes = {},
+}, now) {
   let next = data;
   for (const one of [account, bitcoin]) {
     if (!one) continue;
@@ -158,9 +218,9 @@ export function importWithAccounts(data, { plan, choices, profile, importId, acc
     return refused('nothing-added', 'No row is being added, so the new account is not made.');
   }
   const unused = bitcoin && !named.has(bitcoin.id);
-  return {
-    ...result,
-    accountId: plan.accountId,
-    ...(unused && { data: { ...result.data, accounts: result.data.accounts.filter(a => a.id !== bitcoin.id) } }),
-  };
+  const imported = unused
+    ? { ...result.data, accounts: result.data.accounts.filter(a => a.id !== bitcoin.id) } : result.data;
+  const moved = moveOpenings(data, imported, includes, [account, bitcoin].filter(Boolean), importId, now);
+  if (!moved.ok) return moved;
+  return { ...result, accountId: plan.accountId, data: moved.data };
 }

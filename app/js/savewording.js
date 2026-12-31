@@ -5,7 +5,9 @@ import { SKIPPED } from './recurringcommands.js';
 import { notRecordedThen } from './schema.js';
 import { isNewStatement, undoLine } from './unsaved.js';
 import { categoryLabels } from './view.js';
-import { FIELD_NAMES, TYPE_NAMES, droppedLines, money } from './wording.js';
+import { formatSats } from './btc.js';
+import { FLOW_WORDS } from './view.js';
+import { FIELD_NAMES, TYPE_NAMES, balanceText, droppedLines, money } from './wording.js';
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -70,7 +72,9 @@ export function recordText(collection, record, names) {
         : `${record.payee || '(no payee)'} in ${names.account(record.accountId)}`;
       // A skipped repeat is a deletion mark with a time of long ago (recurringcommands.js).
       const skipped = record.id?.startsWith('rec:') && record.deletedAt === SKIPPED ? ' (skipped repeat)' : '';
-      return `${record.date} ${what} ${money(record.amountCents)}${skipped}`;
+      const coins = record.sats ?? record.toSats ?? record.fromSats;
+      return `${record.date} ${what} ${money(record.amountCents)}${
+        coins === undefined ? '' : `, ${formatSats(coins)}`}${skipped}`;
     }
     case 'annualBudgets': return `Yearly budget for ${budget(record.id, names)}: ${money(record.annualCents)}`;
     case 'budgetMonths': return `Budget for ${budget(record.id, names)}: ${money(record.budgetedCents)}`;
@@ -112,6 +116,8 @@ const HIDDEN = /(^|[a-z])UpdatedAt$|[sS]tatusBasis$|^(id|createdAt|updatedAt|del
 function valueText(field, value, names) {
   if (value === undefined || value === null || value === '') return 'nothing';
   if (field === 'type') return TYPE_NAMES[value] ?? String(value);
+  if (/sats$/i.test(field)) return formatSats(value);
+  if (field === 'flow') return FLOW_WORDS[value] ?? String(value);
   if (field === 'pattern') return describePattern(value);
   // The scheduled date ends the ID.
   if (field === 'answers') return value.slice(-10);
@@ -204,7 +210,7 @@ export function problemLines({ doubleCounted, duplicateBankIds, closedWithBalanc
     ...duplicateBankIds.map(one => `One bank transaction would be on more than one record: ${
       one.ids.map(id => entryText(id, names, ...copies)).join('; ')}.`),
     ...closedWithBalance.map(one => `${names.account(one.accountId)} is closed but would have a balance of ${
-      money(one.balanceCents)}.`),
+      one.sats === undefined ? money(one.balanceCents) : formatSats(one.sats)}.`),
   ];
 }
 
@@ -434,6 +440,18 @@ export function undoQuestion(listed, line) {
     return `Put back the saved values of ${what}: ${changes(one.now, one.was ?? {}, names) || 'marks or bookkeeping only'}.`;
   });
   if (dueAgain(data, saved, line)) out.push('The repeating item will be due again.');
+  // An opening balance that an import moved goes back with its rows.
+  const tried = undoLine(data, saved, line);
+  for (const account of tried.ok ? data.accounts : []) {
+    const left = tried.data.accounts.find(a => a.id === account.id);
+    if (!left || members.some(one => one.collection === 'accounts' && one.id === account.id)
+      || (left.openingBalanceCents === account.openingBalanceCents && left.openingDate === account.openingDate
+        && left.openingSats === account.openingSats)) continue;
+    const opening = one => (one.type === 'bitcoin' ? formatSats(one.openingSats ?? 0)
+      : balanceText(one.type, one.openingBalanceCents));
+    out.push(`The opening balance of “${account.name}” goes back from ${opening(account)} on ${
+      account.openingDate} to ${opening(left)} on ${left.openingDate}.`);
+  }
   if (isNewStatement(line)) {
     out.push('The entries it reconciled go back to ticked. Nothing else about them changes.');
   }

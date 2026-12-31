@@ -71,6 +71,37 @@ test('cells are quoted, formulas are defused and amounts are bare', () => {
     { cents: undefined }]]))[0], ['-1234.56', '0.05', '-0.05', '0.00', 'unknown', 'unknown']);
 });
 
+test('a formula after a delimiter or line break inside a text is defused, for another delimiter', () => {
+  const text = value => parse(csvText([[value]]))[0][0];
+  for (const split of [';', '\t', '|', ',', '\r', '\n']) {
+    for (const start of ['=', '+', '-', '@']) {
+      assert.equal(text(`x${split}${start}1`), `x${split}'${start}1`);
+      assert.equal(text(`x${split}  ${start}1`), `x${split}  '${start}1`);
+    }
+  }
+  assert.equal(text('a;=1|+2'), "a;'=1|'+2");
+  assert.equal(text('x\r\n=1'), "x\r\n'=1");
+  assert.equal(text('  =1'), "  '=1");
+  assert.equal(text('\t=1'), "'\t'=1");
+});
+
+test('double quotes before the formula character do not hide it', () => {
+  const text = value => parse(csvText([[value]]))[0][0];
+  assert.equal(text('x;"=1+1"'), 'x;"\'=1+1"');
+  assert.equal(text('x| " " @1'), 'x| " " \'@1');
+  assert.equal(text('"=1'), '"\'=1');
+  assert.equal(text('  ""+1'), '  ""\'+1');
+  for (const value of ['"Mart"', 'Joe "JJ" Smith', 'x; "Mart"', 'The "A" - Team']) assert.equal(text(value), value);
+});
+
+test('text with another delimiter is quoted; ordinary text and number cells are untouched', () => {
+  for (const value of ['a;b', 'a\tb', 'a|b', 'x; y']) assert.equal(csvText([[value]]), `"${value}"\r\n`);
+  for (const value of ['Smith - Jones', 'a+b', 'me@example.com', ' Smith']) {
+    assert.equal(csvText([[value]]), `${value}\r\n`);
+  }
+  assert.equal(csvText([[{ cents: -123456 }, { cents: 5 }, { cents: null }]]), '-1234.56,0.05,unknown\r\n');
+});
+
 test('one account: a row for each part, the charge its own part, a balance on the last part', async () => {
   const s = await made();
   const { text, count, leftOut } = registerCsv(await s.data(), { accountId: s.checking, filters: NO_FILTERS });

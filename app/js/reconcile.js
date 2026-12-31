@@ -24,19 +24,26 @@ export function statementsOf(data, accountId) {
       || compare(a.id, b.id));
 }
 
+// A Bitcoin account is reconciled in Bitcoin: `unit` is 'sats', and the figures and each row's `amountCents` are satoshis,
+// with the trade's dollars in `dollarCents`.
 // The account against the bank's balance, or null if the account is not there. `endingCents` null is "not typed yet".
 // `rows` are all that are not reconciled. `countedCents` is the opening balance with the reconciled and the ticked.
 export function reconcileView(data, accountId, endingCents = null) {
-  const view = registerView(data, accountId);
-  if (!view) return null;
+  const found = registerView(data, accountId);
+  if (!found) return null;
+  const coin = found.account.type === 'bitcoin';
+  const view = coin ? {
+    ...found, rows: found.rows.map(row => ({ ...row, amountCents: row.sats, dollarCents: row.amountCents })),
+  } : found;
   const rows = view.rows.filter(row => row.status !== 'reconciled').sort(inOrder);
   const ticked = rows.filter(row => row.status === 'cleared');
   const reconciled = view.rows.filter(row => row.status === 'reconciled');
-  let sum = BigInt(view.account.openingBalanceCents);
+  let sum = BigInt(coin ? view.account.openingSats ?? 0 : view.account.openingBalanceCents);
   for (const row of [...reconciled, ...ticked]) sum += BigInt(row.amountCents);
   const countedCents = exact(sum);
   return {
     account: view.account,
+    unit: coin ? 'sats' : 'cents',
     rows,
     ticked,
     reconciled,

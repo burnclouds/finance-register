@@ -190,9 +190,9 @@ test('the payment-app export: Bitcoin offered, ticked, its cost asked for, and b
   const coin = () => s.root.querySelector('.new-bitcoin');
   assert.equal(coin().hidden, false);
   assert.equal(named('bitcoinTransfers').checked, true);
-  assert.match(coin().textContent, /Cash App - Bitcoin.*market value is not tracked/);
+  assert.match(coin().textContent, /Bitcoin account, “Cash App - Bitcoin”/);
   assert.match(why(s), /Bitcoin/);
-  type(named('bitcoinAmount'), '0');
+  type(named('bitcoinQuantity'), '0');
   assert.match(s.root.textContent, /3 rows held back/);
   assert.match(s.root.textContent, /Paid from “Visa Debit 0000”/);
   await submit(s);
@@ -200,6 +200,8 @@ test('the payment-app export: Bitcoin offered, ticked, its cost asked for, and b
   assert.deepEqual(data.accounts.map(a => a.name).sort(), ['Cash App - Bitcoin', 'Cash App - Checking']);
   assert.equal(data.entries.filter(e => e.type === 'transfer').length, 2);
   assert.equal(data.entries.length, 7);
+  const coinAccount = data.accounts.find(a => a.name === 'Cash App - Bitcoin');
+  assert.deepEqual([coinAccount.type, coinAccount.openingSats], ['bitcoin', 0]);
 });
 
 const csv = payee => `Date,Description,Amount\n01/13/2026,${payee},-25.00\n`;

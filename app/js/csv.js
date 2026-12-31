@@ -2,6 +2,7 @@
 // RFC 4180, CRLF, ISO dates, amounts as -1234.56.
 
 import { yearReview } from './budget.js';
+import { plainSats } from './btc.js';
 import { filterRows, accountList, categoryLabels, registerView } from './view.js';
 import { historyRecords, monthsOfYear, within, yearRange } from './history.js';
 import { liveIds } from '../kit/merge.js';
@@ -18,10 +19,15 @@ const bare = cents => {
 
 function cell(value) {
   if (value === null || value === undefined) return '';
-  let text = typeof value === 'object' ? bare(value.cents) : String(value);
-  // A spreadsheet would run a text that starts like this as a formula.
-  if (typeof value !== 'object' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  let text = typeof value !== 'object' ? String(value)
+    : 'sats' in value ? (Number.isSafeInteger(value.sats) ? plainSats(value.sats) : 'unknown') : bare(value.cents);
+  if (typeof value !== 'object') {
+    // A spreadsheet would run this as a formula. One that splits on another delimiter or on a line break makes a cell
+    // of the middle of a text, where quoting does not help, so the apostrophe goes there too.
+    text = text.replace(/(^|[;\t|,\r\n])((?:[^\S\t\r\n]|")*)([=+\-@])/g, "$1$2'$3");
+    if (/^[\t\r]/.test(text)) text = `'${text}`;
+  }
+  return /[",;\t|\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 export const csvText = rows => rows.map(row => `${row.map(cell).join(',')}\r\n`).join('');
@@ -50,22 +56,29 @@ function partsOf(row, labels) {
 export function registerCsv(data, { accountId, filters }) {
   const labels = categoryLabels(data);
   const accounts = accountId ? [registerView(data, accountId).account] : accountList(data, { showClosed: true });
-  const balance = Boolean(accountId) && !String(filters.text ?? '').trim();
+  const running = Boolean(accountId) && !String(filters.text ?? '').trim();
+  // Bitcoin has its own columns. The dollars in and out of a Bitcoin account are not a balance, so none is given.
+  const coins = accounts.some(account => account.type === 'bitcoin');
+  const coinBalance = running && coins;
+  const balance = running && !coins;
   const found = accounts.flatMap(account => filterRows(data, registerView(data, account.id).rows, filters).rows
     .map(row => ({ account, row })));
   // Each account is oldest first already, and the sort keeps that order within a day.
   found.sort((a, b) => compare(a.row.date, b.row.date));
   const lines = found.flatMap(({ account, row }) => {
-    const parts = partsOf(row, labels);
+    const parts = row.type !== 'transfer' && (row.flow || row.isCoin)
+      ? [{ category: row.category, cents: row.amountCents, memo: '' }] : partsOf(row, labels);
     return parts.map((part, i) => [
       row.date, account.name, row.payee || (row.type === 'transfer' ? 'Missing account' : ''), part.category,
       [row.memo, part.memo].filter(Boolean).join(' / '),
       part.cents < 0 ? amount(-part.cents) : null, part.cents < 0 ? null : amount(part.cents), row.status,
       ...(balance ? [i === parts.length - 1 ? amount(row.runningCents) : null] : []),
+      ...(coins ? [!i && row.sats ? { sats: row.sats } : null] : []),
+      ...(coinBalance ? [i === parts.length - 1 ? { sats: row.runningSats } : null] : []),
     ]);
   });
   const head = ['Date', 'Account', 'Payee', 'Category', 'Memo', 'Outflow', 'Inflow', 'Status',
-    ...(balance ? ['Balance'] : [])];
+    ...(balance ? ['Balance'] : []), ...(coins ? ['BTC'] : []), ...(coinBalance ? ['BTC balance'] : [])];
   const live = liveIds(data, manifest);
   const leftOut = accountId ? 0 : (data.entries ?? []).filter(record => live.get('entries').has(record.id)
     && ![record.accountId, record.fromAccountId, record.toAccountId].some(id => live.get('accounts').has(id))).length;

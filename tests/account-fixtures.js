@@ -11,15 +11,15 @@ ${ledger === null ? '' : `<LEDGERBAL><BALAMT>${ledger}</BALAMT><DTASOF>${asOf}</
 </${card ? 'CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1' : 'STMTRS></STMTTRNRS></BANKMSGSRSV1'}></OFX>`;
 
 export const HEADER = 'Date,Transaction ID,Transaction Type,Currency,Amount,Fee,Net Amount,Asset Type,Asset Price,Asset Amount,Status,Notes,Name of sender/receiver,Account';
-const line = (date, id, type, net, { currency = 'USD', status = 'COMPLETE', notes = '', who = '', account = 'Your Cash' } = {}) => [
-  `${date} 14:22:01 EST`, id, type, currency, `"${net}"`, '$0', `"${net}"`, '', '', '', status, notes, who, account].join(',');
+const line = (date, id, type, net, { currency = 'USD', status = 'COMPLETE', notes = '', who = '', account = 'Your Cash', btc = '' } = {}) => [
+  `${date} 14:22:01 EST`, id, type, currency, `"${net}"`, '$0', `"${net}"`, btc && 'BTC', btc && '"$100,000.00"', btc, status, notes, who, account].join(',');
 export const APP_CSV = [HEADER,
   line('2026-01-05', 'p1', 'Deposits', '$1,500.00', { account: 'Invented Credit Union Checking' }),
   line('2026-01-06', 'p2', 'Cash App Pay Payment', '-$12.50', { who: 'Invented Diner' }),
   line('2026-01-07', 'p3', 'P2P', '-$20.00', { notes: 'lunch share', who: 'Invented Friend' }),
   line('2026-01-08', 'p4', 'P2P', '-$3.00', { notes: 'parking' }),
-  line('2026-01-09', 'p5', 'Bitcoin Buy', '-$1,000.00'),
-  line('2026-01-10', 'p6', 'Bitcoin Sell', '$200.00'),
+  line('2026-01-09', 'p5', 'Bitcoin Buy', '-$1,000.00', { btc: '0.01000000' }),
+  line('2026-01-10', 'p6', 'Bitcoin Sell', '$200.00', { btc: '0.00200000' }),
   line('2026-01-11', 'p7', 'P2P', '-$4.00', { status: 'DECLINED', who: 'Invented Nope' }),
   line('2026-01-12', 'p8', 'P2P', '$0.00', { who: 'Invented Zero' }),
   line('2026-01-13', 'p9', 'P2P', '-$5.00', { currency: 'EUR', who: 'Invented Abroad' }),
