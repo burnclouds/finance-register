@@ -1,6 +1,6 @@
 # Phone layout check from owner screenshots, 2026-12-31
 
-Status: fixes made on branch `phone-layout` (worktree `.claude/worktrees/phone-layout`, built by Codex Sol, medium). Not committed to main, not merged, not reviewed by a second model. Browser check on the changed screens not done (see Verification).
+Status: fixes committed in 59d2d7f and merged to main (full sweep 1547 pass). Copied to the static site as build e6032d5441ec. Browser check on the changed screens not done (see Verification).
 
 Source: the owner's phone screenshots (kept in `private/Screenshots/`, git-ignored, not quoted here). Seven PNGs, dated 2026-12-29 and 2026-12-30, shown at phone width in a browser on static.burnclouds.net. Layout only; no figures recorded.
 
