@@ -1,10 +1,15 @@
 // The offline copy of the app: app/sw.js run against made-up caches and a made-up server.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 
+import { BUILD } from '../app/js/build.js';
 import { APP_ID } from '../app/js/schema.js';
 
 const app = new URL('../app/', import.meta.url);
@@ -18,6 +23,8 @@ const walk = dir => readdirSync(new URL(dir, app)).flatMap(name => {
   return statSync(new URL(path, app)).isDirectory() ? walk(`${path}/`) : [path];
 });
 const shipped = walk('').filter(p => !NOT_SHIPPED.includes(p)).sort();
+// Holds the version itself, so it cannot be part of what the version is made from.
+const UNHASHED = 'js/build.js';
 const content = path => readFileSync(new URL(path === './' ? 'index.html' : path, app));
 
 function run({ missing = [], existing = [], altered = [] } = {}) {
@@ -90,9 +97,39 @@ test('the list of cached files is what the app ships', () => {
 
 test('the version changes whenever a shipped file does', () => {
   const hash = createHash('sha256');
-  for (const path of shipped) hash.update(path).update('\0').update(readFileSync(new URL(path, app)));
+  for (const path of shipped.filter(p => p !== UNHASHED)) {
+    hash.update(path).update('\0').update(readFileSync(new URL(path, app)));
+  }
   const expected = hash.digest('hex').slice(0, 12);
   assert.equal(source.match(/const VERSION = '([^']*)'/)[1], expected, 'Run: node tools/sw-version.mjs');
+});
+
+test('the build ID the page shows is the version of the offline copy', () => {
+  assert.equal(BUILD, source.match(/const VERSION = '([^']*)'/)[1], 'Run: node tools/sw-version.mjs');
+  assert.ok(shipped.includes(UNHASHED));
+});
+
+test('the tool gives the same stamp twice, and a new one when a file changes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stamp-'));
+  try {
+    cpSync(fileURLToPath(app), join(root, 'app'), { recursive: true });
+    mkdirSync(join(root, 'tools'));
+    cpSync(fileURLToPath(new URL('../tools/sw-version.mjs', import.meta.url)), join(root, 'tools/sw-version.mjs'));
+    const stamp = () => {
+      execFileSync(process.execPath, [join(root, 'tools/sw-version.mjs')]);
+      const version = readFileSync(join(root, 'app/sw.js'), 'utf8').match(/const VERSION = '([^']*)'/)[1];
+      assert.equal(readFileSync(join(root, 'app', UNHASHED), 'utf8'), `export const BUILD = '${version}';\n`);
+      return version;
+    };
+    const first = stamp();
+    assert.equal(stamp(), first);
+    rmSync(join(root, 'app', UNHASHED));
+    assert.equal(stamp(), first);
+    writeFileSync(join(root, 'app/js/money.js'), '\n// changed\n', { flag: 'a' });
+    assert.notEqual(stamp(), first);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('the cache is named for the app, the folder and the version', async () => {
@@ -112,7 +149,8 @@ test('install caches every file, without taking over', async () => {
 });
 
 test('install fails without a file, or with one that is not this version, and keeps none', async () => {
-  for (const bad of [{ missing: ['js/main.js'] }, { altered: ['js/main.js'] }, { altered: ['./'] }]) {
+  for (const bad of [{ missing: ['js/main.js'] }, { altered: ['js/main.js'] }, { altered: ['./'] },
+    { altered: ['js/build.js'] }]) {
     const sw = run(bad);
     await assert.rejects(sw.dispatch('install'));
     assert.deepEqual(cached(sw.stores), [], JSON.stringify(bad));

@@ -82,6 +82,7 @@ input[type=checkbox], input[type=radio] { flex: none; width: 1.25rem; min-height
 .menu-panel .button { width: 100%; margin-bottom: .4rem; }
 .menu-leave { border-top: 2px solid var(--rule); margin-top: .75rem; padding-top: .75rem; }
 .menu-leave .button { color: var(--danger); }
+.version { overflow-wrap: anywhere; }
 .menu-drive { border-top: 2px solid var(--rule); margin-top: .75rem; padding-top: .75rem; }
 .menu-drive .button[aria-pressed="true"] { border-color: var(--accent); font-weight: 700; }
 .menu-drive .button[aria-pressed="true"]::before { content: "✓ "; }

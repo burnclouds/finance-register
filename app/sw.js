@@ -2,7 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = '07ad13aaaf3d';
+const VERSION = '3fa8df43269d';
 const FILES = [
   './',
   'css/app.css',
@@ -12,6 +12,7 @@ const FILES = [
   'js/bankfile.js',
   'js/btc.js',
   'js/budget.js',
+  'js/build.js',
   'js/calc.js',
   'js/calculators.js',
   'js/csv.js',
@@ -79,6 +80,7 @@ const FILES = [
   'js/ui/update.js',
   'js/unsaved.js',
   'js/update.js',
+  'js/version.js',
   'js/view.js',
   'js/wording.js',
   'kit/backends.js',
@@ -106,7 +108,8 @@ async function fetchFiles() {
   const bodies = await Promise.all(responses.map(async r => new Uint8Array(await r.clone().arrayBuffer())));
   const body = path => bodies[FILES.indexOf(path)];
   const encoder = new TextEncoder();
-  const parts = FILES.filter(path => path !== './').sort()
+  // js/build.js names VERSION, so it is not part of what VERSION is made from: it is compared whole instead.
+  const parts = FILES.filter(path => path !== './' && path !== 'js/build.js').sort()
     .flatMap(path => [encoder.encode(`${path}\0`), body(path)]);
   const all = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
   parts.reduce((at, part) => {
@@ -115,7 +118,8 @@ async function fetchFiles() {
   }, 0);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', all));
   const hex = [...digest.slice(0, 6)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  if (hex !== VERSION || !same(body('./'), body('index.html'))) {
+  const stamp = encoder.encode(`export const BUILD = '${VERSION}';\n`);
+  if (hex !== VERSION || !same(body('./'), body('index.html')) || !same(body('js/build.js'), stamp)) {
     throw Object.assign(new Error('The files do not match this version.'), { moved: true });
   }
   return responses;

@@ -24,3 +24,10 @@ Particular cases:
 - After undoing a merge, the file still holds what was merged, so the next save or opening offers it again.
 - Undoing **Replace all data**, or opening a file over an empty register, also puts back where **Quick Save** writes.
 - Undoing the opening of a file on a device that had no register leaves none. Everything the app keeps in this browser for it goes, including anything half typed, in every tab. The question says so first.
+
+## Version and build
+The last line of the **File** menu reads like "Version 0.0.1.3fa8df43269d". The first screen, which has no File menu, shows it too.
+
+- **0.0.1** is the app's version. It stays there until the app is public.
+- The part after it is the **build**. It changes whenever any file of the app changes, so it tells you which copy this device is running. Quote it when reporting a fault.
+- After an update is put on the server, the old build is shown until you choose to take the new one.

@@ -1,5 +1,6 @@
 // The File menu, and handing a file to the browser.
 
+import { versionLine } from '../version.js';
 import { button, el } from './dom.js';
 
 // The text as a file.
@@ -88,7 +89,8 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     el('p', { class: 'note' },
       'Your entries are in this browser, which can discard them: clearing its data does, and so may a shortage of '
       + 'space. A saved file keeps them outside it.'),
-    el('div', { class: 'menu-leave', role: 'group', 'aria-label': 'Leave this register' }, leaving));
+    el('div', { class: 'menu-leave', role: 'group', 'aria-label': 'Leave this register' }, leaving),
+    el('p', { class: 'note version' }, versionLine()));
   const toggle = button('File', () => show(panel.hidden), { 'aria-expanded': 'false', 'aria-controls': 'file-menu' });
   const node = el('div', { class: 'menu' }, toggle, panel);
   function show(on) {
