@@ -277,7 +277,7 @@ test('the predictor’s months stop at the last complete month with entries', as
 test('no complete month is unknown, not zero, and typed figures replace it', async () => {
   const s = await page();
   await s.open('Emergency savings');
-  assert.match(s.said(), /Monthly expensesUnknown.*Goal \(6 months of expenses\)Unknown.*Time to reach itUnknown/);
+  assert.match(s.said(), /Monthly expensesUnknown.*Goal: 6 months of expensesUnknown.*Time to reach itUnknown/);
   assert.match(s.said(), /Needs at least one complete month of history/);
   assert.match(s.box().querySelector('.calc-table').textContent, /Not in records/);
   s.set('expenses', '2000');

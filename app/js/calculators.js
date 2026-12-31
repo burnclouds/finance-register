@@ -406,7 +406,7 @@ function predictor(values, { history, today }) {
     groups: [{
       figures: [
         ['Monthly expenses', figure(found.baselineCents, found.baselineSource, found.baselineMonths)],
-        [`Goal (${span(input.cover)} of expenses)`, found.targetCents === null ? 'Unknown' : formatCents(found.targetCents)],
+        [`Goal: ${span(input.cover)} of expenses`, found.targetCents === null ? 'Unknown' : formatCents(found.targetCents)],
         ['Already saved', formatCents(input.saved ?? 0)],
         ['Saved each month', figure(found.depositCents, found.depositSource, found.depositMonths)],
         ['Time to reach it', found.monthsToGoal === null ? 'Unknown'

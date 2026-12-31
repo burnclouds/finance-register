@@ -77,6 +77,10 @@ input[type=checkbox], input[type=radio] { flex: none; width: 1.25rem; min-height
 
 .top { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; padding: .5rem .75rem; background: var(--sheet); border-bottom: 1px solid var(--rule); }
 .head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-left: auto; }
+@media (max-width: 380px) {
+  .head-actions { gap: .25rem; }
+  .head-actions > .button, .head-actions > .menu > .button { padding-inline: .375rem; }
+}
 /* Anchored to the header, so that it stays on a narrow screen wherever File stands. */
 .menu-panel { position: absolute; top: 100%; right: .75rem; z-index: 5; width: min(18rem, calc(100vw - 1.5rem)); padding: .6rem; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
 .menu-panel .button { width: 100%; margin-bottom: .4rem; }
