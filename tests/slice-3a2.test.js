@@ -8,7 +8,7 @@ import * as S from '../app/js/schema.js';
 import * as R from '../app/js/register.js';
 import * as V from '../app/js/view.js';
 import * as F from '../app/js/forms.js';
-import { openDrafts, openFailed, openLastAccount } from '../app/js/drafts.js';
+import { openDrafts, openFailed, openLastAccount, openLastImport } from '../app/js/drafts.js';
 import { failedPane } from '../app/js/ui/failed.js';
 import { openFilters } from '../app/js/filters.js';
 import { createGateway } from '../app/js/ui/gateway.js';
@@ -565,4 +565,25 @@ test('a refused promise to keep the data is said, and can be dismissed', async (
     click(buttonNamed(node, 'Dismiss'));
     assert.equal(node.hasAttribute('hidden'), true);
   }
+});
+
+test('last import removes old keys and refuses late writes after retirement', () => {
+  const memory = new Map([['register:last-import:example', 'a'], ['register:last-import:sample', 'b'], ['other', 'c']]);
+  const storage = {
+    get length() { return memory.size; },
+    key: i => [...memory.keys()][i],
+    removeItem: key => memory.delete(key),
+    getItem: key => memory.get(key),
+    setItem: (key, value) => memory.set(key, value),
+  };
+  const last = openLastImport({ folder: '/t/', storage });
+  assert.deepEqual([...memory], [['other', 'c']]);
+  last.set(' Example ', 'a');
+  assert.equal(last.get('example'), 'a');
+  assert.equal(openLastImport({ folder: '/other/', storage }).get('example'), '');
+  last.retire();
+  memory.clear();
+  last.set('example', 'b');
+  assert.equal(memory.size, 0);
+  assert.equal(openLastImport({ folder: '/t/', storage: {} }).get('example'), '');
 });

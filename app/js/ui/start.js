@@ -2,7 +2,7 @@
 
 import { today } from '../draft.js';
 import { openDriveSetup } from '../drive.js';
-import { claimKept, clearKept, openAside, openDrafts, openFailed, openImports, openLastAccount, openSetup, openStatements } from '../drafts.js';
+import { claimKept, clearKept, openAside, openDrafts, openFailed, openImports, openLastAccount, openLastImport, openSetup, openStatements } from '../drafts.js';
 import { openFilters } from '../filters.js';
 import { openCalculatorState } from '../calculators.js';
 import { openSaving } from '../saving.js';
@@ -214,6 +214,7 @@ export function startApp({ root, store, env, folder, save = download }) {
         mine.matching.retire();
         mine.aside.retire();
         mine.lastAccount.retire();
+        mine.lastImport.retire();
         mine.calculators.retire();
       },
       data: () => data,
@@ -224,6 +225,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       filters: openFilters({ folder }),
       drafts: openDrafts({ folder }),
       lastAccount: openLastAccount({ folder }),
+      lastImport: openLastImport({ folder }),
       failed: openFailed({ folder }),
       statements: openStatements({ folder }),
       imports: openImports({ folder }),

@@ -95,6 +95,34 @@ export function openLastAccount({ folder, storage } = {}) {
   };
 }
 
+export function openLastImport({ folder, storage } = {}) {
+  if (!folder) throw new Error('Give the folder.');
+  const key = institution => `${prefix(folder)}lastImport:${institution.trim().toLowerCase()}`;
+  let retired = false;
+  const attempt = work => {
+    try {
+      return work(storage ?? globalThis.localStorage);
+    } catch {
+      return null;
+    }
+  };
+  // Remove preferences written before folder-scoped cleanup, retrying on subsequent opens.
+  attempt(s => {
+    for (let i = s.length - 1; i >= 0; i -= 1) {
+      const old = s.key(i);
+      if (old?.startsWith('register:last-import:')) s.removeItem(old);
+    }
+  });
+  return {
+    get: institution => attempt(s => s.getItem(key(institution))) ?? '',
+    set(institution, accountId) {
+      if (!retired) attempt(s => s.setItem(key(institution), accountId));
+    },
+    // The register it belongs to has gone: a write that finishes late records nothing.
+    retire() { retired = true; },
+  };
+}
+
 // New entries that were not added, for every account: [{id, accountId, form, message}]. Kept beside the drafts,
 // so that they outlast the row they were typed in, and a reload.
 export function openFailed({ folder, storage } = {}) {

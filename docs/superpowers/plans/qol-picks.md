@@ -22,3 +22,10 @@ Approved by the owner on 2026-12-31. Source: docs/handoff/system-review-2026-12-
 - No new user text is built with innerHTML.
 - The manual gets one sentence per user-visible change (docs/manual/budget-setup.md and the import section of docs/manual/register.md).
 - Generated files rebuilt with `node app/kit/help-build.mjs docs/manual app/js/helpdata.js` if the manual changes, then `node tools/sw-version.mjs`.
+
+### Import preference cleanup
+
+Use folder-scoped local storage in drafts.js and retire the helper in start.js.
+Delete obsolete preferences on opening. In importing.js preserve the inferred
+choice for stale IDs. Exercise open and closed accounts, cleanup, migration,
+storage failure and late writes in import-screens and slice-3a2.

@@ -177,17 +177,6 @@ export function importScreen(app) {
     else drawGate();
   }
 
-  const accountKey = name => 'register:last-import:' + name.trim().toLowerCase();
-
-  function lastAccount() {
-    if (!file || !state.institution.trim()) return null;
-    try {
-      return localStorage.getItem(accountKey(state.institution));
-    } catch {
-      return null;
-    }
-  }
-
   // Chooses the account the file seems to be for, unless the user has chosen. True if that changed it.
   function autoAccount() {
     if (state.picked) return false;
@@ -197,11 +186,10 @@ export function importScreen(app) {
       institution: state.institution, type: state.account.type ?? typeFromFile(statement?.accountType),
       rows: rows?.ok ? rows.rows : [], turned: rows?.ok && file.format === 'csv' && state.profile.amountCol ? turnedRows(rows.rows) : [],
     });
-    const last = lastAccount();
-    if (last && last !== found.id) {
-      const open = accountList(app.data()).some(a => a.id === last && MONEY_TYPES.includes(a.type));
-      found.id = open ? last : 'new';
-      found.why = open ? 'Last imported from this institution on this device.' : '';
+    const last = file && state.institution.trim() && app.lastImport.get(state.institution);
+    if (last && last !== found.id && accountList(app.data()).some(a => a.id === last && MONEY_TYPES.includes(a.type))) {
+      found.id = last;
+      found.why = 'Last imported from this institution on this device.';
     }
     state.why = found.why;
     if (found.id === state.accountId) return false;
@@ -1149,11 +1137,7 @@ export function importScreen(app) {
       } finally {
         importing = false;
       }
-      try {
-        localStorage.setItem(accountKey(name), written.accountId);
-      } catch {
-        // Device preferences can be unavailable.
-      }
+      app.lastImport.set(name, written.accountId);
       reset();
       done = { ...written, held, institution: name, made: [input.account, input.bitcoin].filter(Boolean).map(one => one.id) };
       plan = null;
