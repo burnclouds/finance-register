@@ -204,6 +204,10 @@ export function planImport(data, accountId, rows) {
     }
   }
 
+  // When the money in and out of this account were last turned round on a record (reversal.js), or undefined.
+  const turnedAt = record => (record.imports ?? []).filter(note => note.flip?.accountId === accountId)
+    .map(note => note.at).sort().at(-1);
+
   const places = ordinals(rows);
   const items = rows.map((row, index) => ({ index, row, class: 'new', bank: places[index].bank }));
   findCoins(data, items.filter(item => item.row.coinOnly || (item.row.bitcoin && item.row.elsewhere)), isLive);
@@ -225,8 +229,9 @@ export function planImport(data, accountId, rows) {
   // 1. By bank ID. All exact rows first, so that nothing else takes their records.
   const deletedIds = new Set();
   // Each holder of a row's ID: the live record that stands for it, and whether that is another record.
+  // An app-made ID on a record replaced by one turned round since is that of the row the other way: it says nothing now.
   const holdersOf = bank => (facts.get(bank.id) ?? []).flatMap(({ record, fact }) => (
-    isLive(record) ? [record] : successors.get(record.id) ?? []
+    isLive(record) ? [record] : (successors.get(record.id) ?? []).filter(one => !(isRowId(bank.id) && turnedAt(one)))
   ).map(one => ({ record: one, side: sideIn(one, accountId), cents: fact.cents, carried: one.id !== record.id })));
   // How far a row is from the date an entry has, or the day the bank posted it.
   const apart = (record, side, date) => {
@@ -300,6 +305,8 @@ export function planImport(data, accountId, rows) {
   const standing = new Map();
   const deleted = new Map();
   const repeats = [];
+  // Deleted entries were not turned with the rest, so a row like one of them has the other sign now.
+  const lastTurned = records.filter(isLive).map(turnedAt).filter(Boolean).sort().at(-1);
   for (const record of records) {
     const side = sideIn(record, accountId);
     if (side === undefined) continue;
@@ -313,6 +320,7 @@ export function planImport(data, accountId, rows) {
     // Not a repeating bill that was skipped: that is marked deleted at the beginning of time.
     } else if (!successors.has(record.id) && Date.parse(record.deletedAt) > DAY) {
       add(deleted, cents, { record, side });
+      if (Date.parse(record.deletedAt) < Date.parse(lastTurned)) add(deleted, 0 - cents, { record, side });
     }
   }
   // A side added by hand has no day of its own yet: the other bank may post as far off as a pair is looked for.
@@ -451,7 +459,7 @@ const signature = item => canonical([item.class, item.target?.id ?? null, item.t
 
 // A row recorded as money moved to or from another account of the user's: a transfer, with the bank's facts on the
 // side of the account the file is for. Nothing is known of the other side.
-function newTransfer(accountId, otherId, item, id, importId, at, order) {
+function newTransfer(accountId, otherId, item, id, importId, at, order, inverted) {
   const { row } = item;
   const out = row.cents < 0;
   const side = out ? 'from' : 'to';
@@ -475,7 +483,7 @@ function newTransfer(accountId, otherId, item, id, importId, at, order) {
     // The quantity goes to the Bitcoin account's side.
     ...(row.sats && { [row.sats > 0 ? 'toSats' : 'fromSats']: Math.abs(row.sats) }),
     ...(row.priceCents && { priceCents: row.priceCents }),
-    imports: [{ id: importId, made: true, at: time }],
+    imports: [{ id: importId, made: true, at: time, ...(inverted && { inverted }) }],
   };
   for (const group of Object.values(spec.groups)) {
     if (group.fields.some(field => field in record)) record[group.time] = GENERATED;
@@ -485,7 +493,7 @@ function newTransfer(accountId, otherId, item, id, importId, at, order) {
   return row.pending ? record : setMark(record, spec, side, 'cleared', GENERATED);
 }
 
-function newEntry(accountId, item, id, importId, categoryId, at, order) {
+function newEntry(accountId, item, id, importId, categoryId, at, order, inverted) {
   const { row } = item;
   const bank = !row.pending && item.bank;
   let { splits } = item;
@@ -506,7 +514,7 @@ function newEntry(accountId, item, id, importId, categoryId, at, order) {
     ...(!row.pending && { postedDate: row.date }),
     ...(row.bankCategory && { bankCategory: row.bankCategory }),
     ...(item.coins && { sats: row.sats, ...(row.priceCents && { priceCents: row.priceCents }) }),
-    imports: [{ id: importId, made: true, at: time }],
+    imports: [{ id: importId, made: true, at: time, ...(inverted && { inverted }) }],
   };
   for (const group of Object.values(spec.groups)) {
     if (group.fields.some(field => field in record)) record[group.time] = GENERATED;
@@ -517,9 +525,10 @@ function newEntry(accountId, item, id, importId, categoryId, at, order) {
 }
 
 // The matched or carried-to record with what the import adds, and a note of it for Undo. The same record if nothing.
-function absorb(record, accountId, item, importId, at, takeAmount) {
+function absorb(record, accountId, item, importId, at, takeAmount, inverted) {
   const { row, bank, target: { side } } = item;
-  const mark = { id: importId, made: false, at: new Date(at).toISOString(), ...(side && { side }) };
+  const mark = { id: importId, made: false, at: new Date(at).toISOString(), ...(side && { side }),
+    ...(inverted && { inverted }) };
   let next = record;
   if (bank) {
     const field = sided(side, bank.kind);
@@ -581,6 +590,7 @@ function unmatchedPaycheck(data, accountId, rows, added) {
 }
 
 // `choices` is {[index]: 'match' | 'match-bank' | 'add' | 'skip' | {action, categoryId}}; a row left out takes its default.
+// `inverted`: the file was read with money in and out turned round, which the import notes say (reversal.js).
 // `categoryId` (null for none) applies to an added row. `profile` is for `saveProfile`, saved in the same change.
 // With `transferTo`, a Bitcoin account, the added rows marked `bitcoin` are recorded with their quantity: a trade paid
 // from the balance as a transfer with it, the rest as entries on it. Without it a row that moves only Bitcoin is left out
@@ -589,7 +599,7 @@ function unmatchedPaycheck(data, accountId, rows, added) {
 // missingReferences} or a refusal: 'changed' (with `changed`, the rows, and the new `plan`), 'undecided' (with
 // `undecided`), 'bad-choice', 'bad-category', and those of `planImport`. Nothing is written on a refusal.
 export function applyImport(data, plan, choices = {}, now = new Date(),
-  { profile, importId = crypto.randomUUID(), transferTo } = {}) {
+  { profile, importId = crypto.randomUUID(), transferTo, inverted = false } = {}) {
   const fresh = planImport(data, plan.accountId, plan.rows);
   if (!fresh.ok) return fresh;
   const changed = fresh.items.filter((item, i) => signature(item) !== signature(plan.items[i])).map(item => item.index);
@@ -634,9 +644,9 @@ export function applyImport(data, plan, choices = {}, now = new Date(),
       const id = recordId(into, places[item.index], records);
       const order = rank(item.index);
       const record = !coins && transferTo && row.bitcoin
-        ? newTransfer(plan.accountId, transferTo, item, id, importId, now, order)
+        ? newTransfer(plan.accountId, transferTo, item, id, importId, now, order, inverted)
         : newEntry(into, coins ? { ...item, coins, splits: [], row: { ...row, cents: 0 - row.cents || 0 } } : item,
-          id, importId, coins ? undefined : categoryId, now, order);
+          id, importId, coins ? undefined : categoryId, now, order, inverted);
       const errors = spec.validate(record);
       if (errors.length) return refused('invalid', errors.join('; '));
       records.set(id, record);
@@ -645,7 +655,7 @@ export function applyImport(data, plan, choices = {}, now = new Date(),
     } else if (action === 'match' || action === 'match-bank' || item.carry) {
       const record = records.get(item.target.id);
       const take = action === 'match-bank';
-      const next = absorb(record, plan.accountId, item, importId, now, take);
+      const next = absorb(record, plan.accountId, item, importId, now, take, inverted);
       const errors = take ? spec.validate(next) : [];
       if (errors.length) return refused('invalid', errors.join('; '));
       records.set(record.id, next);

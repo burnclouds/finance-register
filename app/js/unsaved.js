@@ -11,7 +11,8 @@ import { shiftedSince, unshifted } from './balance.js';
 import { bankConfirmed, isMade } from './paycheckcommands.js';
 import { addDays, occurrences } from './recurring.js';
 import { newProblems } from './review.js';
-import { lineage, manifest, missingReferences, oneSidedMark, reimports } from './schema.js';
+import { turnedRecord } from './reversal.js';
+import { flipSigns, lineage, manifest, missingReferences, oneSidedMark, reimports, turnedRowId } from './schema.js';
 import { nameKey } from './view.js';
 
 const EARLIEST = new Date(0);
@@ -130,14 +131,35 @@ function notesLeft(left, was) {
   return was?.imports && text(left) === text(was.imports) ? was.imports : unionOrder(left);
 }
 
-function unimported(now, was, marks) {
+function unimported(record, was, marks) {
   const spec = manifest.collections.entries;
   // A deleted record is left alone: a change to its status would bring it back.
-  if (!selfLive(now, spec)) return now;
+  if (!selfLive(record, spec)) return record;
   const taken = new Set(marks.map(one => one.id));
   const changes = {};
+  // Money in and out turned round since the save go back first, whatever else was changed: the signs are then those of
+  // the saved record, and the other notes are read as they stood to it.
+  const now = marks.filter(one => one.flip).map(one => one.flip.accountId).filter((id, i, all) => all.indexOf(id) === i)
+    .reduce((so, accountId, i) => {
+      const [is, before] = [flipSigns(record, accountId), flipSigns(was ?? {}, accountId)];
+      return turnedRecord(so, accountId, { fact: is.fact !== before.fact, money: !i && is.money !== before.money }, EARLIEST);
+    }, record);
+  const stood = mark => {
+    const accountId = now[mark.side ? `${mark.side}AccountId` : 'accountId'];
+    const [then, before] = [mark.at === undefined ? { fact: 1, money: 1 } : flipSigns(record, accountId, mark.at),
+      flipSigns(was ?? {}, accountId)];
+    const [fact, money] = [then.fact * before.fact, then.money * before.money];
+    if (fact === 1 && money === 1) return mark;
+    const turned = cents => 0 - cents || 0;
+    return {
+      ...mark,
+      ...(fact === -1 && mark.kind === 'txId' && { bankId: turnedRowId(mark.bankId) }),
+      ...(fact === -1 && mark.rowId !== undefined && { rowId: turnedRowId(mark.rowId), cents: turned(mark.cents) }),
+      ...(money === -1 && mark.amount && { amount: { from: turned(mark.amount.from), to: turned(mark.amount.to) } }),
+    };
+  };
   // Latest first, so that the earliest prior value is the one left.
-  for (const mark of latestFirst(marks)) {
+  for (const mark of latestFirst(marks.filter(one => !one.flip)).map(stood)) {
     const name = field => (mark.side ? `${mark.side}${field[0].toUpperCase()}${field.slice(1)}` : field);
     // As an earlier turn of this loop leaves it: one import may have replaced what another set.
     const held = field => (field in changes ? changes[field] : now[field]);
@@ -175,7 +197,7 @@ function unimported(now, was, marks) {
       if (splits.length) changes.splits = [{ ...splits[0], amountCents: mark.amount.from }];
     }
   }
-  const left = now.imports.filter(one => !taken.has(one.id));
+  const left = record.imports.filter(one => !taken.has(one.id));
   const next = editRecord(now, { ...changes, imports: notesLeft(left, was) }, spec, EARLIEST);
   return asSaved(next, was, spec);
 }
@@ -184,6 +206,23 @@ function unimported(now, was, marks) {
 const rulesAddedWith = ({ collection, kind, id, now }, lines) => (collection === 'accounts' && kind === 'added'
   ? lines.filter(one => one.collection === 'recurringRules' && one.kind === 'added'
     && one.now.createdAt === now.createdAt && one.now.template?.toAccountId === id) : []);
+
+// What turning an account round (reversal.js) changed beside its entries, for the entries' lines `members`: the account,
+// where its opening balance or the way its CSV is read moved, and the rules, told by their time.
+export const flipsOf = line => newImports(line).filter(one => one.flip);
+const TURNED = ['openingBalanceCents', 'openingDate', 'balanceDate', 'csvReversed'];
+function turnedWith(members, lines) {
+  const accounts = new Set();
+  const times = new Set();
+  for (const mark of members.flatMap(flipsOf)) {
+    accounts.add(mark.flip.accountId);
+    times.add(mark.at);
+  }
+  if (!accounts.size) return [];
+  return lines.filter(({ collection, kind, id, now, was }) => kind === 'changed' && was
+    && ((collection === 'accounts' && accounts.has(id) && TURNED.some(key => now[key] !== was[key]))
+      || (collection === 'recurringRules' && times.has(now.updatedAt) && accounts.has(now.template?.accountId))));
+}
 
 // The accounts an import made: added since the save, at the very time of a note of an entry the import made in it.
 // Returns a map from import ID to the lines of those accounts.
@@ -308,6 +347,8 @@ function takenFromPaycheck(data, saved, next, members) {
 // A conversion, a cover, an import (with any account made for it), or an account with its payment rule is one change over several records, so its lines are undone together.
 function group(lines, data, saved) {
   const linked = new Map();
+  // By the key of an account's or rule's line, an entry turned round with it: the way into the family from there.
+  const turnedStart = new Map();
   const link = (a, b) => linked.set(a, (linked.get(a) ?? new Set()).add(b));
   for (const record of [...data.entries, ...(saved?.entries ?? [])]) {
     for (const other of [record.convertedTo, record.convertedFrom]) {
@@ -326,22 +367,40 @@ function group(lines, data, saved) {
       link(imported.get(id), line.id);
     }
   }
+  // An entry turned round and then made into something else, such as half of a transfer: taken back apart from the rest,
+  // either would leave its money the wrong way.
+  const kept = new Map((saved?.entries ?? []).map(r => [r.id, r]));
+  for (const record of data.entries) {
+    if (record.convertedTo === undefined || selfLive(record, manifest.collections.entries)) continue;
+    for (const note of record.imports ?? []) {
+      if (!note.flip || !imported.has(note.id) || kept.get(record.id)?.imports?.some(one => one.id === note.id)) continue;
+      link(record.id, imported.get(note.id));
+      link(imported.get(note.id), record.id);
+    }
+  }
   const made = accountsImported(entries, lines);
   paycheckLines(lines, data, saved);
   // For each such account, one entry of its import: the way into the family from the account's line.
   const startOf = new Map();
   for (const [importId, accounts] of made) for (const account of accounts) startOf.set(account.id, imported.get(importId));
+  const turnedLines = [...entries.values()].filter(line => flipsOf(line).length);
+  for (const one of turnedWith(turnedLines, lines)) {
+    turnedStart.set(one.key, turnedLines.find(line => turnedWith([line], [one]).length).id);
+  }
   for (const line of lines) {
     // Done with another line of its family: working each out again took seconds after a year's import.
     if (line.seen !== undefined) continue;
     let members = [line];
-    const start = line.collection === 'entries' ? line.id : line.collection === 'accounts' ? startOf.get(line.id) : undefined;
+    const start = line.collection === 'entries' ? line.id : turnedStart.get(line.key)
+      ?? (line.collection === 'accounts' ? startOf.get(line.id) : undefined);
     if (start !== undefined) {
       const family = new Set([start]);
       for (const id of family) for (const next of linked.get(id) ?? []) family.add(next);
       members = [...family].sort().map(id => entries.get(id)).filter(one => one && !one.ofPaycheck);
       const accounts = new Set(members.flatMap(one => newImports(one).flatMap(mark => [...made.get(mark.id) ?? []])));
-      members = [...[...accounts].sort((a, b) => (a.id < b.id ? -1 : 1)), ...members];
+      const turned = turnedWith(members, lines);
+      for (const one of turned) one.turned = true;
+      members = [...[...accounts].sort((a, b) => (a.id < b.id ? -1 : 1)), ...turned, ...members];
     } else if (rulesAddedWith(line, lines).length) {
       members = [line, ...rulesAddedWith(line, lines)];
     } else if (newCovers(line).length) {
@@ -370,7 +429,7 @@ function group(lines, data, saved) {
     const moved = new Set(members.flatMap(one => newImports(one).flatMap(mark => (mark.pins ?? []).map(pin => pin.accountId))));
     if (moved.size) seen.push(data.accounts.filter(a => moved.has(a.id)));
     line.seen = canonical(seen);
-    if (line.collection === 'entries' || line.collection === 'accounts') {
+    if (line.collection === 'entries' || line.collection === 'accounts' || line.turned) {
       for (const one of members) Object.assign(one, { together: line.together, seen: line.seen });
     }
   }
@@ -415,6 +474,10 @@ function undone(line) {
   const { collection, now, was } = line;
   const spec = specOf(manifest, collection);
   if (onlyMarked(line)) return unimported(now, was, newImports(line));
+  // Only what turning the account round changed: a name edited since stays.
+  if (line.turned && collection === 'accounts') {
+    return asSaved(editRecord(now, Object.fromEntries(TURNED.map(key => [key, was[key]])), spec, EARLIEST), was, spec);
+  }
   if (was) {
     const record = { ...was, createdAt: now.createdAt, notTaken: now.notTaken };
     for (const field of ['createdAt', 'notTaken']) if (record[field] === undefined) delete record[field];
@@ -431,12 +494,16 @@ function undone(line) {
 function restorePaired(next, members) {
   const spec = manifest.collections.entries;
   const listed = new Set(members.filter(one => one.collection === 'entries').map(one => one.id));
+  // One whose own import is taken back with an account turned round goes with the rest of that import.
+  const taken = new Set(members.some(one => flipsOf(one).length)
+    ? members.filter(one => flipsOf(one).length).flatMap(newImports).filter(one => one.made).map(one => one.id) : []);
+  const gone = new Set(next.entries.filter(r => (r.imports ?? []).some(one => one.made && taken.has(one.id))).map(r => r.id));
   for (const { collection, kind, id, now, was } of members) {
     if (collection !== 'entries') continue;
     let from = [];
     if (kind === 'added' && (now.pairedFrom !== undefined || oneSidedMark(now))) from = [now.convertedFrom, now.pairedFrom];
     else if (kind === 'changed' && was.pairedFrom === undefined) from = [now.pairedFrom];
-    from = from.filter(one => one !== undefined && !listed.has(one));
+    from = from.filter(one => one !== undefined && !listed.has(one) && !gone.has(one));
     next.entries = next.entries.map(r => (from.includes(r.id) && r.convertedTo === id && !selfLive(r, spec)
       ? putRecord(r, { convertedTo: undefined }, spec, EARLIEST) : r));
   }
@@ -542,6 +609,16 @@ function problem(data, saved, next, members) {
     }
   }
 
+  // An entry from before its account was turned round would come back with money in and out the wrong way.
+  const had = new Set(saved.entries.flatMap(r => (r.imports ?? []).filter(n => n.flip).map(n => n.id)));
+  const turned = new Set(next.entries.filter(r => nextLive.get('entries').has(r.id))
+    .flatMap(r => (r.imports ?? []).filter(n => n.flip && !had.has(n.id)).map(n => n.flip.accountId)));
+  if (turned.size && members.some(({ collection, kind, was }) => collection === 'entries' && kind === 'deleted'
+    && was.type === 'entry' && was.imports?.length && turned.has(was.accountId))) {
+    return refused('turned-since', 'Money in and out were turned round on its account since your last save, so it would '
+      + 'come back the wrong way. Undo that first, or if it was marked as a transfer, press Unmark on Match transfers.');
+  }
+
   // A reference to something deleted would bring it back without saying so.
   for (const { collection, id } of members) {
     if (isSingle(collection) || !nextLive.get(collection).has(id)) continue;
@@ -581,8 +658,8 @@ function problem(data, saved, next, members) {
     return refused('closed-balance', `This would leave the closed account “${nameOf(next, 'accounts', accountId)}” with `
       + 'money in it. Reopen it first.');
   }
-  const had = new Set(missingReferences(data).map(canonical));
-  if (missingReferences(next).some(one => !had.has(canonical(one)))) {
+  const missed = new Set(missingReferences(data).map(canonical));
+  if (missingReferences(next).some(one => !missed.has(canonical(one)))) {
     return refused('missing-reference', 'This would point at an account or category that is not there.');
   }
   const added = new Set(reimports(data).map(one => one.record.id));
@@ -620,7 +697,7 @@ export function undoLine(data, saved, shown) {
   const early = acceptedSince(data, saved, members);
   if (early) return early;
   // Its opening balance alone would go back, leaving the rows that moved it.
-  if (line.collection === 'accounts' && line.was && shiftedSince(data, saved, line.id)
+  if (line.collection === 'accounts' && !line.turned && line.was && shiftedSince(data, saved, line.id)
     && ['openingBalanceCents', 'openingDate', 'balanceDate', 'openingSats'].some(key => line.now[key] !== line.was[key])) {
     return refused('import-first', 'An import not yet saved moved this opening balance. Undo the import first.');
   }
@@ -642,6 +719,11 @@ export function undoLine(data, saved, shown) {
   dropMade(data, saved, next, members);
   const taken = takenFromPaycheck(data, saved, next, members);
   if (taken) return taken;
+  for (const one of members.filter(m => m.turned && m.collection === 'accounts')) {
+    if (shiftedSince(next, saved, one.id)) {
+      return refused('import-first', 'An import made since moved this opening balance. Undo that import first.');
+    }
+  }
   next = unshifted(data, next, saved);
   return dropAdded(next, members) ?? problem(data, saved, next, members) ?? { ok: true, data: next };
 }

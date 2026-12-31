@@ -112,9 +112,39 @@ const hashText = text => {
 // `n` counts identical rows in one file, from 1.
 export const rowId = ({ date, cents, payee, memo = '' }, n) => `${ROW_ID_PREFIX}${date}:${cents}:${n}:${
   hashText(JSON.stringify([normalizePayee(payee), normalizePayee(memo)]))}`;
+// The ID the same row has in a file read with money in and out turned round. A bank's own ID is as it was.
+export const turnedRowId = id => (isRowId(id)
+  ? id.replace(/^(app-row:\d{4}-\d\d-\d\d:)(-?\d+)/, (all, start, cents) => `${start}${0 - Number(cents) || 0}`) : id);
+
+// Money in and out turned round on an entry (reversal.js) leaves a note: `flip: {accountId, fact, money}`, each 1 or -1,
+// what the bank's facts for that account and the entry's amount are, in all, against what they first were. The notes from
+// before it stay as written, as a merge keeps every note of both copies, and are read through these signs.
+const flipNotes = record => (record.imports ?? []).filter(one => isPlain(one.flip))
+  .sort((a, b) => compare(a.at, b.at) || compare(a.id, b.id));
+const UNTURNED = { fact: 1, money: 1 };
+// The signs a record has now, or had at the time `at`. Facts are turned for one account alone.
+export function flipSigns(record, accountId, at) {
+  const then = flipNotes(record).filter(one => at === undefined || Date.parse(one.at) <= Date.parse(at));
+  return {
+    fact: then.filter(one => one.flip.accountId === accountId).at(-1)?.flip.fact ?? UNTURNED.fact,
+    money: then.at(-1)?.flip.money ?? UNTURNED.money,
+  };
+}
+// How what `note` says is to be read now. A note with no time is from before notes had them.
+export function turnedSince(record, note, accountId = note.accountId) {
+  if (!(record.imports ?? []).some(one => one.flip)) return UNTURNED;
+  const [is, was] = [flipSigns(record, accountId), note.at === undefined ? UNTURNED : flipSigns(record, accountId, note.at)];
+  return { fact: is.fact * was.fact, money: is.money * was.money };
+}
+
 // Row IDs an entry accounts for without holding them in a bank ID field, as that was taken: kept in the import notes.
-export const rememberedFacts = record => (record.imports ?? []).filter(one => one.rowId !== undefined)
-  .map(one => ({ side: one.side ?? '', id: one.rowId, cents: one.cents, accountId: one.accountId }));
+export const rememberedFacts = record => (record.imports ?? []).filter(one => one.rowId !== undefined).flatMap(one => {
+  const fact = { side: one.side ?? '', id: one.rowId, cents: one.cents, accountId: one.accountId };
+  if (turnedSince(record, one).fact === 1) return [fact];
+  const turned = { ...fact, id: turnedRowId(fact.id), cents: 0 - fact.cents || 0 };
+  // Of a bank's own ID the note does not say which kind of file it came from: a CSV is read the other way now, an OFX not.
+  return isRowId(fact.id) ? [turned] : [turned, fact];
+});
 // Every ID a record accounts for, as a bank transaction counted in it, with the days it is known by: the record's
 // date and the day that side was posted.
 const onItsDays = record => fact => ({
@@ -195,6 +225,8 @@ function validateAccount(record) {
   may('priceDate', isDate);
   // What is meant to be put into it each month (the budget's Saved section).
   may('plannedSavingCents', isAmount);
+  // Its bank's CSV has money in and out the wrong way round, so an import turns them (carddirection.js).
+  may('csvReversed', isFlag);
   // The day an FSA's money must be spent by.
   may('spendByDate', isDate);
   say((record.priceCents === undefined) === (record.priceDate === undefined), 'a price and its date go together');

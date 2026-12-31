@@ -1,7 +1,7 @@
 // Adding the account while importing: its name and type, the opening balance worked back from the bank's figure, which
 // account a file is for, and writing the account and the rows as one change. Pure: no DOM or storage.
 
-import { liveIds } from '../kit/merge.js';
+import { editRecord, liveIds } from '../kit/merge.js';
 import { effectOn, importQuestion, importShift, shiftAccount } from './balance.js';
 import { accountsWithRows, applyImport } from './importing.js';
 import { DEBT_TYPES, addAccount } from './register.js';
@@ -133,10 +133,15 @@ export const newBitcoinName = (data, institution) => freeName(data, bitcoinName(
 
 // The account a file is taken to be for: {id, why}. An open account is chosen only for rows already in it: a name does
 // not show whose file it is, so a name alone gives '' and the user chooses. 'new' where nothing is like it.
-export function matchAccount(data, { institution, type, rows }) {
+// `turned` are the rows with money in and out turned round, as a card or loan may hold them.
+export function matchAccount(data, { institution, type, rows, turned = [] }) {
   // A file's money is never in a Bitcoin, retirement or investment account.
   const open = accountList(data).filter(a => MONEY_TYPES.includes(a.type));
   const holding = accountsWithRows(data, rows);
+  const other = turned.length ? accountsWithRows(data, turned) : new Map();
+  for (const { id } of open.filter(a => DEBT_TYPES.includes(a.type))) {
+    if ((other.get(id) ?? 0) > (holding.get(id) ?? 0)) holding.set(id, other.get(id));
+  }
   const held = open.filter(a => holding.has(a.id)).sort((a, b) => holding.get(b.id) - holding.get(a.id));
   if (held.length && (held.length === 1 || holding.get(held[0].id) > holding.get(held[1].id))) {
     return { id: held[0].id, why: `Chosen because ${holding.get(held[0].id)} of the file’s rows are already in it.` };
@@ -198,9 +203,10 @@ function moveOpenings(data, next, includes, made, importId, now) {
 // The command of the import screen. `account` and `bitcoin`, where given, are accounts to make ({id, name, type,
 // openingBalanceCents, openingDate}, or with `balanceDate` the balance on that day); `transferTo` is an existing
 // Bitcoin account. An account is written only with rows of its own: the main one is refused without any, the Bitcoin
-// one left out. `includes` is {[accountId]: {answer, openingBalanceCents?, openingDate?, balanceDate?}}.
+// one left out. `includes` is {[accountId]: {answer, openingBalanceCents?, openingDate?, balanceDate?}}. `inverted`, for a
+// CSV into a card or loan, is whether it was read turned round: the account remembers it.
 export function importWithAccounts(data, {
-  plan, choices, profile, importId = crypto.randomUUID(), account, bitcoin, transferTo, includes = {},
+  plan, choices, profile, importId = crypto.randomUUID(), account, bitcoin, transferTo, includes = {}, inverted,
 }, now) {
   let next = data;
   for (const one of [account, bitcoin]) {
@@ -209,7 +215,7 @@ export function importWithAccounts(data, {
     if (!result.ok) return result;
     next = result.data;
   }
-  const result = applyImport(next, plan, choices, now, { profile, importId, transferTo: bitcoin?.id ?? transferTo });
+  const result = applyImport(next, plan, choices, now, { profile, importId, transferTo: bitcoin?.id ?? transferTo, inverted });
   if (!result.ok) return result;
   const had = new Set(data.entries.map(r => r.id));
   const named = new Set(result.data.entries.filter(r => !had.has(r.id))
@@ -222,5 +228,8 @@ export function importWithAccounts(data, {
     ? { ...result.data, accounts: result.data.accounts.filter(a => a.id !== bitcoin.id) } : result.data;
   const moved = moveOpenings(data, imported, includes, [account, bitcoin].filter(Boolean), importId, now);
   if (!moved.ok) return moved;
-  return { ...result, accountId: plan.accountId, data: moved.data };
+  const accounts = inverted === undefined ? moved.data.accounts : moved.data.accounts.map(a => (
+    a.id === plan.accountId && (a.csvReversed ?? false) !== inverted
+      ? editRecord(a, { csvReversed: inverted }, manifest.collections.accounts, now) : a));
+  return { ...result, accountId: plan.accountId, data: { ...moved.data, accounts } };
 }

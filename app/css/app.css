@@ -483,3 +483,10 @@ dialog.paycheck-dialog { padding: 0 .6rem; scroll-padding-block: 6rem 8rem; }
 .r-date.check { gap: .25rem; white-space: nowrap; }
 @media (min-width: 640px) { .r-date.check { flex-direction: column; align-items: flex-start; justify-content: center; } }
 .pick-entries { list-style: none; padding-left: 0; }
+
+/* Turning money in and out round, and which way a card's file is read. */
+.reverse-choice { min-width: 0; margin: 0; padding: .4rem .6rem; border: 1px solid var(--rule); border-radius: 6px; }
+.reverse-choice .check, .filters > .check { align-items: flex-start; padding-block: .35rem; overflow-wrap: anywhere; }
+.reverse-choice .check input, .filters > .check input, .import-direction .check input { flex: none; margin-top: .2rem; }
+.reverse-samples { margin: 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
+.import-direction { overflow-wrap: anywhere; }

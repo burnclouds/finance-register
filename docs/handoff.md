@@ -2,6 +2,7 @@
 
 ## Open
 
+- [Card signs the wrong way round](handoff/flip-card-signs-2026-12-31.md): **Money in and out are reversed** on cards and loans, and Invert chosen by itself for card CSVs; built in a worktree, 68 related test files pass (full sweep not run), headless Chromium at 320 px. Not committed, not reviewed.
 - [Learned category suggestions](handoff/category-suggestions-2026-12-31.md): learned from the owner’s choices by bank category; apply-to-all on setup step 3 and Payees. all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [One category for many ticked entries](handoff/bulk-category-2026-12-31.md): Payees, setup step 3 and register; all tests pass, headless Chromium at 320 px. Not committed, not reviewed.
 - [Category names, budget-line button, Edit and Delete](handoff/category-names-budget-lines-2026-12-31.md): built, all tests pass, headless Chromium at 320 px. Not committed, not reviewed.

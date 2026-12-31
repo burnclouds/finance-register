@@ -9,6 +9,7 @@ import { registerCsv } from '../csv.js';
 import { today } from '../draft.js';
 import { editCommand, formFromRow, parseCharge, resolveName } from '../forms.js';
 import { setEmployerMoney } from '../paycheckcommands.js';
+import { REVERSIBLE } from '../reversal.js';
 import * as commands from '../register.js';
 import { INVESTMENT_TYPES, manifest } from '../schema.js';
 import { searchCategories } from '../suggest.js';
@@ -27,6 +28,7 @@ import { button, dialog, el, field, input, amountInput, select } from './dom.js'
 import { entryForm } from './entryform.js';
 import { neverDialog } from './nevertransfer.js';
 import { ruleDialog } from './recurring.js';
+import { reverseDialog } from './reverse.js';
 import { describeRecord, warningBox, warningLines } from './records.js';
 import { table } from './print.js';
 
@@ -666,6 +668,10 @@ export function registerScreen(app, accountId) {
         account.status !== 'closed' && isCoin() && [
           actionButton('Record Bitcoin', () => bitcoinDialog(app, account).then(() => app.refresh())),
           actionButton('Set price', () => priceDialog(app, account).then(() => app.refresh()))],
+        account.status !== 'closed' && REVERSIBLE.includes(account.type) && view.rows.length > 0
+          && button('Money in and out are reversed', async () => {
+            if (await reverseDialog(app, accountId)) notice.textContent = 'Money in and out were turned round. Check the balance.';
+          }, { class: 'button small' }),
         button('Export CSV', exportCsv, { class: 'button small' }),
         button('Print', () => app.print(), { class: 'button small' }),
         button('Edit account', () => accountDialog(app, app.data().accounts.find(a => a.id === accountId)),
