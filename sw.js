@@ -2,7 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = 'a23e0c2f11a9';
+const VERSION = '502993850749';
 const FILES = [
   './',
   'css/app.css',
@@ -51,6 +51,7 @@ const FILES = [
   'js/payeegroups.js',
   'js/payeenames.js',
   'js/payees.js',
+  'js/payoff.js',
   'js/reconcile.js',
   'js/recurring.js',
   'js/recurringcommands.js',
@@ -100,6 +101,7 @@ const FILES = [
   'js/ui/paycheckform.js',
   'js/ui/paychecks.js',
   'js/ui/payees.js',
+  'js/ui/payoff.js',
   'js/ui/print.js',
   'js/ui/quantity.js',
   'js/ui/reconcile.js',

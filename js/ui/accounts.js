@@ -1,3 +1,4 @@
+import { openPayoff } from './calculators.js';
 // The accounts list, and the windows that add, edit, close and reopen an account.
 
 import { formatSats } from '../btc.js';
@@ -415,6 +416,7 @@ export function accountsPane(app) {
       button('Add account', () => accountDialog(app), { class: 'button primary' })),
     el('div', { class: 'actions' }, button('Budget', () => { location.hash = '#budget'; }),
       button('History', () => { location.hash = '#history'; }),
+      button('Debt payoff', () => openPayoff(app)),
       button('Recurring', () => { location.hash = '#recurring'; }),
       button('Match transfers', () => { location.hash = '#match'; }),
       button('Paychecks', () => { location.hash = '#paychecks'; })),
