@@ -2,7 +2,7 @@
 
 import { today } from '../draft.js';
 import { openDriveSetup } from '../drive.js';
-import { claimKept, clearKept, openDrafts, openFailed, openImports, openLastAccount, openSetup, openStatements } from '../drafts.js';
+import { claimKept, clearKept, openAside, openDrafts, openFailed, openImports, openLastAccount, openSetup, openStatements } from '../drafts.js';
 import { openFilters } from '../filters.js';
 import { openCalculatorState } from '../calculators.js';
 import { openSaving } from '../saving.js';
@@ -19,6 +19,7 @@ import { historyScreen } from './history.js';
 import { importScreen } from './importing.js';
 import { createGateway } from './gateway.js';
 import { keepingNotice } from './keeping.js';
+import { matchingScreen } from './matching.js';
 import { download } from './menu.js';
 import { newEntry } from './newentry.js';
 import { createPrinter } from './print.js';
@@ -185,8 +186,8 @@ export function startApp({ root, store, env, folder, save = download }) {
     let drawn = false;
     const accountId = () => (/^#[ar]\//.test(env.location.hash) ? env.location.hash.slice(3) : '');
     // Which screen is beside the accounts: an account's ID, its reconciling ('#r/ID'), the budget, recurring, the bank import,
-    // history, the budget setup, or ''.
-    const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
+    // history, the budget setup, transfer matching, or ''.
+    const screenKey = () => (['#budget', '#history', '#recurring', '#import', '#setup', '#match'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
       ? env.location.hash : accountId());
     const mine = app = {
       fileId: data.fileId,
@@ -198,6 +199,8 @@ export function startApp({ root, store, env, folder, save = download }) {
         mine.statements.retire();
         mine.imports.retire();
         mine.setup.retire();
+        mine.matching.retire();
+        mine.aside.retire();
         mine.lastAccount.retire();
         mine.calculators.retire();
       },
@@ -213,6 +216,9 @@ export function startApp({ root, store, env, folder, save = download }) {
       statements: openStatements({ folder }),
       imports: openImports({ folder }),
       setup: openSetup({ folder }),
+      matching: openSetup({ folder, name: 'match' }),
+      aside: openAside({ folder, fileId: data.fileId }),
+      hash: () => env.location.hash,
       // Whether a change written now could be undone.
       canUndo: async () => (await saving.changes()).canUndo === true,
       // The month the budget screen is asked to show.
@@ -269,6 +275,7 @@ export function startApp({ root, store, env, folder, save = download }) {
         if (screen.pending()) {
           if (id === '#import') return 'Import or cancel the bank file first.';
           if (id === '#setup') return 'Write or clear your choices in the budget setup first.';
+          if (id === '#match') return 'Mark or clear your choices of transfers first.';
           if (id === '#budget') return 'Write or clear next year’s amounts in the year review first.';
           if (id.startsWith('#r/')) return 'Clear the statement date and balance you typed to reconcile first.';
           const name = data.accounts.find(a => a.id === id)?.name ?? 'an account';
@@ -286,6 +293,7 @@ export function startApp({ root, store, env, folder, save = download }) {
         held.set(id, id === '#budget' ? budgetScreen(mine) : id === '#history' ? historyScreen(mine)
           : id === '#recurring' ? recurringScreen(mine)
           : id === '#import' ? importScreen(mine) : id === '#setup' ? setupScreen(mine)
+          : id === '#match' ? matchingScreen(mine)
           : id.startsWith('#r/') ? reconcileScreen(mine, id.slice(3)) : registerScreen(mine, id));
       }
       const screen = held.get(id) ?? null;

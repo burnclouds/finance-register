@@ -191,6 +191,8 @@ In a new entry, type **Transfer** (or **Transfer:**) in the payee box to list yo
 
 The payee of a transfer is the other account, and its category is always **Transfer**: it cannot be changed or split while it is a transfer, and it is not spending or income, so no budget counts it. In a register, **Out** or **In** says which way the money went. Searching for "transfer" finds every transfer (and anything else with that word); the **Category** filter does not list Transfer. No category can be named **Transfer**, in any capitals. A file that already has one keeps it.
 
+Transfers between entries you already have are marked on the **Match transfers** screen, which can also unmark them ([Budget setup](budget-setup.md#2-transfers)).
+
 A charge (a fee or loan interest taken out of what arrives) goes under **Transfer charge**. It needs a real category of its own, and counts as spending there.
 
 ## Changing and deleting

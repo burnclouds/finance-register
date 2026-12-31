@@ -2,6 +2,7 @@
 
 ## Open
 
+- [Slice 15 transfer matching](handoff/slice-15-2026-12-30.md): matching screen, mark/unmark, other half not here; built, 1178 tests pass; not committed, not reviewed.
 - [Bitcoin in satoshis or BTC](handoff/bitcoin-units-2026-12-30.md): built; all test files pass; headless Chromium at 320 px. Not committed, not reviewed.
 - [Add account offers import](handoff/add-account-import-2026-12-30.md): built; affected tests pass; headless Chromium at 320 px. Not committed, not reviewed.
 - [Slice 13, opening or current balance, payment-app accounts, schema 3](handoff/slice-13-2026-12-30.md): built; all tests pass; headless Chromium at 320 and 1200 px. Not committed, not reviewed. No way back to version 2: save copies first.

@@ -128,6 +128,8 @@ export function itemFlags(item) {
     item.keeps === 'reconciled' && 'The entry is reconciled, so its amount cannot be changed',
     item.keeps === 'split' && 'The entry has several splits, so its amount is not changed here; edit it in the register',
     item.dateDiffers && 'The date is more than 3 days from the entry’s',
+    item.addedHalf && 'This looks like the side of a transfer that was added by hand: match it, so that the money is not '
+      + 'counted twice',
     item.nearTaken && 'A similar entry was taken by another row',
     item.beforeOpening && 'Dated before the account’s opening date',
     item.noCoin && 'That entry records no Bitcoin: matching it leaves this row’s quantity out of the Bitcoin account',

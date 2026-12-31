@@ -105,7 +105,8 @@ export function newEntry(app) {
     // False if something half typed would not come back after a reload.
     keepTyped: () => !form || app.drafts.keep(NEW_ENTRY, form.value()),
     refresh() {
-      opener.hidden = !openAccounts().length;
+      // It would cover the cards of the setup and matching screens.
+      opener.hidden = !openAccounts().length || ['#setup', '#match'].includes(app.hash?.());
       form?.syncAccounts();
     },
     // The screens are going.

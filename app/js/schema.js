@@ -65,6 +65,10 @@ const bankKey = ({ accountId, id }) => JSON.stringify([accountId, id]);
 // How far apart the dates of one bank transaction may be: a bank's files do not agree to the day.
 export const WINDOW_DAYS = 3;
 const DAY = 24 * 60 * 60 * 1000;
+// How far apart the two halves of a transfer are looked for.
+export const PAIR_DAYS = 5;
+// How far from a side added by hand an entry is still said to be perhaps the same money.
+export const DOUBLE_DAYS = 10;
 
 // A posted row the bank gave no ID gets one from the row itself (owner, 2026-12-30), so that the same row in a later
 // file, or on another device, has the same ID. It is kept where a CSV's ID is. It says less than a bank's: it never
@@ -860,14 +864,8 @@ export function convertPairToTransfer(data, { outId, inId, noteId }, now) {
   const { id } = converted;
   const memos = [a.memo, b.memo].filter(Boolean);
   const at = new Date(now).toISOString();
-  const notes = [['from', a], ['to', b]].flatMap(([side, one]) => rememberedFacts(one)
-    .map(fact => ({ id: noteId, made: true, at, side, rowId: fact.id, cents: fact.cents, accountId: fact.accountId })));
-  const carried = Object.fromEntries(Object.entries({
-    ...carryBank(b, '', 'to'),
-    // The day this side moved, where it is not the transfer's date.
-    toPostedDate: b.postedDate ?? (b.date === a.date ? undefined : b.date),
-    toSortOrder: b.sortOrder,
-  }).filter(([, value]) => value !== undefined));
+  const notes = [['from', a], ['to', b]].flatMap(([side, one]) => rememberedNotes(one, side, noteId, at));
+  const carried = carriedSide(b, 'to', a.date);
   let made = editRecord(converted.data.entries.find(r => r.id === id), {
     ...carried,
     // A transfer stands for one repeating item: the outflow's where both had one.
@@ -890,6 +888,151 @@ export function convertPairToTransfer(data, { outId, inId, noteId }, now) {
     .map(field => ({ side: 'to', field, value: structuredClone(b[field]), why: 'a transfer has no place for it' })),
   ...(a.payee ? [{ side: 'from', field: 'payee', value: a.payee, why: LOST.payee }] : [])];
   return { ok: true, data: { ...converted.data, entries }, id, dropped };
+}
+
+// The second half of a pair, `b`, put on the "to" or "from" side of the transfer: the fields it brings.
+const carriedSide = (b, side, date) => Object.fromEntries(Object.entries({
+  ...carryBank(b, '', side),
+  // The day this side moved, where it is not the transfer's date.
+  [`${side}PostedDate`]: b.postedDate ?? (b.date === date ? undefined : b.date),
+  [`${side}SortOrder`]: b.sortOrder,
+}).filter(([, value]) => value !== undefined));
+// Row IDs an entry only remembers, as notes for the side of a transfer it becomes.
+const rememberedNotes = (one, side, noteId, at) => rememberedFacts(one)
+  .map(fact => ({ id: noteId, made: true, at, side, rowId: fact.id, cents: fact.cents, accountId: fact.accountId }));
+
+// The mark of a transfer made from one entry because the other was not there (setup.js): an import note that names a
+// side and holds no row ID. 'from', 'to' or undefined.
+export const oneSidedMark = record => (record?.type === 'transfer'
+  ? record.imports?.find(n => n.made && n.side && n.rowId === undefined)?.side : undefined);
+
+// The side added that way, while nothing has confirmed it: no bank file or second entry was put on it.
+export function addedSide(record) {
+  const side = oneSidedMark(record);
+  if (!side || record.pairedFrom !== undefined || record[sided(side, 'postedDate')] !== undefined) return undefined;
+  return [...bankFacts(record), ...rememberedFacts(record)].some(fact => fact.side === side) ? undefined : side;
+}
+
+const sideCents = (record, side) => (side === 'from' ? -record.amountCents : record.amountCents - (record.chargeCents ?? 0));
+const apartDays = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY;
+
+// Money that may be there twice because a side was added by hand: an entry in that account with the same amount, or
+// another such transfer added from the other end. [{transferId, side, entryId}] or [{transferId, side, otherId}].
+export function possibleDoubles(data) {
+  const records = liveRecords(data, 'entries');
+  const added = records.map(record => ({ record, side: addedSide(record) })).filter(one => one.side);
+  return added.flatMap(({ record, side }) => {
+    const accountId = record[sided(side, 'accountId')];
+    const near = one => apartDays(one.date, record.date) <= DOUBLE_DAYS;
+    const entries = records.filter(r => r.type === 'entry' && !balanceOnly(r) && r.accountId === accountId
+      && r.amountCents === sideCents(record, side) && near(r))
+      .map(r => ({ transferId: record.id, side, entryId: r.id }));
+    // Said once, from the one that added the "to" side.
+    const others = side !== 'to' ? [] : added.filter(one => one.side === 'from' && one.record.id !== record.id
+      && one.record.fromAccountId === record.fromAccountId && one.record.toAccountId === record.toAccountId
+      && one.record.amountCents === record.amountCents && near(one.record))
+      .map(one => ({ transferId: record.id, side, otherId: one.record.id }));
+    return [...entries, ...others];
+  });
+}
+
+// An entry that turns out to be the added side of a transfer: its bank facts, day and mark go to that side, and it is
+// left marked deleted and linked to the transfer, as the second of a pair is.
+export function joinEntryToTransfer(data, { transferId, entryId, noteId }, now) {
+  const spec = manifest.collections.entries;
+  const [transfer, second] = [convertible(data, transferId, 'transfer'), convertible(data, entryId, 'entry')];
+  if (!transfer.ok) return transfer;
+  if (!second.ok) return second;
+  const [t, b] = [transfer.old, second.old];
+  const side = addedSide(t);
+  if (!side || b.accountId !== t[sided(side, 'accountId')] || b.amountCents !== sideCents(t, side)
+    || apartDays(t.date, b.date) > DOUBLE_DAYS) {
+    return refused('not-a-pair', 'This entry is not the added side of that transfer.');
+  }
+  if (effectiveMark(b, spec, 'status') === 'reconciled' || effectiveMark(t, spec, side) === 'reconciled') {
+    return refused('reconciled', 'A reconciled entry is not joined. Unreconcile it first.');
+  }
+  const at = new Date(now).toISOString();
+  const notes = rememberedNotes(b, side, noteId, at);
+  // A changed memo would take a reconciled mark off the other side.
+  const marked = effectiveMark(t, spec, side === 'to' ? 'from' : 'to') === 'reconciled';
+  let made = editRecord(t, {
+    ...carriedSide(b, side, t.date),
+    ...(!t.answers && b.answers && { answers: b.answers }),
+    ...(!marked && { memo: [...new Set([t.memo, b.memo].filter(Boolean))].join(' / ') }),
+    pairedFrom: b.id,
+    imports: unionOrder([...t.imports, ...(notes.length ? notes : [{ id: noteId, made: true, at }])]),
+  }, spec, now);
+  if (effectiveMark(b, spec, 'status') === 'cleared') made = setMark(made, spec, side, 'cleared', now);
+  const errors = spec.validate(made);
+  if (errors.length) return refused('invalid', errors.join('; '));
+  const gone = deleteRecord(editRecord(b, { convertedTo: t.id }, spec, now), spec, now);
+  return { ok: true, id: t.id, data: { ...data, entries: data.entries.map(r => (r.id === t.id ? made : r.id === b.id ? gone : r)) } };
+}
+
+// Whether matching made this transfer: from two entries, or from one with the other side added.
+export const wasMatched = record => record.type === 'transfer' && record.convertedFrom !== undefined
+  && (record.pairedFrom !== undefined || oneSidedMark(record) !== undefined);
+
+const sourcesOf = record => [record.convertedFrom, record.pairedFrom].filter(id => id !== undefined);
+
+// Entries that no transfer holds although one replaced them: two devices matched one money-out differently, and the
+// merge kept one. [{transferId, entryId}]. Their money is counted nowhere.
+export function strandedEntries(data) {
+  const live = new Map(liveRecords(data, 'entries').map(r => [r.id, r]));
+  const held = new Set([...live.values()].flatMap(sourcesOf));
+  return (data.entries ?? []).filter(r => !live.has(r.id) && !held.has(r.id) && live.has(r.convertedTo)
+    && wasMatched(live.get(r.convertedTo)))
+    .map(r => ({ transferId: r.convertedTo, entryId: r.id }));
+}
+
+// A transfer that matching made, taken apart again without any saved copy: the entries it was made from are live once
+// more as they were, and the transfer is marked deleted. A side that was only added goes. Refused wherever something
+// done to the transfer since would be lost.
+export function unmatchTransfer(data, transferId, now) {
+  const spec = manifest.collections.entries;
+  const found = convertible(data, transferId, 'transfer');
+  if (!found.ok) return found;
+  const t = found.old;
+  if (!wasMatched(t)) return refused('not-marked', 'This transfer was not made by matching. Change it in the register.');
+  if (['from', 'to'].some(side => effectiveMark(t, spec, side) === 'reconciled')) {
+    return refused('reconciled', 'A side of this transfer is reconciled. Unreconcile it first.');
+  }
+  const own = sourcesOf(t).map(id => data.entries.find(r => r.id === id));
+  // After two devices matched differently: an entry another transfer also holds stays with that one, and one that
+  // this merge left in no transfer comes back too.
+  const others = liveRecords(data, 'entries').filter(r => r.id !== t.id && r.type === 'transfer');
+  const holder = one => others.find(r => sourcesOf(r).includes(one.id));
+  const shared = own.filter(one => one && holder(one));
+  const extra = strandedEntries(data).filter(one => one.transferId === t.id).map(one => data.entries.find(r => r.id === one.entryId));
+  const sources = own.filter(one => !shared.includes(one));
+  if (own.some(one => !one || selfLive(one, spec)) || sources.some(one => one.convertedTo !== t.id)) {
+    return refused('changed', 'The entries it was made from are not as they were. Change it in the register.');
+  }
+  const sideOfSource = one => (one.amountCents < 0 ? 'from' : 'to');
+  const sameMoney = one => one.accountId === t[sided(sideOfSource(one), 'accountId')] && Math.abs(one.amountCents) === t.amountCents;
+  const memosAll = [...new Set(own.map(one => one.memo).filter(Boolean))].join(' / ');
+  if (!own.every(sameMoney) || (t.chargeCents ?? 0) !== 0 || t.date !== own[0].date || (t.memo ?? '') !== memosAll) {
+    return refused('changed', 'This transfer was edited since it was made. Change it in the register.');
+  }
+  const held = new Set([...own, ...extra].flatMap(one => [...bankFacts(one), ...rememberedFacts(one)].map(fact => fact.id)));
+  if ([...bankFacts(t), ...rememberedFacts(t)].some(fact => !held.has(fact.id))) {
+    return refused('matched-since', 'An import has since matched a bank row to this transfer, which unmarking would lose. '
+      + 'Change it in the register.');
+  }
+  // Still replaced, by the other one.
+  const restored = new Map(shared.filter(one => one.convertedTo === t.id)
+    .map(one => [one.id, deleteRecord(putRecord(one, { convertedTo: holder(one).id }, spec, now), spec, now)]));
+  for (const [id, next] of [...sources, ...extra].map(one => {
+    let next = putRecord(one, { convertedTo: undefined }, spec, now);
+    // Ticked since it was marked.
+    if (effectiveMark(t, spec, sideOfSource(one)) === 'cleared' && effectiveMark(next, spec, 'status') === 'unreconciled') {
+      next = setMark(next, spec, 'status', 'cleared', now);
+    }
+    return [one.id, next];
+  })) restored.set(id, next);
+  restored.set(t.id, deleteRecord(t, spec, now));
+  return { ok: true, id: t.id, data: { ...data, entries: data.entries.map(r => restored.get(r.id) ?? r) } };
 }
 
 // ---------------------------------------------------------------- checks over the whole data

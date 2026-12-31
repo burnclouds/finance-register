@@ -27,7 +27,7 @@ import { editRecord, effectiveMark, liveIds, putRecord, selfLive, setMark, union
 import { canonical, compare } from '../kit/records.js';
 import { newProblems } from './review.js';
 import {
-  GENERATED, INVESTMENT_TYPES, WINDOW_DAYS, attachBankId, bankFacts, isDate, isRowId, lineage, makeImportProfile,
+  GENERATED, INVESTMENT_TYPES, PAIR_DAYS, WINDOW_DAYS, addedSide, attachBankId, bankFacts, isDate, isRowId, lineage, makeImportProfile,
   manifest, missingReferences, normalizePayee, rememberedFacts, rowId,
 } from './schema.js';
 import { payeeGroupKey } from './payees.js';
@@ -211,6 +211,7 @@ export function planImport(data, accountId, rows) {
   const found = (item, cls, record, side, more) => {
     claimed.add(claimKey(record, side));
     Object.assign(item, { class: cls, target: targetView(record, side), ...more });
+    if (side && addedSide(record) === side) item.addedHalf = true;
     if (daysFrom(record, side, item.row.date) > WINDOW_DAYS) item.dateDiffers = true;
   };
   // Posted rows first, so that a pending one takes nothing from them.
@@ -305,7 +306,9 @@ export function planImport(data, accountId, rows) {
       add(deleted, cents, { record, side });
     }
   }
-  const near = (item, record, side) => daysFrom(record, side, item.row.date) <= WINDOW_DAYS;
+  // A side added by hand has no day of its own yet: the other bank may post as far off as a pair is looked for.
+  const near = (item, record, side) => daysFrom(record, side, item.row.date)
+    <= (side && addedSide(record) === side ? PAIR_DAYS : WINDOW_DAYS);
   const pairs = [];
   for (const item of inTurn) {
     // A row that did not move this account's money takes no entry's place.

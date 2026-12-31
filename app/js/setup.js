@@ -2,7 +2,7 @@
 // payments, and a proposed budget from a year's actuals. Pure: no DOM or storage. The commands, (data, input, now), go through
 // `run` of register.js, one change each.
 
-import { editRecord, effectiveMark, liveIds, selfLive } from '../kit/merge.js';
+import { editRecord, effectiveMark, liveIds, selfLive, setMark, unionOrder } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
 import { budgetOverrides, budgetView } from './budget.js';
 import { addDays, liveRules, occurrences } from './recurring.js';
@@ -10,7 +10,10 @@ import { saveRule } from './recurringcommands.js';
 import { setYearBudgets } from './register.js';
 import { newProblems } from './review.js';
 import { payeeGroupKey } from './payees.js';
-import { annualBudgetId, balanceOnly, convertPairToTransfer, convertedId, makeCategory, manifest } from './schema.js';
+import {
+  PAIR_DAYS, annualBudgetId, balanceOnly, convertPairToTransfer, convertToTransfer, convertedId, joinEntryToTransfer,
+  makeCategory, manifest, rememberedFacts, unmatchTransfer,
+} from './schema.js';
 import { latestSplits, namer } from './suggest.js';
 import { categoryLabels, isReservedCategoryName, nameKey } from './view.js';
 
@@ -23,7 +26,7 @@ const reconciled = record => effectiveMark(record, spec, 'status') === 'reconcil
 
 // ---------------------------------------------------------------- transfers
 
-export const PAIR_DAYS = 5;
+export { PAIR_DAYS };
 const daysApart = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 const sideOf = r => ({
   accountId: r.accountId, date: r.date, payee: r.payee ?? '', memo: r.memo ?? '', cents: r.amountCents,
@@ -31,7 +34,7 @@ const sideOf = r => ({
 });
 
 // Entries that could be one end of a transfer.
-function ends(data, live) {
+export function ends(data, live) {
   const byId = new Map(data.entries.map(r => [r.id, r]));
   const accounts = live.get('accounts');
   // Converted before, and the record it became is still there.
@@ -41,8 +44,9 @@ function ends(data, live) {
     .filter(r => r.type === 'entry' && !balanceOnly(r) && r.amountCents !== 0 && accounts.has(r.accountId) && !taken(r));
 }
 
-const possiblePair = (out, into) => out.amountCents < 0 && into.amountCents === -out.amountCents
-  && out.accountId !== into.accountId && daysApart(out.date, into.date) <= PAIR_DAYS;
+const opposite = (out, into) => out.amountCents < 0 && into.amountCents === -out.amountCents
+  && out.accountId !== into.accountId;
+export const possiblePair = (out, into) => opposite(out, into) && daysApart(out.date, into.date) <= PAIR_DAYS;
 
 // {pairs, reconciledLeftOut}. A pair is {outId, inId, out, in, days, ambiguous, categorised, preselect, otherIns,
 // otherOuts}. Nearest dates are paired first, each entry once. `ambiguous` where either end could have gone elsewhere
@@ -103,9 +107,10 @@ export function applyPairs(data, { pairs }, now) {
   const changed = new Map();
   const made = [];
   const dropped = [];
-  for (const { outId, inId } of pairs) {
+  for (const { outId, inId, byHand } of pairs) {
     const [out, into] = [byId.get(outId), byId.get(inId)];
-    if (!open.has(outId) || !open.has(inId) || !possiblePair(out, into)) {
+    // Two picked by hand may be any number of days apart.
+    if (!open.has(outId) || !open.has(inId) || !(byHand ? opposite : possiblePair)(out, into)) {
       return refused('changed', 'An entry has changed since the pairs were listed. Look at them again.',
         { outId, inId });
     }
@@ -126,9 +131,74 @@ export function applyPairs(data, { pairs }, now) {
   };
   const problems = newProblems(data, next);
   if (problems.doubleCounted.length || problems.duplicateBankIds.length || problems.closedWithBalance.length) {
-    return refused('unsafe', 'Pairing these would count money twice or move a balance. Nothing was changed.', problems);
+    return refused('unsafe', 'Marking these would count money twice or move a balance. Nothing was changed.', problems);
   }
   return { ok: true, data: next, id: noteId, paired: made.length, dropped };
+}
+
+// ---------------------------------------------------------------- other half is not here
+
+// Days within which an entry of the chosen account is said to be perhaps the other half after all.
+const THERE_DAYS = 10;
+
+// One entry as a transfer with `otherAccountId`, where the other half is not in the register: it adds that side, and
+// so changes that account's balance. {ok, data, id, transferId, dropped}; `id` is for Undo. Refused with
+// 'may-be-there' (`entryIds`) while that account holds such an amount, unless `anyway`.
+export function addOtherHalf(data, { entryId, otherAccountId, anyway }, now) {
+  const live = liveIds(data, manifest);
+  const open = ends(data, live);
+  const own = open.find(r => r.id === entryId);
+  if (!own) return refused('changed', 'That entry has changed since it was listed. Look again.');
+  if (reconciled(own)) return refused('reconciled', 'A reconciled entry is left as it is. Convert it from the register.');
+  const other = data.accounts.find(a => a.id === otherAccountId && live.get('accounts').has(a.id));
+  if (!other || other.id === own.accountId || other.status === 'closed' || other.type === 'bitcoin') {
+    return refused('bad-account', 'Choose another open account that holds money.');
+  }
+  const there = open.filter(r => r.accountId === other.id && r.amountCents === -own.amountCents
+    && daysApart(r.date, own.date) <= THERE_DAYS);
+  if (there.length && !anyway) {
+    return refused('may-be-there', `${other.name} already has an entry of this amount. It may be the other half.`,
+      { entryIds: there.map(r => r.id) });
+  }
+  const converted = convertToTransfer(data, own.id, { otherAccountId: other.id }, now);
+  if (!converted.ok) return converted;
+  const [side, mine] = own.amountCents < 0 ? ['to', 'from'] : ['from', 'to'];
+  const noteId = crypto.randomUUID();
+  const at = new Date(now).toISOString();
+  const notes = [
+    ...rememberedFacts(own).map(f => ({ id: noteId, made: true, at, side: mine, rowId: f.id, cents: f.cents, accountId: f.accountId })),
+    { id: noteId, made: true, at, side },
+  ];
+  let made = editRecord(converted.data.entries.find(r => r.id === converted.id), { imports: unionOrder(notes) }, spec, now);
+  if (effectiveMark(own, spec, 'status') === 'cleared') made = setMark(made, spec, mine, 'cleared', now);
+  const next = { ...converted.data, entries: converted.data.entries.map(r => (r.id === made.id ? made : r)) };
+  const problems = newProblems(data, next);
+  if (problems.doubleCounted.length || problems.duplicateBankIds.length || problems.closedWithBalance.length) {
+    return refused('unsafe', 'This would count money twice or move a closed account. Nothing was changed.', problems);
+  }
+  return {
+    ok: true, data: next, id: noteId, transferId: made.id,
+    dropped: converted.dropped.filter(one => one.field !== 'status')
+      .map(one => ({ side: mine, transferId: made.id, ...one })),
+  };
+}
+
+// The entry that turns out to be the added side of a transfer, joined to it (schema.js).
+export function joinOtherHalf(data, { transferId, entryId }, now) {
+  const result = joinEntryToTransfer(data, { transferId, entryId, noteId: crypto.randomUUID() }, now);
+  if (!result.ok) return result;
+  const problems = newProblems(data, result.data);
+  return problems.doubleCounted.length || problems.duplicateBankIds.length || problems.closedWithBalance.length
+    ? refused('unsafe', 'Joining these would leave money wrong. Nothing was changed.', problems) : result;
+}
+
+// A transfer that was marked here, taken apart again (schema.js). It needs no saved file.
+export function unmarkTransfer(data, { transferId }, now) {
+  const result = unmatchTransfer(data, transferId, now);
+  if (!result.ok) return result;
+  const problems = newProblems(data, result.data);
+  return problems.doubleCounted.length || problems.duplicateBankIds.length || problems.closedWithBalance.length
+    ? refused('unsafe', 'Unmarking this would leave money wrong. Nothing was changed.', problems) : result;
 }
 
 // ---------------------------------------------------------------- payee groups

@@ -150,12 +150,12 @@ test('the import is linked, the way back is offered, and the step survives a rel
 test('pairs are made only when pressed, after saying what is left behind', async () => {
   const s = await page();
   await step(s, 'transfers');
-  assert.equal(named('pair-0').checked, true);
-  assert.match(text(s), /There will be no Undo/);
+  assert.match(text(s), /1 likely, 0 to check, 0 unmatched/);
+  assert.match(text(s), /You can take this back with Unmark, under Marked transfers/);
   await press(action(s, 'pair'));
   assert.match(document.querySelector('dialog[open]').textContent, /Payee "Transfer in"/);
   await confirm();
-  assert.match(text(s), /1 transfer made/);
+  assert.match(text(s), /1 transfer marked/);
   assert.equal(live(await s.data(), 'entries').filter(r => r.type === 'transfer').length, 1);
 });
 
@@ -251,7 +251,7 @@ test('proposals: coverage said, scaled or as is, typed amounts, leave out, and e
   assert.equal(live(await s.data(), 'annualBudgets')[0].annualCents, 54600);
   assert.match(text(s), /The 2027 budget is written/);
   assert.match(text(s), /Groceries: \$45\.50 a month \(\$546\.00 a year\)/);
-  assert.match(text(s), /cannot be undone from the list/);
+  assert.match(text(s), /no saved file to undo from/);
   await press(buttonNamed(s.root, 'See the 2027 budget'));
   assert.match(s.root.querySelector('.month-nav').textContent, /January 2027/);
 });

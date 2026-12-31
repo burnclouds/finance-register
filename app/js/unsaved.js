@@ -9,7 +9,7 @@ import { canonical, groupsOf, knownKeys, ms, sameJson, specOf } from '../kit/rec
 import { shiftedSince, unshifted } from './balance.js';
 import { addDays, occurrences } from './recurring.js';
 import { newProblems } from './review.js';
-import { lineage, manifest, missingReferences, reimports } from './schema.js';
+import { lineage, manifest, missingReferences, oneSidedMark, reimports } from './schema.js';
 import { nameKey } from './view.js';
 
 const EARLIEST = new Date(0);
@@ -318,14 +318,18 @@ function undone(line) {
   return collection === 'accounts' || collection === 'categories' ? now : undefined;
 }
 
-// A transfer made of two entries that were themselves added since the save: they have no lines of their own, and would
-// be lost with it. They come back.
+// A transfer made of two entries, or of one with the other half added, whose entries were themselves added since the
+// save: they have no lines of their own, and would be lost with it. They come back. So does an entry joined to a saved
+// transfer since.
 function restorePaired(next, members) {
   const spec = manifest.collections.entries;
   const listed = new Set(members.filter(one => one.collection === 'entries').map(one => one.id));
-  for (const { collection, kind, id, now } of members) {
-    if (collection !== 'entries' || kind !== 'added' || now.pairedFrom === undefined) continue;
-    const from = [now.convertedFrom, now.pairedFrom].filter(one => !listed.has(one));
+  for (const { collection, kind, id, now, was } of members) {
+    if (collection !== 'entries') continue;
+    let from = [];
+    if (kind === 'added' && (now.pairedFrom !== undefined || oneSidedMark(now))) from = [now.convertedFrom, now.pairedFrom];
+    else if (kind === 'changed' && was.pairedFrom === undefined) from = [now.pairedFrom];
+    from = from.filter(one => one !== undefined && !listed.has(one));
     next.entries = next.entries.map(r => (from.includes(r.id) && r.convertedTo === id && !selfLive(r, spec)
       ? putRecord(r, { convertedTo: undefined }, spec, EARLIEST) : r));
   }

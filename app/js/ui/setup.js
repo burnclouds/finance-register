@@ -5,16 +5,17 @@ import { canonical } from '../../kit/records.js';
 import { today } from '../draft.js';
 import { plain, resolveName } from '../forms.js';
 import {
-  STARTER_CATEGORIES, addRecurringRules, addStarterCategories, applyCategory, applyPairs, payeeGroups, proposals,
-  recurringPayments, transferPairs, writeProposals,
+  STARTER_CATEGORIES, addRecurringRules, addStarterCategories, applyCategory, payeeGroups, proposals,
+  recurringPayments, writeProposals,
 } from '../setup.js';
 import { accountSpans, dominantMonth, lineAmount, offered, readAmount, sourceYears } from '../setupguide.js';
 import { searchCategories } from '../suggest.js';
 import { categoryLabels } from '../view.js';
-import { TYPE_NAMES, droppedLines, money } from '../wording.js';
+import { TYPE_NAMES, money } from '../wording.js';
 import { accountDialog } from './accounts.js';
 import { categoryBox, newCategory } from './category.js';
 import { button, dialog, el, field, input, amountInput, select } from './dom.js';
+import { transferMatching, undoNotes } from './matching.js';
 
 const PAGE = 30;
 const STEPS = [['year', 'Import'], ['transfers', 'Transfers'], ['payees', 'Categories'], ['repeating', 'Repeating'],
@@ -55,7 +56,7 @@ export function applyChoices(data, { items }, now) {
 }
 
 const blank = () => ({
-  active: true, step: 'year', year: null, mode: 'proposed', pairs: {}, payees: {}, rules: {}, lines: {}, written: null,
+  active: true, step: 'year', year: null, mode: 'proposed', picks: {}, hand: {}, payees: {}, rules: {}, lines: {}, written: null,
 });
 
 export function setupScreen(app) {
@@ -102,26 +103,8 @@ export function setupScreen(app) {
     nav.querySelector(`[name=step-${step}]`)?.focus();
   }
 
-  // ---- Undo, said before and after writing
-
-  // Asked each time, as saving a file changes the answer without changing the data. Notes drawn together share it.
-  let asking = null;
-  function undoNote(granularity, after = false) {
-    const line = el('p', { class: 'note undo-note' });
-    asking ??= app.canUndo().catch(() => false).finally(() => { asking = null; });
-    asking.then(can => {
-      if (after && !can) {
-        line.textContent = 'This cannot be undone from the list of unsaved changes, as there was no saved file to '
-          + 'compare with. Change the amounts on the Budget screen.';
-        return;
-      }
-      line.textContent = can
-        ? `To take it back, open Unsaved changes (the count beside Save at the top) and press Undo. ${granularity} A Quick Save empties that list.`
-        : 'There will be no Undo: this register has no saved file for Quick Save to compare with. To be able to take '
-          + 'this back, save the register to a file first.';
-    });
-    return line;
-  }
+  // Said before and after writing.
+  const undoNote = undoNotes(app);
 
   // Runs a command of this screen. `after(result)` changes the guide before it is drawn again.
   async function write(command, inputValue, doing, after) {
@@ -222,66 +205,19 @@ export function setupScreen(app) {
   // ---- 2: transfers
 
   const accountName = id => app.data().accounts.find(a => a.id === id)?.name ?? 'a missing account';
-  const pairKey = pair => `${pair.outId} ${pair.inId}`;
-  const pairChosen = pair => state.pairs[pairKey(pair)] ?? pair.preselect;
 
-  function transferStep() {
-    const { pairs, reconciledLeftOut } = computed(`pairs${year()}`, data => transferPairs(data, { year: year() }));
-    const chosen = () => pairs.filter(pairChosen);
-    const go = button('', () => makeTransfers(chosen()), { class: 'button primary', 'data-action': 'pair' });
-    const count = () => {
-      const n = chosen().length;
-      go.textContent = `Make ${plural(n, 'transfer')}`;
-      go.disabled = !n;
-    };
-    const row = (pair, i) => card(
-      check(`pair-${i}`, pairChosen(pair), `${money(pair.in.cents)}: ${accountName(pair.out.accountId)} → ${accountName(pair.in.accountId)}`,
-        on => {
-          state.pairs[pairKey(pair)] = on;
-          keep();
-          count();
-        }),
-      note(`Out ${pair.out.date}: ${pair.out.payee || '(no payee)'}`),
-      note(`In ${pair.in.date}: ${pair.in.payee || '(no payee)'}`),
-      pair.ambiguous && el('span', { class: 'badge warn' }, 'Another entry could be the other half'),
-      pair.categorised && el('span', { class: 'badge warn' }, 'Has a category, which pairing takes off'));
-    count();
-    return [el('h3', {}, '2. Pair transfers'),
-      note('Money moved between your own accounts shows as money out of one and into another. Pairing makes it one '
-        + 'transfer, so that it is not counted as spending or income. Nothing is paired until you press the button. A '
-        + 'transfer with a charge, such as a loan payment, is for the register.'),
-      reconciledLeftOut > 0 && note(`${plural(reconciledLeftOut, 'reconciled entry', 'reconciled entries')} could be half of a transfer `
-        + 'and will not be paired.'),
-      ...(pairs.length ? [...paged('pairs', pairs, row), undoNote('One Undo takes back all the transfers made together; do '
-        + 'that before undoing the import they came from.'), el('div', { class: 'actions' }, go)]
-        : [el('p', {}, `No matching pairs found in ${year()}.`)]),
-      el('div', { class: 'actions' }, nextButton('payees'))];
-  }
+  const matching = transferMatching(app, {
+    held: () => state,
+    keep,
+    write: (...args) => write(...args),
+    redraw: () => draw(),
+    say: text => { notice.textContent = text; },
+    fail: text => { problem.textContent = text; },
+    undoNote: undoNotes(app, { transfers: true }),
+  });
 
-  async function makeTransfers(chosen) {
-    const pairs = chosen.map(({ outId, inId }) => ({ outId, inId }));
-    // Tried first without writing, to say what a transfer cannot hold.
-    const trial = applyPairs(app.data(), { pairs }, new Date());
-    if (!trial.ok) {
-      problem.textContent = trial.message;
-      return;
-    }
-    const lost = trial.dropped.map(one => {
-      const made = trial.data.entries.find(r => r.id === one.transferId);
-      return `${made.date}, ${money(made.amountCents)}: ${droppedLines([one], app.data())[0]}`;
-    });
-    if (!await dialog({
-      title: `Make ${plural(pairs.length, 'transfer')}?`, action: 'Make them',
-      body: [el('p', {}, 'Each pair becomes one transfer, dated the day the money left.'),
-        lost.length > 0 && el('p', {}, 'A transfer does not hold these, so they will be left behind:'),
-        lost.length > 0 && el('ul', { class: 'overrides' }, lost.map(text => el('li', {}, text))),
-        undoNote('One Undo takes back all of them.')],
-    })) return;
-    await write(applyPairs, { pairs }, 'Pairing…', result => {
-      state.pairs = {};
-      return `${plural(result.paired, 'transfer')} made.`;
-    });
-  }
+  const transferStep = () => [el('h3', {}, '2. Mark transfers'), ...matching(year()),
+    el('div', { class: 'actions' }, nextButton('payees'))];
 
   // ---- 3: categories
 
@@ -734,7 +670,10 @@ export function setupScreen(app) {
 
   function draw() {
     drawnData = app.data();
-    const focused = body.contains(document.activeElement) ? document.activeElement.getAttribute('name') : null;
+    const active = body.contains(document.activeElement) ? document.activeElement : null;
+    const focused = active?.getAttribute('name');
+    // Radios share a name.
+    const chosen = active?.getAttribute('type') === 'radio' ? `[value="${active.getAttribute('value')}"]` : '';
     let step = state.step;
     if (step === 'done' && !state.written) step = 'budget';
     // The later steps need a year to work on.
@@ -746,7 +685,7 @@ export function setupScreen(app) {
       return one;
     }));
     body.replaceChildren(...(step === 'done' ? doneStep() : DRAW[step]()).filter(Boolean));
-    if (focused) body.querySelector(`[name=${focused}]`)?.focus({ preventScroll: true });
+    if (focused) body.querySelector(`[name=${focused}]${chosen}`)?.focus({ preventScroll: true });
   }
 
   function refresh() {
@@ -767,6 +706,6 @@ export function setupScreen(app) {
     return true;
   }
 
-  const unwritten = () => [state.pairs, state.payees, state.rules, state.lines].some(one => Object.keys(one).length);
+  const unwritten = () => [state.picks, state.payees, state.rules, state.lines].some(one => Object.keys(one).length);
   return { node, refresh, noteAdded: () => {}, pending: () => !kept && unwritten() };
 }

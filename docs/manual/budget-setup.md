@@ -4,13 +4,30 @@ The guide builds next year's budget from a year of your bank files, for example 
 
 There are five steps. Move between them with the numbered buttons; skip any, and come back later. Nothing is written until you press a button that says what it will write. Your place and your choices are kept in this tab, also over a reload, until you close the tab, start the guide over, or change to another register.
 
-**Undo.** There is Undo only when the register has a saved file for **Quick Save** to compare with. Each step says whether there will be. If not, save the register to a file first. A Quick Save empties the list of unsaved changes, and with it the Undo.
+**Undo.** Save the register to a file first if you want to be able to undo a step. A Quick Save empties the list of unsaved changes, and with it the Undo. Transfers can also be unmarked without a saved file (step 2), so without one that step says so instead.
 
 ## 1. Import
 Choose the year to learn from; it starts on the latest year with entries. Each account shows how many entries it has in that year and from which date to which. Press **Import a file** for an account, and **Back to budget setup** when you are done. **Import a bank file** can make an account that is missing as it imports ([Importing](import.md)); **Add account** adds one by hand, or offers the import from its window.
 
 ## 2. Transfers
-Money moved between your own accounts is listed as pairs: out of one, into another, within a few days. Tick the right ones and press the **Make … transfers** button. You are told first what a transfer cannot hold (a payee or a category), and it is left behind. Pairs that could go more than one way, or that have a category, start unticked. Reconciled entries are not paired. A loan payment with a charge is for the register. One Undo takes back the pairs made together; undo them before undoing the import they came from.
+Money moved between your own accounts shows as money out of one and into another. Marking the pair as a transfer keeps it from counting as spending or income. The same screen opens later from the accounts, with **Match transfers**, for what you import after setup.
+
+**The cards.** Cards to **check** come first, then the **likely** ones. Each shows both sides: account, date, payee and memo as the bank wrote them, amount, and that account's balance after it, and in words why they are suggested (same amount, days apart, a description that says transfer or names the other account, a shared reference number or words, money having gone that way before). **Likely** means nothing else could fit and something besides the amount and date agrees, or a reference number that only one of them shares. A bank's name counts only as part of an account's name.
+
+- Where more than one entry could fit, nothing is chosen: pick one under **Which go together?**. Picking an entry takes it from any other card.
+- **Mark this transfer** marks one. **Mark N likely transfers** marks all the likely ones together. You are told first what a transfer cannot hold (a payee or a category), and it is left behind. No balance changes.
+- **Not a transfer** sets the pair aside. It is remembered on this device only, not in your file; **Said not to be a transfer** brings it back.
+- **Looks like a transfer, unmatched** lists entries that say transfer, or that lost their candidate to another card, with the same choices.
+- **Pick two entries by hand** marks any two with opposite amounts in two accounts, however far apart, after searching by amount, date, payee or account.
+- A transfer with a charge, such as a loan payment, is for the register. Reconciled entries are not marked.
+
+**Other half is not here.** Choose the account the money went to or came from. **This adds the missing side to that account and changes its balance**; the screen shows the balance before and after. If that account already holds the amount, you are asked to check. If its balance was typed or imported as of a later date, it may already include the money. When you import that account later, choose **Match** on the bank's row, not **Add as new**: **Add all as new** leaves such rows for you to choose. A row posted more than five days from the transfer is taken as new.
+
+**May be counted twice.** If an entry appears beside a side you added (from a late import, or from another device), it is listed at the top. **It is the same: join them** counts the money once; **They are different** dismisses it.
+
+**After two devices.** If both marked the same money differently, the screen lists it under **To put right**: **Unmark** restores the entries so you can mark them again.
+
+**Taking it back.** **Marked transfers** lists them; **Unmark** brings the entries back as they were, with or without a saved file, and removes an added side. It is refused if a side is reconciled, the transfer was edited, or an import has since matched a row to it. With a saved file, Undo works too: one Undo takes back the transfers marked together; do that before undoing the import they came from.
 
 ## 3. Categories
 Entries without a category are grouped by payee, largest first. Choose a category for a group, or use a suggestion from the bank or from last time. **Find a payee** narrows a long list. Then press **Categorise**. Reconciled entries are left as they are. A register with no categories is offered a starter list. Undo takes categories off one entry at a time.

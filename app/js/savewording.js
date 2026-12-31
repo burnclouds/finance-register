@@ -2,7 +2,7 @@
 
 import { describePattern, handledIds, liveRules } from './recurring.js';
 import { SKIPPED } from './recurringcommands.js';
-import { notRecordedThen } from './schema.js';
+import { notRecordedThen, oneSidedMark } from './schema.js';
 import { isNewStatement, undoLine } from './unsaved.js';
 import { categoryLabels } from './view.js';
 import { formatSats } from './btc.js';
@@ -279,6 +279,10 @@ export function reviewSections(review) {
       return `${title}: ${changes(one.incoming, one.kept, names)}`;
     })],
     ['Money to check', problemLines(checks, names, ...copies)],
+    ['May be counted twice: a transfer side added by hand (see Match transfers)', (checks.possibleDoubles ?? [])
+      .map(one => `${entryText(one.transferId, names, ...copies)}; and ${entryText(one.entryId ?? one.otherId, names, ...copies)}.`)],
+    ['No longer counted: two devices marked a transfer differently (unmark it in Match transfers)', (checks.stranded ?? [])
+      .map(one => `${entryText(one.entryId, names, ...copies)}.`)],
     ['Dated before the account opened', (checks.beforeOpening ?? []).map(one => entryText(one.id, names, ...copies))],
     ['Used by what you ticked, also in the backup, and not ticked',
       (review.bringAlong ?? []).map(one => found(one.collection, one.id, names, review.backup))],
@@ -457,17 +461,24 @@ export function undoQuestion(listed, line) {
   }
   const paired = members.some(one => one.kind === 'added' && one.now?.pairedFrom !== undefined);
   if (paired) out.push('The two entries each of these transfers was made from come back.');
+  const oneSided = !paired && members.find(one => one.kind === 'added' && one.collection === 'entries' && oneSidedMark(one.now));
+  if (oneSided) {
+    out.push(`The entry the transfer was made from comes back, and the side added to “${
+      names.account(oneSided.now[`${oneSidedMark(oneSided.now)}AccountId`])}” is taken out.`);
+  }
+  if (members.some(one => one.kind === 'changed' && one.collection === 'entries' && one.now.pairedFrom !== undefined
+    && one.was.pairedFrom === undefined)) out.push('The entry that was joined to it comes back.');
   if (members.length > 1) {
     out.unshift(members.some(one => one.collection === 'recurringRules')
       ? 'The account and its repeating transfer were added together, so they are undone together.'
       : members.some(one => one.collection === 'accounts') ? 'The account and the import that made it are undone together.'
-      : paired ? 'These were paired in one step, so they are undone together.' : line.collection.startsWith('budget') ? 'Budget was moved between these, so they are undone together.'
+      : paired ? 'These were marked in one step, so they are undone together.' : line.collection.startsWith('budget') ? 'Budget was moved between these, so they are undone together.'
       : 'These belong to one conversion, so they are undone together.');
   }
   // Converted from a record that was itself added since the save: nothing will stand in its place.
   const there = new Set(members.map(one => one.id));
   const alone = !members.some(one => one.kind === 'deleted') && members.some(one => one.kind === 'added' && one.now.convertedFrom !== undefined
-    && one.now.pairedFrom === undefined
+    && one.now.pairedFrom === undefined && !oneSidedMark(one.now)
     && !there.has(one.now.convertedFrom) && !saved?.entries?.some(e => e.id === one.now.convertedFrom));
   if (alone) {
     out.push('What it was converted from was added since your last save too, so neither record will be left.');
