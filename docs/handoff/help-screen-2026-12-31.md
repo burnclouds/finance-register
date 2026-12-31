@@ -27,3 +27,7 @@ A transfer from an account to itself is refused (`schema.js`: two different acco
 Kit: 247 tests pass. App: all pass. Headless Chromium at 320 px: every topic, search, deep link, Back, offline help page, File menu, header, and the budget-only entry. The only console error is the `drive-config.json` 404.
 
 Not tried: a real phone, Firefox, Safari, a screen reader. The manual's existing facts were not re-checked against the code.
+
+## File menu update
+Removed header shortcut and style, grouped Help with Import, preserved start Help, rebuilt manual data and worker version. Help and import-screens passed after removing a stale header reference. Full suite excluded by request. Chromium unavailable for 390 px. No open decisions. Next step is narrow browser review.
+Codex usage, 2026-12-31 14:15 EST: missing reading, windows and reset times unavailable.
