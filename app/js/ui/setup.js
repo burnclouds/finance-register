@@ -665,7 +665,7 @@ export function setupScreen(app) {
     drawList();
     drawBars();
     drawBatches();
-    return [bank.panel({ year: year(), write: (...args) => {
+    return [el('h3', {}, '3. Categorise by payee'), bank.panel({ year: year(), write: (...args) => {
       action = 'bank';
       return write(...args);
     }, released: state.bankReleased, returnToPayee: id => {
@@ -675,7 +675,7 @@ export function setupScreen(app) {
     }, change: snapshot => {
       state.bank = snapshot;
       keep();
-    } }), feedback('bank'), el('h3', {}, '3. Categorise by payee'),
+    } }), feedback('bank'),
       starterPart(), feedback('starter'),
       note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. A choice '
         + 'on a card is written when you press Categorise; Set category… for ticked entries writes at once.'),
@@ -813,7 +813,7 @@ export function setupScreen(app) {
     const found = computed(`proposals${source}`, data => proposals(data, target, source));
     const parts = [el('h3', {}, `5. The proposed ${target} budget`)];
     if (!found.coveredMonths) return [...parts, el('p', {}, `There are no entries in ${source} to propose from.`)];
-    const warnings = computed('cards' + source, data => suspectCards(data, source));
+    const warnings = computed('suspectCards' + source, data => suspectCards(data, source));
     const reviewed = new Set();
     const submit = button(`Write the ${target} budget`, () => {
       if (reviewed.size === warnings.length && app.data() === drawnData) writeBudget(found, mode, target);
@@ -1009,7 +1009,8 @@ export function setupScreen(app) {
     parts.push(
       ...(found.lines.length ? [table] : [el('p', {}, 'No categorised money to propose from. Categorise first.')]),
       (uncategorised.outCents !== 0 || uncategorised.inCents !== 0) && el('p', { class: 'problem' },
-        `Not in this budget, having no category: ${money(uncategorised.outCents)} out and ${money(uncategorised.inCents)} in.`),
+        `Not in this budget, having no category: ${money(uncategorised.outCents)} out and ${money(uncategorised.inCents)} in.`,
+        ' ', button('Categorise them', () => goTo('payees'))),
       found.leftOut.length > 0 && el('details', {}, el('summary', {}, `Not proposed: ${found.leftOut.length}`), el('ul', { class: 'overrides' },
         found.leftOut.map(one => el('li', {}, `${one.label}: ${one.why}${one.actualCents === null ? '' : ` (${money(one.actualCents)})`}.`)))),
       ...(found.lines.length ? [total, undoNote('Each amount is undone on its own.'),

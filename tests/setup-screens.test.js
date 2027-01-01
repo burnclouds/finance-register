@@ -331,6 +331,16 @@ test('amounts: monthly scaled, yearly as it was, and switching does not round tw
   assert.equal(dominantMonth(line, 10), '2026-01');
 });
 
+test('uncategorised money links back to Categories', async () => {
+  const s = await page();
+  await step(s, 'budget');
+  const problem = s.root.querySelector('.setup-body').querySelectorAll('.problem')
+    .find(line => line.textContent.includes('Not in this budget'));
+  assert.ok(problem);
+  await press(buttonNamed(problem, 'Categorise them'));
+  assert.equal(s.root.querySelector('.setup-body').querySelector('h3').textContent, '3. Categorise by payee');
+});
+
 test('bank label applies once across payees and one button undoes the set', async () => {
   const s = await page({ prepare: async ({ ok, ids }) => {
     for (const payee of ['Invented Cinema', 'Invented Radio']) {
@@ -340,6 +350,9 @@ test('bank label applies once across payees and one button undoes the set', asyn
     }
   } });
   await step(s, 'payees');
+  const body = s.root.querySelector('.setup-body');
+  assert.equal(body.querySelector('h3').textContent, '3. Categorise by payee');
+  assert.equal(body.querySelector('h4').textContent, 'Bank labels');
   assert.equal(named('bank-choice'), null);
   await press(buttonNamed(s.root, 'Media · 2Choose…'));
   assert.ok(document.querySelector('dialog[open]'));
@@ -416,7 +429,7 @@ test('bank feedback follows the panel', async () => {
   named('bank-choice').fire('change');
   await press(buttonNamed(s.root, 'Preview changes'));
   await press(buttonNamed(s.root, 'Confirm categories'));
-  assert.match(text(s), /Undo bank categories.*Categories applied.*3. Categorise by payee/s);
+  assert.match(text(s), /3. Categorise by payee.*Bank labels.*Undo bank categories.*Categories applied/s);
 });
 
 test('writing keeps the editor open until confirmation and redraws once', async () => {
