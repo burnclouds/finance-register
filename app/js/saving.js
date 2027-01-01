@@ -60,6 +60,7 @@ function differences(data, saved) {
 
 // `note` is the label kept with the undo: {from, name?, clears?}.
 const undoLabel = (kind, note) => {
+  if (kind === 'change') return 'Undo the last change';
   if (note?.from === 'open') return `Undo opening ${note.name}`;
   if (note?.from === 'drive-version') return `Undo merging ${note.name}`;
   if (note?.from === 'quick-save') return 'Undo the Quick Save merge';
@@ -196,7 +197,7 @@ export function openSaving({
     const info = await store.undoInfo();
     if (!info.ok) return null;
     return {
-      kind: info.kind, at: info.at, label: undoLabel(info.kind, info.label), clears: Boolean(info.label?.clears),
+      kind: info.kind, at: info.id, label: undoLabel(info.kind, info.label), clears: Boolean(info.label?.clears),
     };
   }
 
@@ -213,10 +214,11 @@ export function openSaving({
   // `at` is that of the undo the user was asked about.
   const undoLast = at => guarded(() => locked(async () => {
     const info = await store.undoInfo();
-    if (!info.ok || info.at !== at) {
+    if (info.code === 'saved') return info;
+    if (!info.ok || info.id !== at) {
       return refused('moved', 'The data changed since you were asked, so nothing was undone.');
     }
-    const result = await enqueue(() => store.undo());
+    const result = await enqueue(() => store.undo(at));
     if (!result.ok) return result;
     // Back to no register at all: what is half typed goes too, and other tabs are told, as for Remove.
     if ((await store.exportText()).code === 'empty') {

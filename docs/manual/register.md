@@ -83,7 +83,7 @@ Press the yellow count on Quick Save to open **Unsaved changes**. It lists each 
 - Undo is refused if the saved file's text or the target changed since the list was drawn. Open the list again.
 - If Quick Save has no saved file, the list says there is no Undo.
 
-The **Undo** item in the **File** menu reverses the last open, Quick Save merge, restore or Replace all data, one step. Its label names what it undoes, such as **Undo opening** a file or **Undo the Quick Save merge**, and it asks first. Undoing an open on a device that had no register leaves nothing of it in this browser. See [Undo](saving.md).
+The **Undo** item in the **File** menu reverses one step, either your last register change or a file action such as opening, merging, restoring or replacing data. Saving ends that step. If another tab changes the data after you open the confirmation, Undo refuses. The unsaved count follows the restored register. Its label names what it undoes, such as **Undo opening** a file or **Undo the Quick Save merge**, and it asks first. Undoing an open on a device that had no register leaves nothing of it in this browser. See [Undo](saving.md).
 
 ## Restore and Replace all data
 **Restore from a backup** (File menu) puts records from a backup file on this device back as the backup has them. Choose the file, then **Review**, and tick what you want back; **Tick all** and **Untick all** help. Restore never removes anything. Records deleted in the backup are listed with no tick box, and records not in the backup are left alone (and counted). No file is changed. Restore picks files from this device only. Bank entries added again with the restore are undone with it. A review names any reconciled mark that a later mark takes the place of, and any category covered beyond what it had.
@@ -219,7 +219,7 @@ A charge (a fee or loan interest taken out of what arrives) goes under **Transfe
 ## Changing and deleting
 - **Edit** opens the row where it is; **Update** keeps the change. You can also move an entry to another account here.
 - **Make it a transfer…** and **Make it an ordinary entry…** list what the new record will not keep before you agree.
-- **Delete** asks first. A transfer is taken out of both accounts. There is no undo yet.
+- **Delete** asks first. A transfer is taken out of both accounts. Use **File → Undo** before saving to reverse the deletion.
 - A reconciled entry asks again before it is changed or deleted.
 - If the same entry was changed in another tab meanwhile, what you did not touch is kept as it now is. Where your change cannot be laid over the other one, the app says it was **changed elsewhere**: press **Cancel**, then **Edit** again. A delete or conversion asks again with the current values.
 
@@ -248,7 +248,7 @@ Press **Select entries**, tick rows (or **Select all shown**, which takes only t
 
 The window says how many entries will get the category. If some already have another, or are reconciled, you are asked before anything is written. Reconciled entries stay reconciled. Split entries, transfers, and value or Bitcoin records are left as they are, and counted. Retirement, investment and Bitcoin accounts have no **Select entries**.
 
-**Undo.** There is no single Undo for the lot: each entry has its own line under **Unsaved changes**. Undo goes back to the saved file, so for an entry added or imported since the last save it removes the entry, or the whole import, not only the category. A Quick Save empties the list.
+**Undo.** Use **File → Undo** immediately to reverse the batch. In the unsaved list, each entry has its own line under **Unsaved changes**. Undo goes back to the saved file, so for an entry added or imported since the last save it removes the entry, or the whole import, not only the category. A Quick Save empties the list.
 
 ## Years
 The register shows this calendar year, which is also the tax year. Everything stays in the one register file: nothing is deleted or moved at New Year, and balances do not change. Entries dated after this year also stay in the register.

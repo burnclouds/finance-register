@@ -2,7 +2,7 @@
 // through it, and no other request is answered or stored.
 // After any change in app/, run `node tools/sw-version.mjs`; tests/sw.test.js fails until it has been.
 
-const VERSION = '6970fb388ad0';
+const VERSION = 'a00da962b242';
 const FILES = [
   './',
   'css/app.css',

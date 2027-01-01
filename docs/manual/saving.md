@@ -19,8 +19,8 @@ Particular cases:
 - A cover you added is removed, and both categories are as before.
 - A changed schedule cannot be undone while an unsaved entry stands for a date only the new schedule has. Undo that entry first; the message names its date.
 
-## How to undo the last open or merge
-**Undo** in the **File** menu puts the data back as it was just before the last **Open a file**, Quick Save merge, restore or **Replace all data**, until the data is changed again. Bank entries added again in the same step go too.
+## How to undo the last step
+**Undo** in the **File** menu puts the data back as it was just before the last register change, **Open a file**, Quick Save merge, restore or **Replace all data**, until the next change or save. Bank entries added again in the same step go too.
 
 - After undoing a merge, the file still holds what was merged, so the next save or opening offers it again.
 - Undoing **Replace all data**, or opening a file over an empty register, also puts back where **Quick Save** writes.

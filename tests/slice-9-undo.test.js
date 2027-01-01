@@ -863,3 +863,105 @@ test('stored version 2 data is never written out as version 2', async () => {
   done(await t.saving.quickSave());
   assert.equal(version(file.text), 4);
 });
+
+test('each register command restores exactly one step and refreshes the unsaved count', async () => {
+  const { t, account, d } = await saved();
+  async function check(action) {
+    const before = await t.text();
+    const result = await action();
+    const offered = (await t.status()).undo;
+    assert.equal(offered.label, 'Undo the last change');
+    assert.equal(d.backend.dump().undo.after, await t.text());
+    assert.equal((await t.saving.undoLast(offered.at)).ok, true);
+    assert.equal(await t.text(), before);
+    assert.equal((await t.store.undo()).code, 'nothing-to-undo');
+    return result;
+  }
+  await check(() => add(t, account, 'Paper'));
+  assert.equal((await t.status()).unsaved, 0);
+  const { id } = await add(t, account, 'Pencil');
+  await check(() => t.ok(R.editEntry, { id, memo: 'Blue' }));
+  await check(() => t.ok(R.deleteEntry, { id }));
+  const tick = () => t.ok(R.setStatus, { id, accountId: account, value: 'cleared' });
+  await check(tick);
+  await tick();
+  await check(() => t.ok(R.finishReconcile,
+    { accountId: account, statementDate: '2026-02-28', endingBalanceCents: 99000, ticked: [[id, -1000]] }));
+  const category = () => t.ok(R.addCategory, { name: 'Pens', kind: 'expense' });
+  await check(category);
+  const { id: categoryId } = await category();
+  await check(() => t.ok(R.setMonthBudget, { month: '2026-02', categoryId, cents: 4000 }));
+  const rule = (await t.ok(RC.saveRule, monthly(account))).id;
+  await check(() => accept(t, rule, '2026-03-01'));
+});
+
+test('save ends a step and the next undo stops at the saved register', async () => {
+  const { t, account, d, file } = await saved();
+  await add(t, account, 'Paper');
+  const offered = (await t.status()).undo;
+  await resave(t);
+  const baseline = await t.text();
+  assert.equal(d.backend.dump().undo, undefined);
+  assert.equal((await t.saving.undoLast(offered.at)).code, 'saved');
+  assert.equal(await t.text(), baseline);
+  await add(t, account, 'Ink');
+  assert.ok((await t.store.undo((await t.store.undoInfo()).id)).ok);
+  assert.equal(await t.text(), baseline);
+  assert.equal((await t.store.applyMerge(await t.store.previewMerge(file.text))).written, false);
+});
+
+test('stale offers, failed writes, refusals and background changes cannot reverse another edit', async () => {
+  const { t, account, d } = await started();
+  const other = d.tab();
+  const first = await t.store.undoInfo();
+  const { id } = await add(other, account, 'Paper');
+  assert.equal((await t.store.undo(first.at)).ok, false);
+  const before = d.backend.dump();
+  assert.equal((await t.ok(R.editEntry, { id, payee: 'Paper' })).written, false);
+  assert.equal((await R.run(t.store, R.deleteEntry, { id: 'absent' })).ok, false);
+  d.backend.failWrites = true;
+  await assert.rejects(add(t, account, 'Ink'), /write failed/);
+  d.backend.failWrites = false;
+  assert.deepEqual(d.backend.dump(), before);
+  await t.store.change(data => R.editEntry(data, { id, memo: 'Later' }, now()).data);
+  assert.deepEqual(d.backend.dump().undo, before.undo);
+  assert.equal((await t.store.undo()).code, 'changed');
+  assert.equal((await t.data()).entries[0].memo, 'Later');
+});
+
+test('incomplete step records cannot clear the device and old file records restore device values', async () => {
+  const { d } = await started();
+  const { data, undo } = d.backend.dump();
+  for (const broken of [{ ...undo, before: undefined }, { ...undo, after: undefined }]) {
+    const backend = memoryBackend({ data, undo: broken });
+    const store = openStore({ manifest: S.manifest, backend });
+    assert.equal((await store.undo()).ok, false);
+    assert.equal(backend.dump().data, data);
+  }
+  const backend = memoryBackend({ data, undo: { kind: 'replace', at: now().toISOString(), before: undo.before,
+    after: data, was: { 'device:example': 'old' } }, preUpgrade: 'original', beforeRepair: 'short' });
+  const store = openStore({ manifest: S.manifest, backend });
+  assert.ok((await store.undo((await store.undoInfo()).at)).ok);
+  assert.deepEqual(backend.dump(), { data: undo.before, 'device:example': 'old', preUpgrade: 'original', beforeRepair: 'short' });
+});
+
+test('undo keeps upgrade and repair originals and reloads the original text', async () => {
+  const { t } = await started();
+  const data = await t.data();
+  for (const key of ['preUpgrade', 'beforeRepair']) {
+    const original = structuredClone(data);
+    if (key === 'preUpgrade') original.schemaVersion = 3;
+    delete original.paychecks;
+    const raw = JSON.stringify(original);
+    const backend = memoryBackend({ data: raw });
+    const store = openStore({ manifest: S.manifest, backend });
+    const category = () => R.run(store, R.addCategory, { kind: 'expense', name: 'Paper' }, now());
+    assert.ok((await category()).ok);
+    assert.ok((await store.undo()).ok);
+    assert.equal(backend.dump()[key], raw);
+    assert.equal(backend.dump().data, raw);
+    assert.equal((await store.load()).data.categories.length, data.categories.length);
+    assert.ok((await category()).ok);
+    assert.equal(backend.dump().undo.before, raw);
+  }
+});

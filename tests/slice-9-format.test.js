@@ -111,7 +111,7 @@ test('a version 1 file without a list of covers gains an empty one', () => {
 });
 
 test('the schema version and the shape of the data are pinned together', () => {
-  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest), S.KIT_VERSION], [4, '4d9b67417d01d59c', '0.8.0']);
+  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest), S.KIT_VERSION], [4, '4d9b67417d01d59c', '0.9.0']);
 });
 
 // ---------------------------------------------------------------- a register

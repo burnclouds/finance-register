@@ -483,14 +483,14 @@ test('after an undone merge of a newer version the file is said to hold it, with
   assert.deepEqual((await listed(t)).lines.map(l => [l.kind, l.id]), [['file', id]]);
 });
 
-test('Quick Save names its merge, and the undo is gone once the data has changed', async () => {
+test('Quick Save names its merge and the next entry replaces that undo', async () => {
   const { t, account, file } = await saved();
   file.text = edited(file.text, data => data.entries.push(entry(account, 'There', 'e-there')));
   done(await review(await t.saving.quickSave()).confirm());
   const { undo: offered } = await t.status();
   assert.equal(offered.label, 'Undo the Quick Save merge');
   await add(t, account, 'More');
-  assert.equal((await t.status()).undo, null);
+  assert.equal((await t.status()).undo.label, 'Undo the last change');
   const result = await t.saving.undoLast(offered.at);
   assert.equal(result.ok, false);
   assert.deepEqual(payees(await t.data()), ['More', 'There']);

@@ -35,7 +35,7 @@ export async function run(store, command, input, now = new Date()) {
       result = refused('invalid', error.message);
     }
     return result.ok ? result.data : null;
-  });
+  }, { undo: {} });
   if (!saved.ok) return saved;
   if (!result.ok) return result;
   return { ...result, written: saved.written, warnings: saved.warnings ?? [] };
