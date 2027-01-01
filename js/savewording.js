@@ -663,7 +663,9 @@ export function undoQuestion(listed, line) {
   return out;
 }
 
-export const undoFileLines = (label, clears = false) => [`${label}?`, clears
+export const undoFileLines = (label, clears = false) => [`${label}?`, label === 'Undo the last change'
+  ? 'This restores the register on this device to just before your last change. No file is changed.'
+  : clears
   ? 'This device goes back to having no register. Everything this app keeps in this browser for it goes, anything '
     + 'half typed included, in this tab or another. No file is changed.'
   : 'The data on this device goes back to how it was just before. What that brought in is taken out of the register '
