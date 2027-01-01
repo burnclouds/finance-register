@@ -103,6 +103,9 @@ test('register: date then row order, running balance, all balances in one pass',
   const view = V.registerView(data, s.checking);
   assert.deepEqual(view.rows.map(r => r.id), [early, second, paid, late]);
   assert.deepEqual(view.rows.map(r => r.runningCents), [99800, 99500, 69500, 69400]);
+  const zero = { ...data, entries: data.entries.map(entry => entry.id === early
+    ? { ...entry, amountCents: 0, splits: [] } : entry) };
+  assert.equal(V.registerView(zero, s.checking).rows.find(row => row.id === early).uncategorised, true);
   assert.equal(view.rows[2].payee, 'Example Loan');
   const other = V.registerView(data, s.loan);
   assert.equal(other.rows[0].amountCents, 28800);

@@ -225,6 +225,7 @@ test('the entry form says when the date is before the account was opened, and st
   click(t.root.querySelector('button.new-entry') ?? t.button('New entry'));
   await until(() => dialogNamed('New entry'));
   const form = dialogNamed('New entry').querySelector('form');
+  assert.match(form.textContent, /Pick or add a category. Choose New… to add one/);
   const note = () => form.querySelector('.opening-note').textContent;
   const account = form.querySelector('[name=accountId]');
   account.value = (await t.data()).accounts[0].id;

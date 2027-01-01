@@ -201,9 +201,11 @@ export function startApp({ root, store, env, folder, save = download }) {
     const wide = env.matchMedia?.('(min-width: 900px)');
     const screenKey = () => {
       if (env.location.hash === '' && wide?.matches) return '#budget';
+      if (/^#setup\/\d{4}\/budget$/.test(env.location.hash)) return '#setup';
       return ['#budget', '#history', '#recurring', '#import', '#setup', '#match', '#payees', '#paychecks', '#categories'].includes(env.location.hash) || env.location.hash.startsWith('#r/')
       ? env.location.hash : accountId();
     };
+    const keeping = keepingNotice(env.navigator?.storage, store, data.fileId);
     const mine = app = {
       store,
       fileId: data.fileId,
@@ -245,7 +247,7 @@ export function startApp({ root, store, env, folder, save = download }) {
       // A dated copy of what is stored now. It changes nothing about saving.
       saveCopy: () => saving.saveCopy(),
       // The floating button on the Budget screen.
-      addLine: () => current?.addLine?.(),
+      addLine: () => (current?.addLine ? current : budgetScreen(mine)).addLine(),
       // The paycheck window: an ID to change one, nothing for a new one.
       openPaycheck: id => paycheckDialog(mine, { id }),
       // The month the budget screen is asked to show.
@@ -371,13 +373,15 @@ export function startApp({ root, store, env, folder, save = download }) {
       if (env.location.hash === '') mine.refresh();
     }
     wide?.addEventListener?.('change', layoutChanged);
-    env.onhashchange = () => mine.refresh();
+    env.onhashchange = () => {
+      held.get('#setup')?.left?.();
+      mine.refresh();
+    };
 
     const repairs = (loaded.warnings ?? []).filter(w => !notRecordedThen(w)).map(w => (w.type === 'missingCollection'
       ? `The stored data was missing its list of ${w.collection}; it reads as empty.` : w.message ?? w.type));
-    const keeping = keepingNotice(env.navigator?.storage);
     const { buttons, bar } = ui.controls(calculatorsButton(mine));
-    root.replaceChildren(head(buttons), update, bar, keeping, marks, ui.said, failed.node, mine.entry.button, main);
+    root.replaceChildren(head(buttons), update, bar, keeping.node, marks, ui.said, failed.node, mine.entry.button, main);
     tell(repairs);
     mine.refresh();
     return ui.start();

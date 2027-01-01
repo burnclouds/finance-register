@@ -1,0 +1,2 @@
+2027-01-01 — Added the monthly No category shortcut and register range selection, updated manuals, rebuilt help and stamped the worker. First matching account opens. Touch keeps individual ticks. Budget screens, bulk category screens, slice-2 and slice-3a2 passed (4 files). Full suite skipped per scope. Browser check pending independent review. No open decisions.
+Codex usage, 2027-01-01 02:04 EST: missing reading, windows and resets unavailable.

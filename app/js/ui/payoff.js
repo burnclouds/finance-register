@@ -23,7 +23,9 @@ export function payoffPage(app, tableNodes, emergency) {
   const state = app.calculators;
   const saved = state.get('payoff');
   const debts = [];
-  const accounts = accountList(app.data());
+  const data = app.data();
+  const accounts = accountList(data);
+  const rates = new Map(data.accounts.map(a => [a.id, a.aprBps]));
   const cash = GROUPS.find(group => group.id === 'cash');
   const funds = accounts.filter(a => cash.types.includes(a.type))
     .reduce((sum, a) => sum + BigInt(a.balanceCents), 0n);
@@ -31,7 +33,9 @@ export function payoffPage(app, tableNodes, emergency) {
   for (const a of accounts) {
     if (!['credit', 'loan'].includes(a.type) || a.balanceCents >= 0) continue;
     const prior = saved.debts?.find(row => row.id === a.id);
-    debts.push({ id: a.id, name: a.name, balance: formatCents(-a.balanceCents), ...prior });
+    const apr = rates.get(a.id);
+    const rate = prior?.rate ?? (apr == null ? '' : String(apr / 100));
+    debts.push({ id: a.id, name: a.name, balance: formatCents(-a.balanceCents), ...prior, rate });
   }
   debts.push(...(saved.debts ?? []).filter(row => !row.id));
   const plan = { debts, bonuses: saved.bonuses ?? [], extra: saved.extra ?? '',
@@ -61,10 +65,10 @@ export function payoffPage(app, tableNodes, emergency) {
   }
   function draw() {
     results.replaceChildren();
-    editor.replaceChildren(el('h3', {}, 'Baby Step 1 · Starter fund'),
+    editor.replaceChildren(el('h3', {}, 'Step 1 · Starter fund'),
       edit(plan, 'target', 'Starter fund target'),
       el('p', {}, 'Already saved in open cash accounts: ', Number.isSafeInteger(total) ? formatCents(total) : 'Total too large'),
-      el('h3', {}, 'Baby Step 2 · Debt payoff'),
+      el('h3', {}, 'Step 2 · Debt payoff'),
       el('p', {}, 'Clear the check mark beside your mortgage to leave it out.'),
       ...debts.map(row => {
       const include = el('input', { type: 'checkbox' });
@@ -91,11 +95,15 @@ export function payoffPage(app, tableNodes, emergency) {
       plan.bonuses.push({});
       draw();
     }), el('h3', {}, 'Retirement pause'),
-    el('p', {}, 'Ramsey suggests pausing contributions during Step 2. Enter monthly amounts from your pay record to see the cost.'),
+    el('p', {}, 'Enter monthly amounts from your pay record to see how a pause would affect your employer match.'),
     el('div', { class: 'pay-fields' }, edit(plan, 'contribution', 'Your monthly retirement contribution'),
       edit(plan, 'match', 'Monthly employer match')));
   }
   function compare() {
+    const now = new Date();
+    const calendar = month => new Date(now.getFullYear(), now.getMonth() + month, 1)
+      .toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    const when = month => calendar(month) + ' (month ' + month + ')';
     results.replaceChildren();
     try {
       const selected = debts.filter(row => !row.omit);
@@ -123,7 +131,7 @@ export function payoffPage(app, tableNodes, emergency) {
       function card(title, result, planned = true) {
         const node = el('section', {}, el('h3', {}, title));
         if (planned && delay !== null) {
-          node.append(el('p', {}, 'Starter fund delay: ' + delay + ' months. Debt plan starts in month ' + (delay + 1) + '.'));
+          node.append(el('p', {}, 'Starter fund delay: ' + delay + ' months. Debt plan starts in ' + when(delay + 1) + '.'));
         }
         if (result.reason) {
           node.append(el('p', {}, [names[result.index], result.reason].filter(Boolean).join(': ')));
@@ -136,33 +144,33 @@ export function payoffPage(app, tableNodes, emergency) {
             title: 'Payments', columns: ['Month', 'Paid', 'Interest', 'Still owed'], count: rows.length,
             cells: i => {
               const row = rows[i];
-              return [String(row.month), ...[row.paid, row.charges, row.balance].map(formatCents)];
+              return [when(row.month), ...[row.paid, row.charges, row.balance].map(formatCents)];
             },
           }));
         });
-        node.append(el('strong', {}, 'Debt-free in month ' + rows.at(-1).month),
+        node.append(el('strong', {}, 'Debt-free in ' + when(rows.at(-1).month)),
           ...planned ? [el('p', {}, 'If you pause your monthly contribution of ', formatCents(contribution),
             ' for the ' + rows.length + ' months of debt payments, you lose ', formatCents(lostMatch(match, rows.length)),
             ' in employer match.')] : [],
           el('p', {}, 'Interest ', formatCents(interest)),
           el('p', {}, 'Interest saved vs minimums ', base.reason ? 'unavailable' : formatCents(base.interest - interest)),
-          el('ol', {}, rows.map(row => row.finished.map(i => el('li', {}, names[i], ' · month ' + row.month)))),
+          el('ol', {}, rows.map(row => row.finished.map(i => el('li', {}, names[i], ' · ' + when(row.month))))),
           schedule);
         return node;
       }
       const snow = payoff(values, 'snowball', extra, bonuses, delay);
       const avalanche = payoff(values, 'avalanche', extra, bonuses, delay);
       results.append(el('p', {}, shortfall ? 'Starter fund shortfall: ' + formatCents(shortfall)
-        + (delay === null ? '.' : '. Fund full in month ' + delay + '.') : 'Starter fund: met'));
+        + (delay === null ? '.' : '. Fund full in ' + when(delay) + '.') : 'Starter fund: met'));
       if (!snow.reason && !avalanche.reason) {
         const opening = values.reduce((sum, debt) => sum + debt.balance, 0);
         if (!Number.isSafeInteger(opening)) throw Error('Opening debt total is too large to chart safely.');
-        results.append(balanceChart(payoffSeries(snow.rows, avalanche.rows, opening)));
+        results.append(balanceChart(payoffSeries(snow.rows, avalanche.rows, opening), when));
       }
       results.append(
       el('div', { class: 'pay-pair' },
-        card('Snowball', snow),
-        card('Avalanche', avalanche)),
+        card('Snowball (smallest balance first)', snow),
+        card('Avalanche (highest rate first)', avalanche)),
       card('Minimum payments only', base, false));
     } catch (error) {
       results.textContent = error.message;
@@ -171,12 +179,12 @@ export function payoffPage(app, tableNodes, emergency) {
   draw();
   return el('div', {},
     el('p', {}, 'Entries stay on this device. Comparing plans makes no register entries. Real card minimums usually change with the balance. Here they stay fixed.'),
-    editor, el('p', {}, 'The monthly extra fills the starter fund first. Debt payments and interest start the following month. Count one-time payments from the first debt payment. Snowball targets the smallest balance, avalanche the highest APR. Both reuse freed payments immediately. Minimums only excludes extras and rollover.'),
+    editor, el('p', {}, 'The monthly extra fills the starter fund first. Debt payments and interest start the following month. Count one-time payments from the first debt payment. Compare two plans: smallest balance first and highest rate first. Both reuse freed payments immediately. Minimums only excludes extras and rollover.'),
+    el('p', { class: 'note' }, 'Changing a value clears the results. Press Compare plans again.'),
     button('Compare plans', compare, { class: 'button primary' }), results,
     el('h3', {}, 'Steps some people follow'),
-    el('p', {}, 'Dave Ramsey popularised the debt snowball. His Baby Steps are described here for reference.'),
     el('ol', {}, el('li', {}, 'Set aside a starter emergency fund. ', button('Emergency savings calculator', emergency)),
-      ['Use the snowball to clear debts except your home.', 'Save 3 to 6 months of expenses.',
+      ['Clear debts except your home.', 'Save 3 to 6 months of expenses.',
         'Save for retirement.', 'Plan for children’s education.', 'Pay off your home.', 'Build wealth and give.']
         .map(step => el('li', {}, step))));
 }
@@ -188,11 +196,11 @@ function svgNode(tag, attributes, label) {
   return node;
 }
 
-function balanceChart(series) {
+function balanceChart(series, when) {
   const [snow] = series;
   const ends = series.map(points => points.at(-1).month);
   const months = Math.max(...ends);
-  const summary = `Total owed by month. Snowball is debt-free in month ${ends[0]}. Avalanche in month ${ends[1]}.`;
+  const summary = `Total owed by month. Snowball is debt-free in ${when(ends[0])}. Avalanche in ${when(ends[1])}.`;
   const svg = svgNode('svg', { role: 'img', 'aria-label': summary, width: '100%',
     style: 'font-size: 12px' });
   // Four equal steps in whole dollars, using the next 1, 2 or 5 times a power of ten.
@@ -214,7 +222,7 @@ function balanceChart(series) {
   }
   // Stagger annual ticks across rows on long schedules.
   const lanes = Math.ceil(36 / (x(12) - left));
-  svg.setAttribute('viewBox', `0 0 320 ${150 + 14 * lanes}`);
+  svg.setAttribute('viewBox', `0 0 440 ${150 + 14 * lanes}`);
   for (let month = 12; month <= months; month += 12) {
     label(x(month), 155 + 14 * ((month / 12) % lanes), String(month), 'end');
   }
@@ -224,14 +232,14 @@ function balanceChart(series) {
       'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', ...(index ? { 'stroke-dasharray': '6 4' } : {}) }));
     const end = ends[index];
     const name = index ? 'Avalanche' : 'Snowball';
-    label(right + 6, y(points.at(-1).owed) + (index ? 9 : -9), name + ' · month ' + end,
+    label(right + 6, y(points.at(-1).owed) + (index ? 9 : -9), name + ' · ' + when(end),
       'start', 'var(--ink)');
   });
   // Both plans share a month target. A finished plan has no further balance points.
   for (let month = 0; month <= months; month++) {
     const rect = svgNode('rect', { x: x(month) - 12, y: 0, width: 24, height: 141, fill: 'transparent' });
     const amounts = series.map(points => points[month] ? formatCents(points[month].owed) : 'paid off');
-    rect.append(svgNode('title', {}, `Month ${month}: Snowball ${amounts[0]}, Avalanche ${amounts[1]}`));
+    rect.append(svgNode('title', {}, `${when(month)}: Snowball ${amounts[0]}, Avalanche ${amounts[1]}`));
     svg.append(rect);
   }
   return el('figure', { style: 'margin: 0; max-width: min(36rem, 576px)' }, svg, el('figcaption', {}, summary));

@@ -8,7 +8,6 @@ import { addOtherHalf, applyPairs, joinOtherHalf, unmarkTransfer } from '../setu
 import { transferBoard } from '../transfers.js';
 import { accountList } from '../view.js';
 import { balanceText, droppedLines, money } from '../wording.js';
-import { setCategoryDialog } from './bulkcategory.js';
 import { button, dialog, el, field, input, select } from './dom.js';
 import { matchCards } from './matchboard.js';
 import { notTransferList, removeNotTransfer } from '../nottransfers.js';
@@ -425,12 +424,6 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
           batch.disabled = !selected.size;
           batch.textContent = `Not transfers this time (${selected.size})`;
         },
-        categorise: async id => {
-          dismiss([id]);
-          const message = await setCategoryDialog(app, [id]);
-          if (message) say(message);
-          redraw();
-        },
       },
       limits,
       redraw,
@@ -449,7 +442,8 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
       ...mergedPart(),
       ...doublesPart(data),
       nothing ? el('p', {}, year === undefined ? 'Nothing left to match.' : `Nothing left to match in ${year}.`)
-        : el('p', { class: 'match-counts' }, `${counts.likely} likely, ${counts.check} to check, ${counts.unmatched} unmatched.`),
+        : el('p', { class: 'match-counts' }, `${plural(counts.likely, 'likely transfer')}. `
+          + `${counts.check ? plural(counts.check, 'transfer') : 'No transfers'} to check. ${plural(counts.unmatched, 'unmatched transfer')}.`),
       data.cards.length > 0 && el('div', { class: 'actions' }, all),
       feedback,
       ...drawn.cards,
@@ -465,6 +459,10 @@ export function transferMatching(app, { held, keep, write, redraw, say, fail, un
   }
   // For a card payment on the categories step.
   parts.mark = makeTransfers;
+  parts.transferIds = year => {
+    const { cards, loose } = found(year);
+    return new Set([...cards.flatMap(card => [card.a, card.b]), ...loose.map(one => one.id)]);
+  };
   return parts;
 }
 

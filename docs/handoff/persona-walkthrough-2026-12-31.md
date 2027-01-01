@@ -34,9 +34,9 @@
 - The setup nav takes three rows at 390 px. Acceptable, but worth a look with the step numbering fix.
 
 ## Import layouts (invented files, real shapes)
-- All four layouts imported: Bank A CSV, Credit Union B CSV with a preamble above the header, Cash App CSV with "$" amounts, and Credit Union B-style OFX.
+- All four layouts imported: a bank CSV, a credit union CSV with a preamble above the header, a payment app CSV with "$" amounts, and a credit union-style OFX.
 - Re-importing the same OFX added nothing.
-- Open question: a CSV row matching an OFX row from the same account was added, not matched, and no possible duplicate was reported. Needs a check with the Credit Union B CSV and OFX that are both in the exports folder.
+- Open question: a CSV row matching an OFX row from the same account was added, not matched, and no possible duplicate was reported. Needs a check with the a credit union CSV and OFX that are both in the exports folder.
 
 ## Not covered
 - Undo after reconciliation reports "nothing to undo".

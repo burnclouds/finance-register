@@ -56,7 +56,7 @@ A skip is not listed among unsaved changes, but the file still needs saving.
 
 - Changing the payee, amount, account or category affects what has not been accepted yet.
 - To change the schedule, first accept or skip what is due. The new schedule applies from today (or after the last one already dealt with), or a later date you give. Giving a later date is a change even if nothing else differs, so it can be used to pause a rule. While a rule is paused, the window shows the date it resumes; empty the box to resume it now. Past dates are never created again. Upcoming dates of the old schedule are replaced. If some old upcoming dates fall before the new schedule starts (because of a later date, or because a date after them is already dealt with), they are listed and you are asked first.
-- **Remove** keeps the entries already added.
+- **Delete rule** keeps the entries already added.
 
 ## Two devices
 

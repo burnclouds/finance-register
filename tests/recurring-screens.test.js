@@ -107,6 +107,7 @@ test('a rule is added in the window, and removed', async () => {
   assert.deepEqual([rule.template.payee, rule.template.amountCents, rule.pattern.frequency, rule.pattern.anchorDate],
     ['Invented Power Co', -4000, 'monthlyDate', today()]);
   assert.equal(headings(s)[0], 'Due (1)');
+  assert.equal(action(s, 'remove-rule').textContent, 'Delete rule');
   click(action(s, 'remove-rule'));
   await settle();
   assert.match(box().textContent, /1 due and not yet accepted/);

@@ -344,7 +344,9 @@ export function entryForm(app, {
         },
       });
       single = { box };
-      categorySlot.replaceChildren(box.node, button('Split', () => {
+      const hint = !categoryLabels(app.data()).size
+        && el('p', { class: 'note' }, 'Pick or add a category. Choose New… to add one.');
+      categorySlot.replaceChildren(box.node, ...(hint ? [hint] : []), button('Split', () => {
         form.splits = [
           { ...blankSplit(), categoryId: form.categoryId, categoryText: form.categoryText }, blankSplit(),
         ];

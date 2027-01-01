@@ -1,5 +1,6 @@
 // What the screens show, read from the data. Nothing here writes.
 
+import { countedParts, readingOf } from './budget.js';
 import { isBudgetTransfer, movedWords } from './budgettransfer.js';
 import { effectiveMark, liveIds } from '../kit/merge.js';
 import { compare } from '../kit/records.js';
@@ -7,10 +8,10 @@ import { formatSats, valueCents } from './btc.js';
 import { formatCents } from './money.js';
 import {
   INVESTMENT_TYPES, closedFigure, doubleCounted, duplicateBankIds, entriesBeforeOpening, manifest, missingReferences,
-  satsOn,
+  balanceOnly, satsOn,
 } from './schema.js';
 import { namer } from './payeenames.js';
-import { paycheckProblems } from './paychecks.js';
+import { paycheckIndex, paycheckProblems } from './paychecks.js';
 
 const liveOf = (data, name, live) => (data[name] ?? []).filter(r => live.get(name).has(r.id));
 const exact = sum => (Number.isSafeInteger(Number(sum)) ? Number(sum) : null);
@@ -112,7 +113,7 @@ export function investmentFigures(data, accountId, year) {
 
 // The groups of the accounts list. A total leaves out what cannot be told, and says which.
 export const GROUPS = [
-  { id: 'cash', title: 'Cash', types: ['checking', 'savings', 'cash', 'wallet'] },
+  { id: 'cash', title: 'Bank accounts', types: ['checking', 'savings', 'cash', 'wallet'] },
   // Apart from cash: it is for medical bills.
   { id: 'health', title: 'Health accounts', types: ['hsa', 'fsa'] },
   { id: 'debts', title: 'Debts', types: ['credit', 'loan'] },
@@ -201,6 +202,7 @@ export function registerView(data, accountId) {
   const names = new Map((data.accounts ?? []).map(a => [a.id, a.name]));
   const labels = categoryLabels(data);
   const goesBy = namer(data, live);
+  const linked = readingOf(data) === 'gross' ? paycheckIndex(data, live).linked : null;
   const payDates = new Map(liveOf(data, 'paychecks', live).map(p => [p.id, p.date]));
   const rows = [];
   for (const record of liveOf(data, 'entries', live)) {
@@ -223,6 +225,10 @@ export function registerView(data, accountId) {
         ...(!transfer && record.payee && goesBy(record.payee) !== record.payee && { named: goesBy(record.payee) }),
         memo: record.memo ?? '',
         amountCents,
+        uncategorised: (!transfer || side === 'to') && !linked?.has(record.id)
+          && (countedParts(record).some(part => part.categoryId === null)
+            || (!transfer && !balanceOnly(record) && !isBudgetTransfer(record) && record.amountCents === 0
+              && !splits.some(split => split.categoryId))),
         otherAccountId,
         splits,
         categoryId,
@@ -274,10 +280,12 @@ function family(data, categoryId) {
 }
 
 // Rows of `registerView` that pass the filters: {rows, shown, total}. Running balances stay those of the whole account.
+export const NO_CATEGORY = ':none';
+
 export function filterRows(data, rows, filters = {}) {
   const { text = '', categoryId = '', status = '', dateFrom = '', dateTo = '' } = filters;
   const wanted = text.trim().toLowerCase();
-  const wantedCategories = categoryId ? family(data, categoryId) : null;
+  const wantedCategories = categoryId && categoryId !== NO_CATEGORY ? family(data, categoryId) : null;
   const labels = categoryLabels(data);
   const words = row => [
     row.payee, row.named ?? '', row.memo, row.category, labels.get(row.chargeCategoryId) ?? '', formatCents(row.amountCents),
@@ -287,6 +295,7 @@ export function filterRows(data, rows, filters = {}) {
   const passed = rows.filter(row => (!status || row.status === status)
     && (!dateFrom || row.date >= dateFrom)
     && (!dateTo || row.date <= dateTo)
+    && (categoryId !== NO_CATEGORY || row.uncategorised)
     && (!wantedCategories || row.splits.some(s => wantedCategories.has(s.categoryId))
       || wantedCategories.has(row.chargeCategoryId))
     && (!wanted || words(row).some(word => word.toLowerCase().includes(wanted))));

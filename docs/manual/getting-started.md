@@ -28,7 +28,7 @@ More under [Accounts](register.md#accounts).
 To move money between your own accounts, such as at a cash machine, see [Transfers](transfers.md).
 
 ## How to make a budget
-Press **Budget**. **+ New budget line** adds a category with an amount. If you have a year of bank files, **Set up a budget** builds one from them: see [Setting up a budget](budget-setup.md).
+Press **Budget**. **+ Add entry** then **New budget line** adds a category with an amount. If you have a year of bank files, **Set up a budget** builds one from them: see [Setting up a budget](budget-setup.md).
 
 ## How to keep your entries safe
 Press **Quick Save**, and do it again whenever the button is yellow. See [Saving](register.md#saving).

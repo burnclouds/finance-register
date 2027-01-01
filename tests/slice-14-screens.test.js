@@ -254,7 +254,7 @@ test('the accounts list groups cash, debts and investments, and says what it lea
     { name: 'B', type: 'bitcoin', openingSats: 100000000 },
   ] });
   const text = s.root.querySelector('.accounts').textContent;
-  assert.match(text, /Cash\$50\.00/);
+  assert.match(text, /Bank accounts\$50\.00/);
   assert.match(text, /DebtsOwed \$7\.00/);
   assert.match(text, /Retirement and investments\$1,000\.00/);
   assert.match(text, /Not counted, value unknown: B\./);
@@ -329,7 +329,7 @@ test('the payment-app import with Bitcoin sent: a quantity-only record on the ne
     '"$0.50"', `"${net}"`, 'BTC', '"$100,000.00"', qty, 'COMPLETE', '', '', 'Your Cash'].join(',');
   await giveFile([header, line('2026-01-09', 'b1', 'Bitcoin Buy', 'USD', '-$100.00', '0.00100000'),
     line('2026-01-10', 'b2', 'Bitcoin Withdrawal', 'BTC', '-0.00040000', '0.00040000')].join('\n'), 'app.csv');
-  await institution('Cash App');
+  await institution('Payment App');
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   type(named('bitcoinQuantity'), '0');
@@ -433,7 +433,7 @@ test('import preview: a Bitcoin row says the quantity after it', async () => {
   const header = APP_CSV.split('\n')[0];
   await giveFile([header, '2026-01-09 10:00:00 EST,b1,Bitcoin Buy,USD,"-$100.00",$0,"-$100.00",BTC,"$100,000.00",0.00100000,COMPLETE,,,Your Cash',
     '2026-01-10 10:00:00 EST,b2,Bitcoin Withdrawal,BTC,"-0.0004",$0,"-0.0004",BTC,,0.00040000,COMPLETE,,,Your Cash'].join('\n'), 'a.csv');
-  await institution('Cash App');
+  await institution('Payment App');
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   assert.deepEqual(afters(s.root), ['Balance after: $400.00', '']);
@@ -539,12 +539,12 @@ test('import preview: an amount the import changes on a matched entry is in the 
 
 test('import preview: an existing Bitcoin account on the other side, asked about, in satoshis', async () => {
   const s = await page({ accounts: [{
-    name: 'Cash App - Bitcoin', type: 'bitcoin', id: 'b1', openingSats: 500000, openingDate: '2026-06-01', balanceDate: '2026-06-01',
+    name: 'Payment App - Bitcoin', type: 'bitcoin', id: 'b1', openingSats: 500000, openingDate: '2026-06-01', balanceDate: '2026-06-01',
   }] });
   await s.go('#import');
   const header = APP_CSV.split('\n')[0];
   await giveFile([header, '2026-01-09 10:00:00 EST,b1,Bitcoin Buy,USD,"-$100.00",$0,"-$100.00",BTC,"$100,000.00",0.00100000,COMPLETE,,,Your Cash'].join('\n'), 'a.csv');
-  await institution('Cash App');
+  await institution('Payment App');
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   // Its balance was typed, so "already in it" is chosen; saying no adds on top.

@@ -141,10 +141,11 @@ export function reconcileScreen(app, accountId) {
     const { account } = view;
     head.replaceChildren(el('a', { href: `#a/${accountId}`, class: 'back' }, '‹ Register'),
       el('div', { class: 'title' }, el('h2', {}, `Reconcile ${account.name}`)));
-    parts.draw(coin() ? 'Bitcoin the statement shows' : owed() ? 'Amount owed the bank shows' : 'Balance the bank shows',
+    const wrongDate = badDate(date.value);
+    const suffix = wrongDate ? '' : ' on ' + date.value;
+    parts.draw(coin() ? 'Bitcoin the statement shows' : owed() ? 'Amount owed the bank shows' : 'Balance the bank shows' + suffix,
       { coin: coin() });
     amountProblem.textContent = problem;
-    const wrongDate = badDate(date.value);
     const difference = view.differenceCents;
     const figure = (name, text) => el('div', { class: 'figure' }, el('dt', {}, name), el('dd', {}, text));
     totals.replaceChildren(
@@ -158,7 +159,9 @@ export function reconcileScreen(app, accountId) {
     const through = !wrongDate && button(`Tick all through ${date.value}`, tickAll,
       { class: 'button', 'data-action': 'tick-through' });
     if (through) through.disabled = !commands.throughDate(view, date.value).length;
-    actions.replaceChildren(...[done, through,
+    const reason = problem || (cents === null ? 'Type the balance the bank shows.'
+      : wrongDate || (difference === null ? 'Difference unavailable.' : 'The difference is not zero.'));
+    actions.replaceChildren(...[done, done.disabled && el('span', { class: 'note' }, reason), through,
       !blocked && difference !== 0 && account.status !== 'closed'
         && button('Add adjustment…', () => adjust(difference), { class: 'button', 'data-action': 'adjust' }),
     ].filter(Boolean));

@@ -15,7 +15,7 @@ import { unsavedDialog } from './unsaved.js';
 
 // `reload()` shows the data as stored now, on whichever screen it calls for. `data()` gives it, or null. `left()` builds
 // the screens afresh, the register on them having gone. `download` hands a file to the browser.
-export function createSaveUI({ saving, env, reload, data, left, download, importFile, version }) {
+export function createSaveUI({ saving, env, reload, data, left, download, importFile, version, onStatus }) {
   // What the last open or save has to say. It outlasts the screens being built again.
   const said = el('div', { class: 'warnings said', role: 'status', hidden: true });
   // An action that goes with what is said, such as after a refusal.
@@ -286,6 +286,7 @@ export function createSaveUI({ saving, env, reload, data, left, download, import
   }
 
   function draw(status) {
+    onStatus?.(status);
     const { save, menu, line, chip, count, download, got, merge } = header;
     save.setAttribute('class', `button save ${status.colour}${status.outline ? ' outline' : ''}`);
     if (status.colour === 'yellow' && status.unsaved) save.setAttribute('data-count', status.unsaved);

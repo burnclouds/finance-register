@@ -3,6 +3,7 @@
 import {
   budgetOverrides, budgetView, categoryYear, coverSources, coversOf, readingOf, savedView, shiftMonth, yearReview,
 } from '../budget.js';
+import { NO_CATEGORY, accountList, filterRows, registerView } from '../view.js';
 import { budgetYearCsv, monthlyCsv } from '../csv.js';
 import { today } from '../draft.js';
 import { plain } from '../forms.js';
@@ -309,148 +310,6 @@ async function grossOffer(app) {
   });
 }
 
-// What setting next year's amount would use, for a choice that is one yearly figure: {cents} or {reason}.
-function chosen(row, choice) {
-  if (choice.how === 'actual') return { cents: row.line.spentCents };
-  const read = readBox({ value: choice.typed });
-  return read.reason || read.cents === null ? { reason: read.reason ?? 'Enter an amount.' } : read;
-}
-const usable = cents => Number.isSafeInteger(cents) && cents >= 0;
-
-// "Food: $1.00 → $2.00, …" for a yearly amount.
-function yearlyText(label, was, wasRemainder, cents, remainderMonth) {
-  const shares = splitAnnualCents(cents, remainderMonth);
-  const usual = shares[remainderMonth % 12];
-  return `${label}: ${was === null ? NOT_SET : money(was)} → ${money(cents)}${
-    was === cents && wasRemainder === remainderMonth ? ' (no change)' : ''}, ${money(usual)} a month${shares[remainderMonth - 1] === usual ? ''
-    : `, ${money(shares[remainderMonth - 1])} in ${MONTHS[remainderMonth - 1]}`}`;
-}
-
-// The lines of one item, as it would be written with `clear`.
-function itemLines(label, year, item, clear) {
-  const { cents, remainderMonth, months, annualCents, annualRemainder, overrides } = item;
-  const lines = [];
-  if (cents !== null) lines.push(yearlyText(label, annualCents, annualRemainder, cents, remainderMonth));
-  else if (annualCents !== null) {
-    lines.push(`${label}: the yearly ${money(annualCents)} ${clear ? 'is removed'
-      : 'stays, and applies to the months with no amount of their own'}`);
-  }
-  const there = new Map(overrides.map(one => [one.month, one.cents]));
-  const copied = new Map(months.map(one => [`${year}-${one.mm}`, one.cents]));
-  for (const month of [...new Set([...there.keys(), ...copied.keys()])].sort()) {
-    const was = there.get(month);
-    const to = copied.get(month);
-    const name = `${label}, ${monthName(month)}`;
-    if (was === undefined) lines.push(`${name}: ${NOT_SET} → ${money(to)}`);
-    else if (!clear) lines.push(`${name}: ${money(was)} stays${to === undefined ? '' : ` (last year’s is ${money(to)})`}`);
-    else if (to === undefined) lines.push(`${name}: ${money(was)} is removed`);
-    else lines.push(`${name}: ${money(was)} → ${money(to)}${was === to ? ' (no change)' : ''}`);
-  }
-  if (cents === null && months.length < 12) lines.push(`${label}: months not listed are not given an amount.`);
-  return lines;
-}
-
-// Lists what would change, and writes it only when told to. True once written.
-async function writeYear(app, year, picks) {
-  const labels = categoryLabels(app.data());
-  const review = yearReview(app.data(), year - 1);
-  const rows = new Map([...review.expense.rows, ...review.income.rows].map(r => [r.id, r]));
-  const items = [];
-  // Months that only the user can decide: {item, mm, label, standing, before, why, how}.
-  const unclear = [];
-  const wrong = [];
-  for (const [categoryId, choice] of picks) {
-    const row = rows.get(categoryId);
-    if (!row || !choice.how) continue;
-    const label = labels.get(categoryId);
-    const { annualCents, months: overrides } = row.next;
-    const annualRemainder = row.next.remainderMonth ?? 1;
-    const item = { categoryId, label, annualCents, annualRemainder, overrides, months: [] };
-    if (choice.how === 'copy') {
-      const { copy } = row;
-      if (copy.shape === null) {
-        wrong.push(`${label}: there is no budget to copy.`);
-        continue;
-      }
-      Object.assign(item, {
-        cents: copy.annualCents, remainderMonth: copy.remainderMonth, months: copy.months,
-      });
-      for (const one of copy.unclear) unclear.push({ ...one, item, label, how: '' });
-    } else {
-      const { cents, reason } = chosen(row, choice);
-      if (reason || !usable(cents)) {
-        wrong.push(`${label}: ${reason ?? 'there is no amount to use.'}`);
-        continue;
-      }
-      Object.assign(item, { cents, remainderMonth: row.next.remainderMonth ?? row.remainderMonth });
-    }
-    items.push(item);
-  }
-  if (wrong.length || !items.length) {
-    await dialog({
-      title: 'Nothing to write yet', action: 'Done',
-      body: wrong.length ? wrong.map(text => el('p', {}, text)) : [el('p', {}, 'Choose an amount for at least one line.')],
-    });
-    return false;
-  }
-
-  let clear = false;
-  // Each item with the unclear months as chosen.
-  const settled = () => items.map(({ label, annualRemainder, ...item }) => ({
-    ...item,
-    months: [...item.months, ...unclear.filter(one => one.item.categoryId === item.categoryId && one.how)
-      .filter(one => one.how !== 'none').map(one => ({ mm: one.mm, cents: one[one.how] }))],
-  }));
-  const list = el('ul', { class: 'overrides' });
-  const draw = () => list.replaceChildren(...settled().flatMap((item, i) => (item.cents === null && !item.months.length
-    ? [`${items[i].label}: nothing to write.`]
-    : itemLines(items[i].label, year, item, clear))).map(text => el('li', {}, text)));
-  const questions = unclear.map((one, i) => {
-    const name = `${one.label}, ${monthName(`${year - 1}-${one.mm}`)}`;
-    const pick = select(`unclear-${i}`, [['', 'Choose…'], ['standing', `As it stands: ${money(one.standing)}`],
-      ...(one.before === null ? [] : [['before', `With the cover taken out: ${money(one.before)}`]]),
-      ['none', one.item.cents === null ? 'No amount for this month' : 'Use the yearly share']], '');
-    pick.addEventListener('change', () => {
-      one.how = pick.value;
-      draw();
-    });
-    return el('div', { class: 'fields' }, el('p', {}, `${name}: ${one.why}.`), field(`Copy for ${name}`, pick));
-  });
-  const choice = (value, text) => {
-    const radio = el('input', { type: 'radio', name: 'overrides', value });
-    radio.checked = value === 'keep';
-    radio.addEventListener('change', () => {
-      clear = value === 'clear';
-      draw();
-    });
-    return el('label', { class: 'check' }, radio, text);
-  };
-  draw();
-  const present = items.some(item => item.overrides.length || (item.cents === null && item.annualCents !== null));
-  return dialog({
-    title: `Budget for ${year}`, action: 'Write these',
-    body: [questions, list,
-      present && [el('p', {}, `${year} already has amounts, listed above.`),
-        choice('keep', 'Keep the month amounts (a yearly amount chosen here still replaces the old one)'),
-        choice('clear', 'Replace them with what is chosen here')]],
-    submit: async say => {
-      if (unclear.some(one => !one.how)) {
-        say('Choose what to copy for each month asked about.');
-        return false;
-      }
-      const writing = settled().filter(item => item.cents !== null || item.months.length);
-      if (!writing.length) return true;
-      const result = await app.gateway.write(commands.setYearBudgets,
-        { year, items: writing.map(item => ({ ...item, clear })) }, 'Setting the budget…');
-      if (!result.ok) {
-        await app.reload();
-        say(app.gateway.refusal(result));
-      }
-      return result.ok;
-    },
-  });
-}
-
 export function budgetScreen(app) {
   let month = today().slice(0, 7);
   let showArchived = false;
@@ -491,18 +350,8 @@ export function budgetScreen(app) {
   };
   // The year under review, or null for the months; and what is chosen for the year after, by category.
   let reviewing = null;
-  const picks = new Map();
   const archivedLabel = el('label', { class: 'check' }, archivedBox, 'Show archived');
-  // True once there is nothing chosen, or the user says to lose it.
-  async function letGo() {
-    if (picks.size && !await dialog({
-      title: 'Discard what you chose for next year?', action: 'Discard it', danger: true,
-    })) return false;
-    picks.clear();
-    return true;
-  }
   const reviewButton = button('Year review', async () => {
-    if (!await letGo()) return;
     if (reviewing === null) {
       await app.reload();
       // The year on show, or early in a year, the one before.
@@ -529,8 +378,6 @@ export function budgetScreen(app) {
       go(by)();
       return;
     }
-    // Asked only where there is something to lose, so that otherwise the year changes at once.
-    if (picks.size && !await letGo()) return;
     reviewing = Math.min(9998, Math.max(1900, reviewing + by));
     refresh();
   }
@@ -578,7 +425,7 @@ export function budgetScreen(app) {
     refocus(key);
   }, { class: 'button small', hidden: true });
   const printButton = button('Print', () => app.print(), { class: 'button small' });
-  const node = el('section', { class: 'budget' },
+  const node = el('section', { class: 'budget budget-page' },
     el('div', { class: 'register-head' }, el('a', { href: '#', class: 'back' }, '‹ Accounts'),
       el('div', { class: 'title' }, el('h2', {}, 'Budget')),
       backButton,
@@ -635,7 +482,8 @@ export function budgetScreen(app) {
       ? [figure('Expected', budgeted(one.budgetedCents)), figure('Received', money(one.spentCents))]
       : [figure('Budgeted', budgeted(one.budgetedCents)), figure('Carried in', money(one.carriedCents)),
         figure('Spent', money(one.spentCents)),
-        figure('Remaining', money(one.remainingCents), one.remainingCents < 0 ? 'over' : '')]));
+        one.budgetedCents === null ? figure('Remaining', 'No amount set')
+          : figure('Remaining', money(one.remainingCents), one.remainingCents < 0 ? 'over' : '')]));
 
   function sourceNote(row) {
     if (row.source === 'year') return `${money(row.annualCents)} a year`;
@@ -726,31 +574,8 @@ export function budgetScreen(app) {
     ...(kind === 'income' ? [] : [figure('Covered by others', money(one.coveredByCents)),
       figure('Covered for others', money(one.coveredForCents))]));
 
-  function copyLabel({ shape, annualCents, months, unclear }) {
-    const count = months.length + unclear.length;
-    const listed = `${count} month amount${count === 1 ? '' : 's'}`;
-    if (shape === 'month') return `Copy budget: ${listed}, month by month`;
-    return `Copy budget: ${money(annualCents)} a year${count ? ` and ${listed}` : ''}`;
-  }
-
   function yearRow(row) {
-    const choice = picks.get(row.id) ?? { how: '', typed: '' };
     const { annualCents, months } = row.next;
-    const typed = amountInput('typed');
-    typed.value = choice.typed;
-    const typedField = field(`A year in ${reviewing + 1}`, typed);
-    typedField.hidden = choice.how !== 'type';
-    const fill = select('fill', [['', 'Leave as it is'],
-      ...(row.copy.shape === null ? [] : [['copy', copyLabel(row.copy)]]),
-      ...(usable(row.line.spentCents) ? [['actual', `Use actual: ${money(row.line.spentCents)}`]] : []),
-      ['type', 'Type an amount']], choice.how);
-    const keep = () => {
-      if (fill.value) picks.set(row.id, { how: fill.value, typed: typed.value });
-      else picks.delete(row.id);
-      typedField.hidden = fill.value !== 'type';
-    };
-    fill.addEventListener('change', keep);
-    typed.addEventListener('input', keep);
     return el('li', { class: `budget-row depth-${Math.min(row.depth, 3)}`, 'data-id': row.id },
       el('div', { class: 'budget-name' }, el('h4', {}, row.name),
         row.archived && el('span', { class: 'badge' }, 'Archived'),
@@ -761,8 +586,19 @@ export function budgetScreen(app) {
       row.otherReading && el('p', {}, otherBadge()),
       !row.missing && !row.otherReading && el('div', { class: 'year-next' },
         el('p', { class: 'note' }, `For ${reviewing + 1}, now ${annualCents === null ? 'not set' : `${money(annualCents)} a year`}${
-          months.length ? `; ${months.length === 1 ? '1 month has its' : `${months.length} months have their`} own amount` : ''}.`),
-        field(`${row.name} in ${reviewing + 1}`, fill), typedField));
+          months.length ? `; ${months.length === 1 ? '1 month has its' : `${months.length} months have their`} own amount` : ''}.`)));
+  }
+
+  function showUncategorised() {
+    const data = app.data();
+    const [year, number] = month.split('-').map(Number);
+    const dateTo = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+    const filters = { ...app.filters.get(), categoryId: NO_CATEGORY, dateFrom: `${month}-01`, dateTo };
+    const accounts = accountList(data, { showClosed: true });
+    const account = accounts.find(a => filterRows(data, registerView(data, a.id).rows, filters).shown) ?? accounts[0];
+    app.filters.set(filters);
+    app.uncategorisedAsked = account.id;
+    location.hash = `#a/${account.id}`;
   }
 
   function drawYear() {
@@ -771,8 +607,7 @@ export function budgetScreen(app) {
       el('ul', { class: 'budget-rows' }, rows.map(yearRow)),
       el('div', { class: 'budget-total' }, el('h3', {}, `Total ${heading.toLowerCase()}`), yearFigures(kind, totals))];
     body.replaceChildren(
-      el('p', { class: 'note' }, `How ${reviewing} went. Carry over is not counted. Nothing for ${reviewing + 1} is filled `
-        + 'in unless you choose it.'),
+      el('p', { class: 'note' }, `How ${reviewing} went. Carry over is not counted.`),
       ...part('Expenses', review.expense, 'expense'),
       el('div', { class: 'uncategorised' }, el('h3', {}, 'Uncategorised'),
         el('dl', { class: 'figures' }, figure('Money out', money(review.uncategorised.outCents)),
@@ -786,10 +621,7 @@ export function budgetScreen(app) {
           `budget-year-${reviewing}${readingTag(app.data()).file}.csv`, 'text/csv;charset=utf-8'), { class: 'button' }),
         button('Export by month (CSV)', () => app.download(monthlyCsv(app.data(), String(reviewing)),
           `category-by-month-${reviewing}${readingTag(app.data()).file}.csv`, 'text/csv;charset=utf-8'), { class: 'button' })),
-      el('div', { class: 'actions' }, button('Show what would change', async () => {
-        if (await writeYear(app, reviewing + 1, picks)) picks.clear();
-        refresh();
-      }, { class: 'button primary' })));
+      el('a', { href: `#setup/${reviewing}/budget`, class: 'button primary' }, 'Set amounts in budget setup'));
   }
 
   function refresh() {
@@ -831,8 +663,9 @@ export function budgetScreen(app) {
     const part = (heading, rows, none) => [el('h3', {}, heading),
       rows.length ? el('ul', { class: 'budget-rows' }, rows.map(row => rowNode(row, view))) : el('p', { class: 'note' }, none)];
     body.replaceChildren(
-      ...part('Expenses', view.expense.rows, 'No expense categories yet. Add one with New budget line.'),
+      ...part('Expenses', view.expense.rows, 'No expense categories yet. Choose New budget line in New entry.'),
       el('div', { class: 'uncategorised' }, el('h3', {}, 'Uncategorised'),
+        accountList(app.data(), { showClosed: true }).length > 0 && button('Show them', showUncategorised, { class: 'button small' }),
         el('dl', { class: 'figures' }, figure('Money out', money(outCents)), figure('Money in', money(inCents))),
         el('p', { class: 'note' }, 'Money out is in total spending; money in is in total income.')),
       totalsNode('Total expenses', 'expense', view.expense.totals),
@@ -910,5 +743,5 @@ export function budgetScreen(app) {
     };
   }
 
-  return { node, refresh, printView, addLine, pending: () => picks.size > 0, noteAdded: () => {} };
+  return { node, refresh, printView, addLine, pending: () => false, noteAdded: () => {} };
 }

@@ -531,7 +531,7 @@ export function setYearBudgets(data, { year, items }, now) {
     const there = new Set(overrides.map(one => one.month));
     if (clear) for (const month of there) if (!writes.has(month)) writes.set(month, null);
     for (const [month, budgeted] of writes) {
-      if (!clear && there.has(month)) continue;
+      if (!clear && !item.typed && there.has(month)) continue;
       so = setMonthBudget(so.data, { month, categoryId, cents: budgeted }, now);
       if (!so.ok) return so;
     }

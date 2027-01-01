@@ -41,7 +41,7 @@ Asset Amount, Status, Notes, Name of sender/receiver, Account`. Test with invent
 - Not money in this account, left out of the preview's additions and listed with the reason: a status other than
   `COMPLETE`; a zero amount; a currency other than USD; `Account` naming a card or bank rather than the app's balance
   (the other bank's file already has it; the user may still tick it).
-- Types seen: Deposits (a transfer from a bank, pairable), Cash App Pay Payment and P2P (ordinary), Bitcoin Buy and
+- Types seen: Deposits (a transfer from a bank, pairable), a payment app Pay Payment and P2P (ordinary), Bitcoin Buy and
   Sell (money moved to or from Bitcoin, **not spending or income**).
 - Bitcoin: offer on the preview, chosen by default, to record buys and sells as transfers with a second new account,
   `<Institution> - Bitcoin`, type savings, held at dollar cost (say that its market value is not tracked). Both

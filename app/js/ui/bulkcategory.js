@@ -172,19 +172,36 @@ export function rowPicker(app, redraw) {
   const ticked = new Set();
   let on = false;
   let shownIds = [];
+  let anchor = null;
+  let range = false;
+  const boxes = new Map();
+  function clearRange() {
+    if (!range) return;
+    range = false;
+    anchor = null;
+    ticked.clear();
+    for (const box of boxes.values()) box.checked = false;
+    bar.update();
+  }
   const bar = bulkBar(app, {
     picked: () => [...ticked],
     shown: () => shownIds,
     selectShown: () => {
+      anchor = null;
+      range = false;
       for (const id of shownIds) ticked.add(id);
       redraw();
     },
     clear: () => {
       ticked.clear();
+      anchor = null;
+      range = false;
       redraw();
     },
   });
   const toggle = button('Select entries', () => {
+    anchor = null;
+    range = false;
     on = !on;
     if (!on) ticked.clear();
     bar.reset();
@@ -194,12 +211,31 @@ export function rowPicker(app, redraw) {
   bar.node.hidden = true;
 
   return {
+    clearRange,
     toggle,
     bar: bar.node,
     mark(row, label) {
       if (!on) return el('span', { class: 'r-date' }, row.date);
       const box = el('input', { type: 'checkbox', name: 'pick', 'aria-label': `Select ${row.date} ${label}` });
       box.checked = ticked.has(row.id);
+      boxes.set(row.id, box);
+      box.addEventListener('click', event => {
+        const start = shownIds.indexOf(anchor);
+        const end = shownIds.indexOf(row.id);
+        if (event.shiftKey && start >= 0 && end >= 0) {
+          ticked.clear();
+          for (const id of shownIds.slice(Math.min(start, end), Math.max(start, end) + 1)) ticked.add(id);
+          range = true;
+          for (const [id, input] of boxes) input.checked = ticked.has(id);
+          bar.update();
+        } else if (range) {
+          clearRange();
+          box.checked = true;
+          ticked.add(row.id);
+          bar.update();
+        }
+        anchor = row.id;
+      });
       box.addEventListener('change', () => {
         ticked[box.checked ? 'add' : 'delete'](row.id);
         bar.update();
@@ -210,6 +246,7 @@ export function rowPicker(app, redraw) {
       if (!allowed) on = false;
       const there = new Set(rows.map(r => r.id));
       for (const id of ticked) if (!there.has(id)) ticked.delete(id);
+      boxes.clear();
       shownIds = shown.map(r => r.id);
       toggle.hidden = !allowed || !rows.length;
       toggle.textContent = on ? 'Done selecting' : 'Select entries';

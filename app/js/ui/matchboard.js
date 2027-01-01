@@ -62,7 +62,6 @@ export function matchCards({ found, words, item, on, limits, redraw }) {
     one.options.length ? choices(one.options, `loose-${i}`, [one.options[0].a === one.id ? one.id : null,
       one.options[0].b === one.id ? one.id : null], null) : el('p', { class: 'note' }, words.none),
     el('div', { class: 'budget-actions' },
-      on.categorise && button('Categorise', () => on.categorise(one.id), { class: 'button small' }),
       button('Not this time', () => on.setAside(one.id), { class: 'button small', name: `aside-${i}` })));
 
   return {

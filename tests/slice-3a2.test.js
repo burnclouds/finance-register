@@ -550,7 +550,9 @@ test('a refused promise to keep the data is said, and can be dismissed', async (
   const { keepingNotice } = await import('../app/js/ui/keeping.js');
   const shown = async storage => {
     install();
-    const node = keepingNotice(storage);
+    const { node } = keepingNotice(storage, {
+      getDevice: async () => null, setDevice: async () => {},
+    }, 'example');
     document.body.append(node);
     await settle();
     return node;
@@ -586,4 +588,40 @@ test('last import removes old keys and refuses late writes after retirement', ()
   last.set('example', 'b');
   assert.equal(memory.size, 0);
   assert.equal(openLastImport({ folder: '/t/', storage: {} }).get('example'), '');
+});
+
+test('Dismiss survives reload, save and another edit for this register only', async () => {
+  install();
+  const { keepingNotice } = await import('../app/js/ui/keeping.js');
+  const backend = memoryBackend();
+  const open = () => openStore({ manifest: S.manifest, backend, now });
+  const store = open();
+  const fileId = 'example';
+  await store.create(S.createRegister({ fileId }));
+  const before = await store.exportText();
+  const first = keepingNotice(undefined, store, fileId);
+  await first.ready;
+  click(buttonNamed(first.node, 'Dismiss'));
+  assert.deepEqual(await store.exportText(), before);
+  const { setLastSynced } = await import('../app/js/target.js');
+  assert.ok((await setLastSynced(store, 'example-file', before.text)).ok);
+  assert.ok((await R.run(store, R.addCategory, { name: 'Example Food' }, now())).ok);
+  const next = keepingNotice(undefined, open(), fileId);
+  await next.ready;
+  assert.ok(next.node.hasAttribute('hidden'));
+  const cleanStore = openStore({ manifest: S.manifest, backend: memoryBackend(), now });
+  await cleanStore.create(S.createRegister({ fileId: 'clean' }));
+  const clean = keepingNotice(undefined, cleanStore, 'clean');
+  await clean.ready;
+  click(buttonNamed(clean.node, 'Dismiss'));
+  const reopened = keepingNotice(undefined, cleanStore, 'clean');
+  await reopened.ready;
+  assert.ok(reopened.node.hasAttribute('hidden'));
+  await store.setDevice('keeping:' + fileId, { period: null }, { fileId });
+  const legacy = keepingNotice(undefined, open(), fileId);
+  await legacy.ready;
+  assert.ok(legacy.node.hasAttribute('hidden'));
+  const other = keepingNotice(undefined, store, 'another');
+  await other.ready;
+  assert.equal(other.node.hasAttribute('hidden'), false);
 });

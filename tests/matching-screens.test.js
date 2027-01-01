@@ -76,7 +76,7 @@ test('reached from the accounts, and the New entry button does not cover it', as
   await press(buttonNamed(s.root.querySelector('.accounts'), 'Match transfers'));
   s.env.onhashchange();
   await settle();
-  assert.match(s.text(), /0 likely, 1 to check, 1 unmatched/);
+  assert.match(s.text(), /0 likely transfers\. 1 transfer to check\. 1 unmatched transfer/);
   assert.equal(opener().hidden, true);
   s.env.location.hash = '#setup';
   s.env.onhashchange();
@@ -170,7 +170,7 @@ test('accept all likely takes the likely ones only, and a long list is shown in 
     entries.push(['chk', -100 - i, 'Transfer out'], ['s1', 100 + i, 'Transfer in']);
   }
   const s = await page({ entries });
-  assert.match(s.text(), /35 likely, 1 to check/);
+  assert.match(s.text(), /35 likely transfers\. 1 transfer to check/);
   assert.equal(cards(s).length, 30);
   assert.match(cards(s)[0].textContent, /Check this/);
   await press(named('acceptLikely'));

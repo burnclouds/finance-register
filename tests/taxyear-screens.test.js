@@ -231,3 +231,19 @@ test('"All years" is left when no year is closed any more', async () => {
   assert.equal(s.register().querySelector('.years select'), null);
   assert.ok(s.register().querySelector('.start-line'));
 });
+
+test('find in all accounts opens an earlier year in another register', async () => {
+  let other;
+  const s = await page({ extra: async ({ ok }) => {
+    other = await ok(R.addAccount, { name: 'Sample Wallet', type: 'checking',
+      openingBalanceCents: 0, openingDate: '2025-01-01' });
+  } });
+  await s.go(`#a/${other}`);
+  type(s.register().querySelector('[name=search]'), 'grocer');
+  await press(s.register(), 'Find in all accounts');
+  const match = s.register().querySelectorAll('button').find(b => b.textContent.includes('Old Grocer'));
+  assert.match(match.textContent, /2025-06-01.*10\.00/);
+  click(match);
+  await settle(() => s.env.location.hash === `#a/${s.account}`);
+  assert.ok(s.register().querySelector('[name=payee]'));
+});

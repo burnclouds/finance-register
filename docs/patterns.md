@@ -1,6 +1,6 @@
 # Patterns carried over from Flightlog
 
-Code and tests are in `reference/flightlog/` (copied 2026-12-27). They are written for logbook entries: reuse the technique, not the fields.
+The Flightlog code was copied here on 2026-12-27 and has since been removed from this repository. It was written for logbook entries: reuse the technique, not the fields.
 
 ## Storage and saving
 - The device copy lives in IndexedDB and every change is stored at once (`js/store.js`).

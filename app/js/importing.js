@@ -485,7 +485,7 @@ function newTransfer(accountId, otherId, item, id, importId, at, order, inverted
     // The quantity goes to the Bitcoin account's side.
     ...(row.sats && { [row.sats > 0 ? 'toSats' : 'fromSats']: Math.abs(row.sats) }),
     ...(row.priceCents && { priceCents: row.priceCents }),
-    imports: [{ id: importId, made: true, at: time, ...(inverted && { inverted }) }],
+    imports: [{ id: importId, made: true, side, at: time, ...(inverted && { inverted }) }],
   };
   for (const group of Object.values(spec.groups)) {
     if (group.fields.some(field => field in record)) record[group.time] = GENERATED;

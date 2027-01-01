@@ -16,6 +16,11 @@ export function sourceYears(data) {
     const year = Number(date.slice(0, 4));
     counts.set(year, (counts.get(year) ?? 0) + 1);
   }
+  const live = liveIds(data, manifest);
+  for (const id of [...live.get('annualBudgets'), ...live.get('budgetMonths')]) {
+    const year = Number(id.slice(3, 7));
+    if (!counts.has(year)) counts.set(year, 0);
+  }
   return [...counts].map(([year, count]) => ({ year, count })).sort((a, b) => b.year - a.year);
 }
 

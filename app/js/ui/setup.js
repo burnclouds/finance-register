@@ -1,5 +1,6 @@
+import { nextBudget } from './nextbudget.js';
 import { reverseDialog } from './reverse.js';
-import { editCategoryDialog, deleteCategoryDialog } from './categoryedit.js';
+import { editCategoryDialog } from './categoryedit.js';
 import { removeExisting, suspectCards } from '../setup.js';
 import { bankPanel } from './bankcategories.js';
 // The guided budget setup: year and import, transfers, categories, repeating payments, and the proposed budget. The
@@ -54,6 +55,7 @@ const blank = () => ({
 
 export function setupScreen(app) {
   let state = { ...blank(), ...app.setup.get() };
+  let lastHash = '';
   let kept = true;
   const keep = () => {
     kept = app.setup.set(state);
@@ -93,7 +95,7 @@ export function setupScreen(app) {
   }
 
   const years = () => computed('years', sourceYears);
-  const year = () => state.year ?? years()[0]?.year ?? null;
+  const year = () => state.year ?? years().find(one => one.count)?.year ?? years()[0]?.year ?? null;
 
   function goTo(step) {
     // From here the year stays, whatever is imported or entered later.
@@ -418,6 +420,7 @@ export function setupScreen(app) {
 
   function payeeStep() {
     const { groups, reconciledLeftOut } = payeeReview();
+    const transferIds = matching.transferIds(year());
     // A category staged and since removed or archived is not kept.
     let gone = 0;
     for (const group of groups) {
@@ -618,7 +621,7 @@ export function setupScreen(app) {
           slot,
           flag,
           el('div', { class: 'budget-actions' }, suggestions),
-          el('div', { class: 'budget-actions' }, moveButton(group)),
+          group.ids.every(id => transferIds.has(id)) && el('div', { class: 'budget-actions' }, moveButton(group)),
           feedback(group.key),
           cardKeys().has(group.key) && el('div', { class: 'budget-actions' }, button('Treat as a card payment', () => {
             delete state.notCard[group.key];
@@ -665,7 +668,9 @@ export function setupScreen(app) {
     drawList();
     drawBars();
     drawBatches();
-    return [el('h3', {}, '3. Categorise by payee'), bank.panel({ year: year(), write: (...args) => {
+    return [el('h3', {}, '3. Categorise by payee'),
+      note('Press Categorise to save choices on cards. Set category… saves the category for ticked entries at once.'),
+      bank.panel({ year: year(), write: (...args) => {
       action = 'bank';
       return write(...args);
     }, released: state.bankReleased, returnToPayee: id => {
@@ -677,8 +682,7 @@ export function setupScreen(app) {
       keep();
     } }), feedback('bank'),
       starterPart(), feedback('starter'),
-      note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group. A choice '
-        + 'on a card is written when you press Categorise; Set category… for ticked entries writes at once.'),
+      note('Entries with no category, grouped by payee, the largest amounts first. One choice covers the group.'),
       reconciledLeftOut > 0 && note(`${plural(reconciledLeftOut, 'reconciled entry', 'reconciled entries')} without a category `
         + `${reconciledLeftOut === 1 ? 'is' : 'are'} left as ${reconciledLeftOut === 1 ? 'it is' : 'they are'}.`),
       ...(groups.length ? [
@@ -770,7 +774,7 @@ export function setupScreen(app) {
         el('p', {}, `${one.frequency[0].toUpperCase()}${one.frequency.slice(1)}. ${amountWords(one)}. ${money(one.yearlyCents)} a year.`),
         note(`${accountName(one.accountId)}. Seen ${one.count} times, ${one.firstDate} to ${one.lastDate}. Next: ${one.nextDate}.`),
         one.reversed && note('Purchases look like money in. Check the card direction before setting this up.'),
-        one.stopped && el('span', { class: 'badge warn' }, 'Seems to have stopped'),
+        one.stopped && el('span', { class: 'badge warn' }, `No payment since ${one.lastDate}, more than the usual gap ago.`),
         !one.certain && el('span', { class: 'badge warn' }, 'Seen only twice: not certain'),
         one.maybeTransfer && el('span', { class: 'badge warn' }, 'May be half of a transfer'),
         one.template.splits.length > 1 ? note('Split, so its amount is kept as it was.') : field('Amount of each', amount));
@@ -811,7 +815,7 @@ export function setupScreen(app) {
     const source = year();
     const target = source + 1;
     const found = computed(`proposals${source}`, data => proposals(data, target, source));
-    const parts = [el('h3', {}, `5. The proposed ${target} budget`)];
+    const parts = [el('h3', {}, `5. The proposed ${target} budget`), nextBudget(app, source)];
     if (!found.coveredMonths) return [...parts, el('p', {}, `There are no entries in ${source} to propose from.`)];
     const warnings = computed('suspectCards' + source, data => suspectCards(data, source));
     const reviewed = new Set();
@@ -835,10 +839,10 @@ export function setupScreen(app) {
     const tag = readingTag(app.data());
     if (tag.words) parts.push(note(`Proposed in the ${tag.words}, the one the budget is set to.`));
     if (covered < 12) {
-      const modes = [['proposed', 'As proposed: monthly amounts scaled to twelve months, yearly ones as they were'],
-        ['scaled', 'Scale every line to twelve months (yearly charges found are counted once)'],
-        ['asis', 'Use what was there, not scaled']];
-      parts.push(el('fieldset', { class: 'setup-mode' }, el('legend', {}, 'Less than a full year'), modes.map(([value, label]) => {
+      const modes = [['proposed', 'As proposed: monthly amounts scaled, yearly ones as they were'],
+        ['scaled', 'Yes: scale every line to twelve months (yearly charges found are counted once)'],
+        ['asis', 'No: use the amounts as they are']];
+      parts.push(el('fieldset', { class: 'setup-mode' }, el('legend', {}, 'Scale to twelve months?'), modes.map(([value, label]) => {
         const radio = el('input', { type: 'radio', name: 'mode', value });
         radio.checked = state.mode === value;
         radio.addEventListener('change', () => {
@@ -942,10 +946,6 @@ export function setupScreen(app) {
         el('div', { class: 'actions' },
           button('Rename', async () => {
             await editCategoryDialog(app, line.categoryId);
-            app.refresh();
-          }),
-          button('Delete', async () => {
-            await deleteCategoryDialog(app, line.categoryId);
             app.refresh();
           }),
           hasExisting(line) && button("Remove next year's existing amount", async () => {
@@ -1119,6 +1119,19 @@ export function setupScreen(app) {
 
   function refresh() {
     if (busy) return true;
+    const hash = app.hash();
+    const route = /^#setup\/(\d{4})\/budget$/.exec(hash);
+    if (route && hash !== lastHash) {
+      const source = Number(route[1]);
+      if (state.year !== source && Object.keys(state.lines).length) {
+        notice.textContent = 'Clear or write your chosen amounts before switching years.';
+      } else {
+        state.year = source;
+        state.written = null;
+        goTo('budget');
+      }
+    }
+    lastHash = hash;
     // Cleared or closed elsewhere on the page.
     if (app.data() !== drawnData) {
       draw();
@@ -1136,5 +1149,5 @@ export function setupScreen(app) {
   }
 
   const unwritten = () => [state.picks, state.payees, state.rules, state.lines].some(one => Object.keys(one).length);
-  return { node, refresh, noteAdded: () => {}, pending: () => !kept && unwritten() };
+  return { node, refresh, left: () => { lastHash = ''; }, noteAdded: () => {}, pending: () => !kept && unwritten() };
 }

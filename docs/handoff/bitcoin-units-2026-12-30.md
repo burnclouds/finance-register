@@ -2,7 +2,7 @@
 
 **Status:** built; not committed, not reviewed, not published. `sw.js` restamped. No format change. Invented data only.
 
-**Bug:** Cash App's "₿233,179" is satoshis; the box took it as 233,179 BTC.
+**Bug:** a payment app's "₿233,179" is satoshis; the box took it as 233,179 BTC.
 
 ## Built
 - `btc.js`: `readQuantity` (satoshis by default, 21,000,000 BTC cap on typed input only), `formatSats` now shows both units, `formatBtc` is the old form.

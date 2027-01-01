@@ -871,3 +871,9 @@ test('planning a large file against a large register stays quick', () => {
   const took = performance.now() - began;
   assert.ok(took < 2500, `took ${Math.round(took)} ms`);
 });
+
+test('a manually entered coin movement still needs an explicit choice', () => {
+  const data = register({ entries: [entry('coin', { sats: 400, amountCents: 0 })] });
+  const plan = planImport(data, 'a1', [row({ coinOnly: true, bitcoin: true, sats: 400, cents: 0 })]);
+  assert.deepEqual(shape(plan), [['entered', ['skip', 'add'], null]]);
+});

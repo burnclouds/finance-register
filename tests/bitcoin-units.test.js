@@ -236,7 +236,7 @@ test('import: the Bitcoin already held is typed in satoshis, and Asset Amount is
   await s.go('#import');
   const header = APP_CSV.split('\n')[0];
   await giveFile([header, '2026-01-09 10:00:00 EST,b1,Bitcoin Buy,USD,"-$100.00",$0,"-$100.00",BTC,"$100,000.00",0.00233179,COMPLETE,,,Your Cash'].join('\n'), 'a.csv');
-  await institution('Cash App');
+  await institution('Payment App');
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   assert.equal(named('bitcoinUnit').value, 'sats');
@@ -309,7 +309,7 @@ test('an account made by an import with 233179 BTC is corrected, and the file ag
     await settle();
   };
   await giveFile(file, 'a.csv');
-  await institution('Cash App');
+  await institution('Payment App');
   await change(named('newType'), 'wallet');
   type(named('newAmount'), '500');
   await change(named('bitcoinBalanceKind'), 'current');

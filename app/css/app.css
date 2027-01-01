@@ -334,8 +334,10 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .chart-list { padding-left: 1.2rem; }
 
 @media screen and (width < 600px) {
-  #app > .warnings[role=status]:has(> p + .button.small) { font-size: .85rem; padding: .2rem .5rem; }
-  #app > .warnings[role=status] > p:has(+ .button.small) { display: inline; margin-right: .35rem; }
+  .keeping { font-size: .85rem; padding: .2rem .5rem; }
+  .keeping > p { display: inline; margin-right: .35rem; }
+  .keeping > .button.small { display: inline; min-height: 0; padding: .1rem .35rem; }
+  .budget-page { padding-bottom: 6rem; }
   .new-entry { min-height: 44px; padding: .2rem .75rem; font-size: .9rem; }
 }
 

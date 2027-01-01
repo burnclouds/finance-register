@@ -316,6 +316,9 @@ test('deleting a linked entry asks first, and a changed amount says what the pay
   ok({ ...data, paychecks: [] }, R.deleteEntry, { id: dep });
   no(data, R.toTransfer, { id: dep, otherAccountId: 'sav' }, 'in-paycheck');
   const row = registerView(data, 'chk').rows[0];
+  const gross = { ...data, settings: { ...data.settings, budgetReading: 'gross' } };
+  assert.equal(registerView(gross, 'chk').rows[0].uncategorised, false);
+  assert.equal(registerView({ ...gross, paychecks: [] }, 'chk').rows[0].uncategorised, true);
   assert.deepEqual([row.paycheckId, row.paycheckDate], [id, '2026-03-13']);
   assert.equal(registerView({ ...data, paychecks: [] }, 'chk').rows[0].paycheckId, undefined);
   assert.deepEqual(warnings(gone.data).paychecks.off, [{ paycheckId: id, cents: 800 }]);

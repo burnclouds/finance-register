@@ -707,3 +707,12 @@ test('Remove data clears legacy import keys before a register opens', () => {
   assert.deepEqual(localStorage.keys(), ['other']);
   assert.deepEqual(sessionStorage.keys(), ['other']);
 });
+
+test('Remove data clears the device dismissal for the register', async () => {
+  const { d, t } = await saved();
+  const key = 'keeping:file-old';
+  await t.store.setDevice(key, { period: null }, { fileId: 'file-old' });
+  assert.deepEqual(await t.store.getDevice(key), { period: null });
+  assert.ok((await (await t.plan()).remove()).ok);
+  assert.equal(await d.tab().store.getDevice(key), null);
+});

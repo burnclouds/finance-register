@@ -198,7 +198,7 @@ test('the page says that the browser may discard the data', async () => {
   const s = await basics();
   const p = await page(s);
   const notice = p.root.querySelectorAll('.warnings').find(n => /may discard/.test(n.textContent));
-  assert.ok(notice, 'the notice is on the page');
+  assert.ok(notice.classList.contains('keeping'));
   assert.equal(notice.hasAttribute('hidden'), false);
 });
 

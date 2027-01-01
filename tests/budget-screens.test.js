@@ -15,7 +15,7 @@ const now = () => new Date(clock += 1000);
 const thisMonth = today().slice(0, 7);
 const thisYear = Number(thisMonth.slice(0, 4));
 
-async function page(hash = '#budget', matchMedia) {
+async function page(hash = '#budget', matchMedia, seed) {
   const store = openStore({ manifest: S.manifest, backend: memoryBackend(), now });
   assert.ok((await store.create(S.createRegister({ fileId: 'file-1' }))).ok);
   const ok = async (command, input) => {
@@ -27,6 +27,7 @@ async function page(hash = '#budget', matchMedia) {
     { name: 'Example Checking', type: 'checking', openingBalanceCents: 0, openingDate: '2025-01-01' })).id;
   const food = (await ok(R.addCategory, { name: 'Sample Food' })).id;
   await ok(R.addEntry, { accountId: account, date: `${thisMonth}-01`, amountCents: -2500, categoryId: food });
+  if (seed) await seed({ ok, account, food });
   install();
   const storage = () => {
     const memory = new Map();
@@ -89,8 +90,9 @@ const heading = s => s.root.querySelector('.month-nav').querySelector('h2').text
 
 test('the budget shows the month, and previous and next move through it', async () => {
   const s = await page();
+  assert.ok(s.root.querySelector('.budget').classList.contains('budget-page'));
   assert.deepEqual(figuresOf(row(s, s.food)),
-    { Budgeted: 'Not set', 'Carried in': '$0.00', Spent: '$25.00', Remaining: '-$25.00' });
+    { Budgeted: 'Not set', 'Carried in': '$0.00', Spent: '$25.00', Remaining: 'No amount set' });
   const first = heading(s);
   click(buttonNamed(s.root, 'Next ›'));
   assert.notEqual(heading(s), first);
@@ -208,93 +210,21 @@ test('Cover moves budget to an overspent line, and Undo takes both sides back', 
   assert.equal((await s.data()).budgetCovers.length, 1);
 });
 
-test('the year review fills nothing by itself, and shows changes before writing them', async () => {
+test('year review shows next year read-only and links to setup', async () => {
   const s = await page();
-  const treats = (await s.ok(R.addCategory, { name: 'Sample Treats' })).id;
   await s.ok(R.setYearBudget, { categoryId: s.food, year: thisYear, cents: 120000 });
   await s.ok(R.setYearBudget, { categoryId: s.food, year: thisYear + 1, cents: 500 });
   click(buttonNamed(s.root, 'Year review'));
   // It reads the data again first.
-  await settle(() => buttonNamed(s.root, 'Show what would change'));
+  await settle(() => buttonNamed(s.root, 'Back to months'));
   const year = () => Number(heading(s));
   // In the first half of a year the review opens on the year before.
   if (year() < thisYear) click(buttonNamed(s.root, 'Next ›'));
   assert.equal(year(), thisYear);
-  const pick = id => row(s, id).querySelector('[name=fill]');
-  assert.equal(pick(s.food).value, '');
-  assert.equal(pick(treats).value, '');
   assert.equal(figuresOf(row(s, s.food)).Spent, '$25.00');
   assert.match(row(s, s.food).textContent, /now \$5\.00 a year/i);
-
-  click(buttonNamed(s.root, 'Show what would change'));
-  await settle(() => dialogBox());
-  assert.match(dialogBox().textContent, /Choose an amount for at least one line/);
-  await submit('Done');
-  choose(pick(s.food), 'actual');
-  choose(pick(treats), 'type');
-  type(row(s, treats).querySelector('[name=typed]'), '60');
-  click(buttonNamed(s.root, 'Show what would change'));
-  await settle(() => dialogBox());
-  assert.match(dialogBox().textContent, /Sample Food: \$5\.00 → \$25\.00/);
-  assert.match(dialogBox().textContent, /Sample Treats: Not set → \$60\.00/);
-  click(buttonNamed(dialogBox(), 'Cancel'));
-  await settle(() => !dialogBox());
-  assert.equal((await s.data()).annualBudgets.length, 2);
-  click(buttonNamed(s.root, 'Show what would change'));
-  await settle(() => dialogBox());
-  await submit('Write these');
-  const next = (await s.data()).annualBudgets.filter(r => r.id.startsWith(`ab:${thisYear + 1}:`));
-  assert.deepEqual(next.map(r => r.annualCents).sort((a, b) => a - b), [2500, 6000]);
-  assert.equal(pick(s.food).value, '');
-});
-
-test('leaving the year review asks before dropping what was chosen', async () => {
-  const s = await page();
-  click(buttonNamed(s.root, 'Year review'));
-  await settle(() => buttonNamed(s.root, 'Show what would change'));
-  const year = heading(s);
-  const fill = () => row(s, s.food).querySelector('[name=fill]');
-  choose(fill(), 'type');
-  type(row(s, s.food).querySelector('[name=typed]'), '60');
-  for (const label of ['‹ Previous', 'Next ›', 'Back to months']) {
-    click(buttonNamed(s.root, label));
-    await settle(() => dialogBox());
-    await submit('Cancel');
-    assert.equal(heading(s), year, label);
-    assert.equal(row(s, s.food).querySelector('[name=typed]').value, '60', label);
-  }
-  click(buttonNamed(s.root, 'Back to months'));
-  await settle(() => dialogBox());
-  await submit('Discard it');
-  assert.ok(buttonNamed(s.root, 'Year review'));
-});
-
-test('copying a monthly line lists the months, and asks about one with a cover inside its amount', async () => {
-  const s = await page();
-  const treats = (await s.ok(R.addCategory, { name: 'Sample Treats' })).id;
-  const year = thisYear;
-  await s.ok(R.setMonthBudget, { categoryId: treats, month: `${year}-03`, cents: 500 });
-  await s.ok(R.setMonthBudget, { categoryId: treats, month: `${year}-07`, cents: 700 });
-  // A cover as version 1 left it, already inside the amount.
-  await s.ok((data, input, at) => ({ ok: true,
-    data: { ...data, budgetCovers: [...data.budgetCovers, S.makeBudgetCover(input, at)] } }),
-  { month: `${year}-03`, fromCategoryId: treats, toCategoryId: s.food, amountCents: 200, inAmounts: true });
-  await s.ok(R.setMonthBudget, { categoryId: treats, month: `${year}-03`, cents: 50 });
-  click(buttonNamed(s.root, 'Year review'));
-  await settle(() => buttonNamed(s.root, 'Show what would change'));
-  if (Number(heading(s)) < year) click(buttonNamed(s.root, 'Next ›'));
-  choose(row(s, treats).querySelector('[name=fill]'), 'copy');
-  click(buttonNamed(s.root, 'Show what would change'));
-  await settle(() => dialogBox());
-  assert.match(dialogBox().textContent, new RegExp(`July ${year + 1}: Not set → \\$7\\.00`));
-  await submit('Write these', () => dialogBox().querySelector('.problem').textContent);
-  choose(box(`unclear-0`), 'before');
-  assert.match(dialogBox().textContent, new RegExp(`March ${year + 1}: Not set → \\$2\\.50`));
-  await submit('Write these');
-  const data = await s.data();
-  assert.deepEqual(data.budgetMonths.filter(r => r.id.startsWith(`bm:${year + 1}-`))
-    .map(r => [r.id.slice(8, 10), r.budgetedCents]).sort(), [['03', 250], ['07', 700]]);
-  assert.equal(data.annualBudgets.length, 0);
+  assert.equal(s.root.querySelector('[name=fill]'), null);
+  assert.match(s.root.textContent, /Set amounts in budget setup/);
 });
 
 test('the Budget button opens it, and an account after it is the register again', async () => {
@@ -388,4 +318,23 @@ test('a line budgeted by the year shows its covers and Take back without changin
   click(buttonNamed(dialogBox(), 'Take back'));
   await settle(() => !buttonNamed(dialogBox(), 'Take back'));
   assert.ok(dialogBox().contains(document.activeElement), 'the focus stays in the window');
+});
+
+test('Show them opens the selected month with only uncategorised entries', async () => {
+  const month = shiftMonth(thisMonth, -1);
+  const s = await page('#budget', undefined, async ({ ok, account, food }) => {
+    for (const date of [month, thisMonth]) {
+      await ok(R.addEntry, { accountId: account, date: `${date}-02`, amountCents: -123, payee: 'Sample Shop' });
+    }
+    await ok(R.addEntry, { accountId: account, date: `${month}-03`, amountCents: -200, categoryId: food });
+  });
+  click(buttonNamed(s.root, '‹ Previous'));
+  click(buttonNamed(s.root, 'Show them'));
+  assert.equal(location.hash, `#a/${s.account}`);
+  s.env.onhashchange();
+  const register = s.root.querySelector('.register');
+  assert.equal(register.querySelector('[name=filterCategory]').value, 'No category');
+  assert.equal(register.querySelector('[name=dateFrom]').value, `${month}-01`);
+  assert.equal(register.querySelectorAll('.row').length, 1);
+  assert.match(register.textContent, /Sample Shop/);
 });

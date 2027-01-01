@@ -15,7 +15,7 @@ const line = (date, id, type, net, { currency = 'USD', status = 'COMPLETE', note
   `${date} 14:22:01 EST`, id, type, currency, `"${net}"`, '$0', `"${net}"`, btc && 'BTC', btc && '"$100,000.00"', btc, status, notes, who, account].join(',');
 export const APP_CSV = [HEADER,
   line('2026-01-05', 'p1', 'Deposits', '$1,500.00', { account: 'Invented Credit Union Checking' }),
-  line('2026-01-06', 'p2', 'Cash App Pay Payment', '-$12.50', { who: 'Invented Diner' }),
+  line('2026-01-06', 'p2', 'Payment App Pay Payment', '-$12.50', { who: 'Invented Diner' }),
   line('2026-01-07', 'p3', 'P2P', '-$20.00', { notes: 'lunch share', who: 'Invented Friend' }),
   line('2026-01-08', 'p4', 'P2P', '-$3.00', { notes: 'parking' }),
   line('2026-01-09', 'p5', 'Bitcoin Buy', '-$1,000.00', { btc: '0.01000000' }),
@@ -23,6 +23,6 @@ export const APP_CSV = [HEADER,
   line('2026-01-11', 'p7', 'P2P', '-$4.00', { status: 'DECLINED', who: 'Invented Nope' }),
   line('2026-01-12', 'p8', 'P2P', '$0.00', { who: 'Invented Zero' }),
   line('2026-01-13', 'p9', 'P2P', '-$5.00', { currency: 'EUR', who: 'Invented Abroad' }),
-  line('2026-01-14', 'p10', 'Cash App Pay Payment', '-$9.00', { who: 'Invented Shop', account: 'Visa Debit 0000' }),
+  line('2026-01-14', 'p10', 'Payment App Pay Payment', '-$9.00', { who: 'Invented Shop', account: 'Visa Debit 0000' }),
   line('2026-01-15', 'p11', 'Card Charge', '-$1.00', { account: 'Cash Balance' }),
 ].join('\n');

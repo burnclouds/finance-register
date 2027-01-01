@@ -1,6 +1,6 @@
 # Slice 14: Bitcoin balance
 
-Owner, 2026-12-30: "Cash app also tracks Bitcoin (btc) balance we should be able to do the same." Build after slice 13.
+Owner, 2026-12-30: "a payment app also tracks Bitcoin (btc) balance we should be able to do the same." Build after slice 13.
 Replaces slice 11's "held at dollar cost".
 
 ## Model

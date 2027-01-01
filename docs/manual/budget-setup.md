@@ -55,7 +55,7 @@ Entries without a category are grouped by payee, largest first. Choose a categor
 Text in a category box counts only when it is the name of one of your categories. Typing part of a name to search and not tapping a line in the list leaves such text. The card shows a red flag quoting it, with a list to choose a category from, **Create** (which opens the New category window) and **Clear the box**. The message above the cards counts these payees; **Show me** lists only them, also ones behind **Show more** or hidden by the search, and **Show all** brings the rest back. If you make a category with that name later, the text becomes that category and you are told.
 
 ### Money moved to another account (Transfer to…)
-Some money out is not spending: a cash machine withdrawal, if you keep a register for your cash. If you do not, give it a spending category such as “Cash” as usual. If you do, press **Transfer to…** on the card (**Transfer from…** for money in) and choose the account, or **New account…** to make one there and then (it is suggested as a Cash account, empty, opened the day before the first of these entries). The window lists every entry and what would happen to it, and nothing is written until **Mark them**:
+Some money out is not spending: a cash machine withdrawal, if you keep a register for your cash. If you do not, give it a spending category such as “Cash” as usual. For entries flagged by transfer matching, press **Transfer to…** on the card (**Transfer from…** for money in) and choose the account, or **New account…** to make one there and then (it is suggested as a Cash account, empty, opened the day before the first of these entries). The window lists every entry and what would happen to it, and nothing is written until **Mark them**:
 - **Linked**: the other account already has the opposite amount within 5 days. The two become one transfer.
 - **Joined**: a transfer already has this side added for you; your entry takes its place.
 - **A new matching entry** is made in the other account where there is nothing to link.
@@ -77,14 +77,14 @@ Paying a credit card moves money to the card, so it is a transfer and has no cat
 The guess can be wrong or miss one, for example where the bank’s text names neither the card nor a payment.
 
 ## 4. Repeating payments
-Subscriptions, bills and regular income found in your history, with how often, how much and the cost a year. Some are marked as possibly stopped or not certain. Change an amount if you like, tick the ones you want and press **Set up … repeating items**. They appear on the **Recurring** screen; nothing is entered by itself.
+Subscriptions, bills and regular income found in your history, with how often, how much and the cost a year. If the usual gap has passed, the card shows the last payment date. Choose at least one item to enable setup. Change an amount if you like, tick the ones you want and press **Set up … repeating items**. They appear on the **Recurring** screen; nothing is entered by itself.
 
 A charge that comes once a year shows only once in one year of history, so it is not found here.
 
 ## 5. The proposed budget
 Under each category, the left figure shows last year's recorded amount and the right shows the new year's proposal. Monthly lines show the amount each month. Parent totals include their children. Spending and income totals count each line once. The new column counts only amounts to write. A dash means no new amount. Tap a name to see the months and edit the line. Press **Done** to close it. Changes stay in this tab through a reload until you write or discard the draft. A category paid in at least two thirds of the months on record, and in at least three, gets a monthly amount; others a yearly one. So rent paid in each of six months is offered monthly. You can switch, change the amount or **Leave this out**.
 
-- With less than a full year, choose whether to scale up or use what was there.
+- Under **Scale to twelve months?**, choose Yes to scale every line and count yearly charges once, No to keep recorded amounts, or As proposed to scale monthly amounts only.
 - A category where one month dominates is pointed out. If it is a yearly bill, check the amount.
 - Money without a category is not in the budget; the screen says how much. Press **Categorise them** to return to Categories.
 - A category that already has an amount for the new year keeps it unless you tick **Replace it**, which also removes that year's month amounts.
@@ -94,12 +94,14 @@ Press **Write the 2027 budget** (the year it is for) and confirm. Amounts can be
 ### Reviewing the proposal
 If spending categories on a credit card show more money back than spent, check that card at the top of step 5. Open **Money in and out are reversed** to review and confirm a correction, or tick that you checked the figures for each flagged card to enable Write. Expand **Not proposed** to see the reasons.
 
-Tap a category for **Rename** or **Delete**. Choose where its entries go before deleting. The row shows amounts already set for next year. **Remove next year's existing amount** clears that category's annual amount and month overrides for that year. Each change has its own confirmation and takes effect immediately. Save a file first to make **Undo** available in Unsaved changes. Undo each amount separately before saving again.
+Tap a category for **Rename**. Use **Leave this out** to skip it. To delete a category, open **Categories**. The row shows amounts already set for next year. **Remove next year's existing amount** clears that category's annual amount and month overrides for that year. Each change has its own confirmation and takes effect immediately. Save a file first to make **Undo** available in Unsaved changes. Undo each amount separately before saving again.
 
 ### Reviewing unmatched entries
 
-**Not this pair** rules out just the proposed pairing. **Not this time** returns one unmatched entry to category review on this device. Tick several and use the button with the selected count to return them together. **Categorise** opens the category chooser for this entry. **Never for this payee** applies to the payee across entries. Use **Bring back** to reconsider a dismissal.
+**Not this pair** rules out just the proposed pairing. **Not this time** returns one unmatched entry to category review on this device. Tick several and use the button with the selected count to return them together. **Never for this payee** applies to the payee across entries. Use **Bring back** to reconsider a dismissal.
 
 Reward credits and cashback stay out of transfer matching. A payment app transfer to a merchant can be categorised as spending. A matching entry in another account can still be reviewed.
 
 Repeating items start on the first scheduled date from today onwards after the last occurrence seen. The guide leaves apparently stopped payments and likely reversed card purchases unticked and explains why.
+
+In step 5, expand **Set individual amounts** and choose a category. Copy the source year's budget, enter a yearly amount and choose the month for leftover cents, or choose **By month** and fill in individual months. Select **Review amount** to check the monthly shares, resolve any questions about covers and review existing amounts. With **By month**, typed amounts replace existing amounts. **Keep** preserves the months left blank. **Write these** saves that category immediately. When writing the proposed budget later, leave the replacement box clear to keep your saved amounts.

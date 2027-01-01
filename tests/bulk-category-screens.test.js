@@ -161,3 +161,34 @@ test('setup: what was done is still said once every group is categorised', async
   assert.match(setup.textContent, /has a category/);
   assert.match(setup.textContent, /3 entries given “Sample Food”/);
 });
+
+test('register: shift selects a visible range without writing', async () => {
+  const s = await page('register');
+  const before = structuredClone(await s.data());
+  await press(buttonNamed(s.root, 'Select entries'));
+  const boxes = ticks(s, 'pick');
+  const selected = () => boxes.map(b => b.checked);
+  boxes[1].checked = true;
+  boxes[1].fire('click');
+  boxes[1].fire('change');
+  boxes[4].checked = true;
+  boxes[4].fire('click', { shiftKey: true });
+  boxes[4].fire('change');
+  assert.deepEqual(selected(), [false, true, true, true, true]);
+  boxes[2].checked = false;
+  boxes[2].fire('click');
+  boxes[2].fire('change');
+  assert.deepEqual(selected(), [false, false, true, false, false]);
+  boxes[4].fire('click', { shiftKey: true });
+  boxes[4].fire('change');
+  await press(inBar(s, 'Select all shown'));
+  const all = ticks(s, 'pick');
+  all[2].checked = false;
+  all[2].fire('click');
+  all[2].fire('change');
+  assert.deepEqual(all.map(box => box.checked), [true, true, false, true, true]);
+  all[0].fire('click', { shiftKey: true });
+  s.root.querySelector('.register').fire('keydown', { key: 'Escape' });
+  assert.ok(all.every(b => !b.checked));
+  assert.deepEqual(await s.data(), before);
+});

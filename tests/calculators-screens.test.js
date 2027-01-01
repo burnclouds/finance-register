@@ -516,17 +516,21 @@ test('cancelling Edit account or Close account returns the focus to its button',
 
 test('debt payoff reads owed balances and keeps payment inputs locally', async () => {
   const held = await register();
-  await held.ok(R.addAccount, { name: 'Example Card', type: 'credit', openingBalanceCents: -5000,
+  await held.ok(R.addAccount, { name: 'Example Card', type: 'credit', aprBps: 1250, openingBalanceCents: -5000,
     openingDate: '2020-01-01' });
   const s = await page(held);
   click(buttonNamed(s.root, 'Debt payoff'));
   await settle(() => s.box()?.querySelector('[name=rate]'));
+  assert.equal(s.box().querySelector('[name=rate]').value, '12.5');
+  assert.match(s.box().textContent, /Changing a value clears the results/);
   assert.match(s.box().textContent, /Example Card/);
   assert.match(s.box().textContent, /\$50.00/);
   s.set('rate', '0');
   s.set('minimum', '25');
   click(buttonNamed(s.box(), 'Compare plans'));
-  assert.match(s.said(), /Debt-free in month 2/);
+  const now = new Date();
+  const end = new Date(now.getFullYear(), now.getMonth() + 2, 1);
+  assert.ok(s.said().includes('Debt-free in ' + end.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) + ' (month 2)'));
   await settle();
   assert.equal((await kept(s.store, 'payoff')).values.debts[0].minimum, '25');
 });
@@ -546,8 +550,8 @@ test('both payoff plans delay for savings and show match lost during debt paymen
   assert.match(s.said(), /Enter a monthly extra/);
   s.set('extra', '100');
   compare();
-  assert.match(s.said(), /shortfall: \$200.01.*full in month 3/);
-  assert.equal(s.said().split('Debt-free in month 4').length, 3);
+  assert.match(s.said(), /shortfall: \$200.01.*full in .*?\(month 3\)/);
+  assert.equal(s.said().split(/Debt-free in \w+ \d{4} \(month 4\)/).length, 3);
   assert.match(s.said(), /lose \$0.00/);
   s.set('contribution', '80');
   s.set('match', '35.01');
@@ -555,7 +559,7 @@ test('both payoff plans delay for savings and show match lost during debt paymen
   assert.equal(s.said().split('lose $140.04').length, 3);
   s.set('target', '799.99');
   compare();
-  assert.match(s.said(), /Starter fund: met.*starts in month 1.*Debt-free in month 3/);
+  assert.match(s.said(), /Starter fund: met.*starts in .*?\(month 1\).*Debt-free in .*?\(month 3\)/);
 });
 
 test('debt comparison charts both plans only when payments cover interest', async () => {
@@ -598,13 +602,15 @@ test('payoff chart distinguishes plans when the larger debt has higher APR', asy
   type(rates[1], '18');
   for (const field of s.box().querySelectorAll('[name=minimum]')) type(field, '25');
   click(buttonNamed(s.box(), 'Compare plans'));
+  assert.match(s.box().textContent, /Snowball \(smallest balance first\)/);
+  assert.match(s.box().textContent, /Avalanche \(highest rate first\)/);
   const chart = s.box().querySelector('.calc-results svg');
   const paths = chart.querySelectorAll('path');
   assert.equal(paths.length, 2);
   assert.notEqual(paths[0].getAttribute('d'), paths[1].getAttribute('d'));
   const labels = chart.querySelectorAll('text');
   const positions = ['Snowball', 'Avalanche'].map((name, index) => {
-    const label = [...labels].find(node => node.textContent.startsWith(name + ' · month '));
+    const label = [...labels].find(node => node.textContent.startsWith(name + ' · '));
     assert.ok(label);
     const [x, y] = paths[index].getAttribute('d').split('L').at(-1).split(' ').map(Number);
     assert.ok(Number(label.getAttribute('x')) > x);

@@ -1,3 +1,4 @@
+import { today } from '../draft.js';
 import { bankPanel } from './bankcategories.js';
 import { importBank, stageBank } from '../bankcategories.js';
 import { canonical } from '../../kit/records.js';
@@ -22,7 +23,7 @@ import { resolveName } from '../forms.js';
 import { searchCategories } from '../suggest.js';
 import { suggester } from '../learned.js';
 import { accountList, categoryLabels, registerView } from '../view.js';
-import { MONEY_TYPES, makeAccount } from '../schema.js';
+import { MONEY_TYPES, makeAccount, normalizePayee } from '../schema.js';
 import { TYPE_NAMES, balanceText, money } from '../wording.js';
 import { categoryBox, categoryFlag, typedMatch } from './category.js';
 import { offer } from './suggestions.js';
@@ -589,6 +590,26 @@ export function importScreen(app) {
     return `${target.date} ${who}: ${moneyWords(target.cents)}`;
   }
 
+  function matchDetails(item) {
+    if (item.class !== 'possible' && item.class !== 'maybe') return [];
+    const { target, row } = item;
+    const lines = [];
+    if (item.class === 'possible' && target.date === row.date && target.cents === row.cents
+      && normalizePayee(target.payee ?? '') && normalizePayee(target.payee) === normalizePayee(row.payee ?? '')) {
+      lines.push(el('div', {}, 'Suggested: match'));
+    }
+    const data = app.data();
+    const record = data.entries.find(r => r.id === target.id);
+    const at = record?.imports?.find(note => note.made === true
+      && (note.side ?? '') === (target.side ?? ''))?.at;
+    if (at && Number.isFinite(Date.parse(at))) {
+      const id = target.side === 'from' ? record.fromAccountId : target.side === 'to' ? record.toAccountId : record.accountId;
+      const account = data.accounts.find(a => a.id === id);
+      lines.push(el('div', { class: 'note' }, `${account?.name ?? 'a missing account'} · Imported ${today(new Date(at))}`));
+    }
+    return lines;
+  }
+
   function categoryPart(item) {
     const slot = el('div', { class: 'import-category' });
     const choice = state.choices[item.index];
@@ -774,6 +795,7 @@ export function importScreen(app) {
         balanceLine(item.index),
         item.target && el('div', { class: 'import-target' },
           el('span', { class: 'note' }, 'In the register: '), targetWords(item)),
+        ...matchDetails(item),
         choicePart(item),
         action === 'add' && (onCoin(row) ? el('p', { class: 'note' }, 'On the Bitcoin account: not spending or income.')
           : asTransfer(row) ? el('p', { class: 'note' }, 'A transfer: not spending or income.') : categoryPart(item)),

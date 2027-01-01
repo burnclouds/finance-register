@@ -472,9 +472,9 @@ test('Undo of an import that moved an opening quantity puts it back', () => {
 
 test('a later file finds the Bitcoin account though an older savings account had the plain name', () => {
   const d = device();
-  d.account('Cash App - Bitcoin', 'savings');
-  const coin = d.account('Cash App - Bitcoin 2', 'bitcoin');
-  assert.equal(bitcoinAccount(d.data, 'Cash App'), coin);
+  d.account('Payment App - Bitcoin', 'savings');
+  const coin = d.account('Payment App - Bitcoin 2', 'bitcoin');
+  assert.equal(bitcoinAccount(d.data, 'Payment App'), coin);
   assert.equal(bitcoinAccount(d.data, 'Other'), null);
 });
 

@@ -10,7 +10,7 @@ For each expense category:
 | Budgeted | The amount for this month, with its covers added or taken off. **Not set** means none was given; it is not the same as $0.00. |
 | Carried in | What earlier months left over, only with **Carry over** ticked. |
 | Spent | What was spent in this month. |
-| Remaining | Budgeted plus carried in, less spent. Below zero is overspent. |
+| Remaining | Without a budget amount this shows **No amount set**. Otherwise it is budgeted plus carried in, less spent. Below zero is overspent. |
 
 Subcategories are set in from their parent.
 
@@ -46,7 +46,7 @@ If some months of that year have amounts of their own, they are listed, and you 
 A yearly amount is for its own year only; it does not continue into the next.
 
 ## Categories
-On the Budget screen, its year review and its charts, the button at the bottom right is **+ New budget line** (it does not add an entry; go back to the accounts for that). It adds a category, or a subcategory when you choose **Inside**, with an amount if you type one: for the month on show only, for every month of the year, or for the whole year.
+On Budget, press **+ Add entry**, then **New budget line**. With no account available, the button opens the budget line form directly. It adds a category, or a subcategory when you choose **Inside**, with an amount if you type one: for the month on show only, for every month of the year, or for the whole year.
 
 A name written **Parent: Child** means **Child** under the existing **Parent**, whatever the capitals. A parent's name is never repeated, and a category that is already there is not made a second time. A colon that names no category is kept as typed.
 
@@ -97,7 +97,7 @@ A group's remembered category is not changed by this, so later imports still get
 - The amount of a transfer never counts.
 - A refund (money in, in an expense category) reduces what was spent.
 - A category you named "Transfer" in an older file, used on an ordinary entry, counts like any other.
-- **Uncategorised** money is shown on its own, money out and money in apart. Money out is part of total spending; money in is part of total income.
+- **Uncategorised** money is shown on its own, money out and money in apart. Money out is part of total spending; money in is part of total income. Press **Show them** to open a matching account for that month. Your search, status and **Show closed** settings still apply. Switch accounts to see the same filter there.
 - Money in a category that no longer exists is shown as **Missing category**, and one that was deleted but is still used is marked **Deleted**.
 - Accounts of every kind count, closed ones too.
 
@@ -156,18 +156,7 @@ For each line, and for each parent with its subcategories:
 Carry over is not counted. Income lines show **Expected**, **Received** and their difference (received less expected). Uncategorised money is shown and is not in these totals.
 
 ### Setting the next year
-Under each line, **Leave as it is** is chosen at first. You can instead choose **Copy budget**, **Use actual** (what was spent or received) or **Type an amount**. Then press **Show what would change**. Nothing is written until you press **Write these**. Changing the year or going back to the months asks before dropping what you chose.
-
-**Copy budget** keeps the way the line was set up:
-
-- a yearly line stays yearly, with the same month taking the odd cents, and month amounts you typed go to the same months;
-- a line set up month by month is copied to the same months, and months with no amount are given none.
-
-It copies the amounts you set, without covers. A month with a cover from an earlier version of the app inside its amount is listed, and you choose: as it stands, with the cover taken out (not offered where that would be below zero), or nothing of its own (a yearly line then uses the yearly share; a month-by-month line gets no amount).
-
-**Use actual** and **Type an amount** write a yearly amount, spread over twelve months so that they add up to it exactly.
-
-If the new year already has amounts for a line, the list shows them. **Keep the month amounts** (chosen at first) writes over no month amount; a yearly amount you chose does replace the one there, as listed. **Replace them** leaves the year holding only what you chose, removing other month amounts and, for a month-by-month copy, the yearly amount. Each change can be undone under **Unsaved changes**.
+Year review shows the following year’s amounts. Choose **Set amounts in budget setup** to open the guide and set them in step 5.
 
 ## Saving and undoing budget changes
 Budget changes are saved, merged and listed under **Unsaved changes** like entries, and each can be undone. A **Cover** shows as one line, and undoing it restores both categories. Each cleared month amount has its own line, so undoing a yearly amount does not by itself bring back the months cleared with it.

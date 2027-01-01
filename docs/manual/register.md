@@ -4,6 +4,7 @@
 Entries are kept in this browser on this device, and the browser can discard them: clearing its data does, and so may a shortage of space. The app asks the browser to keep them and says so if it will not promise. **Save them to a file** to keep them outside the browser, and to use them on another device.
 
 ## Start
+The Accounts column always offers **Import a bank file**, **Payees** and **Categories**.
 The first screen offers two things:
 
 - **Start a new register**, then **Add account**.
@@ -17,6 +18,8 @@ The first screen offers two things:
 | Blue | What is here is what was saved. |
 | Yellow | Something is not saved yet; a label says how many changes, or **Not yet saved**. |
 | Green | A save is being written. |
+
+If the browser may discard your entries, **Dismiss** hides the warning on this device across reloads. It returns when you open another register or use **Remove data from this device**.
 
 The button also turns yellow when the app finds that the file Quick Save writes does not hold what is on this device: it is empty, damaged, unreadable, a saved copy, another register, or has lost something it had (an older version was put back, or a deletion is gone). This applies when you Quick Save and when you open that file, even if you then press **Cancel**. It stays yellow until a save to it succeeds, or you open a good version of it.
 
@@ -116,11 +119,11 @@ Google Drive can hold the register in place of a file on this device. **It is un
 When importing a bank file, this browser remembers the last account used for each institution, regardless of capitalisation, and offers it again if it is open. Remove data from this device clears these choices for this folder.
 The line above the import plan shows the date and amount columns, date format and inversion setting as you change them.
 
-- Types: [Bitcoin](#bitcoin-accounts) and the [retirement and investment](#retirement-and-investment-accounts) types, described below; checking, savings, credit card, cash, loan, and **payment app or store balance**: PayPal, Cash App, Venmo, an Amazon gift card balance and the like. That last one is money you hold, like cash or savings: it may go to zero, and you move money to and from a bank with a transfer. A payment you made with a linked card belongs to the card's account, not here.
+- Types: [Bitcoin](#bitcoin-accounts) and the [retirement and investment](#retirement-and-investment-accounts) types, described below; checking, savings, credit card, cash, loan, and **payment app or store balance**: PayPal, Payment App, Venmo, an Amazon gift card balance and the like. That last one is money you hold, like cash or savings: it may go to zero, and you move money to and from a bank with a transfer. A payment you made with a linked card belongs to the card's account, not here.
 - **Balance typed is** says what the figure means. See [Opening or current balance](#opening-or-current-balance). For a credit card or loan you type the **amount owed**; for the others the balance, which may be negative. Type 0 if there is none.
 - The other boxes (limit, interest rate, due day and so on) are optional.
 - **Edit account** changes any of these (Name is under Type). A change to or from Bitcoin is refused, and so is one between everyday and retirement or investment types once the account has entries.
-- The **Accounts** list groups open accounts as **Cash**, **Debts**, and **Retirement and investments** (with Bitcoin), each with a total. A total with Bitcoin in it is marked an estimate; an account whose value is unknown is named as not counted, never taken as zero.
+- The **Accounts** list groups open accounts as **Bank accounts**, **Debts**, and **Retirement and investments** (with Bitcoin), each with a total. A total with Bitcoin in it is marked an estimate; an account whose value is unknown is named as not counted, never taken as zero.
 - Two accounts cannot have the same name, closed ones included; capitals and spaces at either end do not count. The same holds for two categories inside the same parent. If two devices each added one, a warning lists the pair.
 - **Close account** hides an account and keeps its history. Tick **Show closed** to see closed accounts: they are listed below the open ones, under a line and a **Closed** heading, each tagged **Closed** with the date it was closed. The tag is also beside the name at the top of its register. Where a closed account appears among the account choices while you edit one of its entries, it reads **(closed)**. Use **Reopen** to use it again.
 - Go to the list or another account and back, and each account is scrolled where you left it, with the rows you had shown. Filters apply to every account and are kept over a reload; rows added with **Show more** are not.
@@ -170,7 +173,7 @@ Types **401(k)**, **TSP**, **IRA** (traditional or Roth, if you say) and **Inves
 ## Bitcoin accounts
 The balance is a quantity of Bitcoin, held in satoshis (100,000,000 to one BTC). Dollars appear beside it.
 
-**Typing a quantity.** Every box for one has a **Unit**: **Satoshis (₿ in Cash App)**, the usual choice, or **BTC**. Cash App's "₿233,179" means 233,179 satoshis, which is 0.00233179 BTC. The line under the box says what you typed in the other unit; check it before saving. Satoshis are whole numbers. Choosing a unit does not convert what you typed; only a figure the app filled in itself is rewritten in the new unit. More than 21,000,000 BTC is refused.
+**Typing a quantity.** Every box for one has a **Unit**: **Satoshis (₿ in Payment App)**, the usual choice, or **BTC**. Payment App's "₿233,179" means 233,179 satoshis, which is 0.00233179 BTC. The line under the box says what you typed in the other unit; check it before saving. Satoshis are whole numbers. Choosing a unit does not convert what you typed; only a figure the app filled in itself is rewritten in the new unit. More than 21,000,000 BTC is refused.
 
 **Seeing a quantity.** It is written both ways: **₿233,179 · 0.00233179 BTC**.
 
@@ -181,10 +184,10 @@ The balance is a quantity of Bitcoin, held in satoshis (100,000,000 to one BTC).
 - The register shows the Bitcoin held; **dollars put in** (buys less sells, **not a tax cost basis**); the price and its date; the **estimated value**; and the difference. The opening dollar cost is optional; where it was not given, the difference reads unknown.
 - Buying, selling, sending and receiving are not spending or income.
 - Reconcile is in Bitcoin. Closing goes by the Bitcoin held: record it as sold or sent first, or close and keep it.
-- A Bitcoin account takes no ordinary entry, repeating item or bank file of its own. A payment app's file records its Bitcoin rows here (see [Import](import.md#a-payment-apps-export-cash-app-style)).
+- A Bitcoin account takes no ordinary entry, repeating item or bank file of its own. A payment app's file records its Bitcoin rows here (see [Import](import.md#a-payment-apps-export)).
 
 ## Adding an entry
-Press **+ New entry**, at the bottom right of the accounts screen and of every account (on the Budget screen the button adds a [budget line](budget.md#categories) instead). A window opens over the page. You can scroll inside the window while the page behind it stays in place.
+Press **+ New entry**, at the bottom right of the accounts screen and of every account or **+ Add entry** on Budget. A window opens over the page. You can scroll inside the window while the page behind it stays in place.
 
 - **Account** is required. It starts as the account on screen. With none on screen (or a closed one) it is the account you last added to on this device, if that is still open; otherwise choose one. Only open accounts are listed.
 - **Date:** type it, or step a day with − and +. It stays for the next entry.
@@ -205,7 +208,7 @@ A year before 1900 is refused, so type all four digits.
 **Budget transfer…** in the New entry window moves what counts as spent from one category to another with no money moving. See [Moving spending between categories](budget.md#moving-spending-between-categories-budget-transfer).
 
 ### Splits
-Press **Split** to divide an entry between categories. **Remaining** shows what is still to be given a category, and **Assign remainder** puts it in the first empty line, or else the last. In an outflow, type split amounts as money out; a minus means money back. A split with a memo is shown as a split even when it is the only one.
+Choose **New…** under Category to add your first category. Press **Split** to divide an entry between categories. **Remaining** shows what is still to be given a category, and **Assign remainder** puts it in the first empty line, or else the last. In an outflow, type split amounts as money out; a minus means money back. A split with a memo is shown as a split even when it is the only one.
 
 ### Transfers
 In a new entry, type **Transfer** (or **Transfer:**) in the payee box to list your other open accounts, and type on to narrow them, as in **Transfer: sav**. Typing part of an account's name also lists it, above earlier payees. Choose **Transfer: (account)** from the list, or type it or the account's name in full and move on. Text starting **Transfer:** that names no such account is refused, unless an earlier entry has exactly that payee. Outflow sends money to that account; inflow brings money from it. A payee you pick from the list stays a payee, even if an account has the same name. **Not a transfer** goes back.
@@ -244,6 +247,8 @@ It is offered as a **Use …** button on setup step 3, the **Payees** screen, th
 - **Open** beside an entry shows it over the window, to look at or change (to delete it or make it a transfer, use the register). Your ticks and choices are still there when you come back. An entry that now has a category leaves the list.
 
 ## Setting one category on many entries
+On a computer, tick the first entry and Shift-click the last to select both and every shown row between them. After **Select all shown**, untick any single entry to leave it out. Press Escape to clear the range or click a box to select just that entry.
+
 Press **Select entries**, tick rows (or **Select all shown**, which takes only the rows on screen, after any search or filter), then **Set category…**. Press **Done selecting** to stop. The **Payees** screen and budget setup step 3 have the same **Set category…**. Beside it, **Transfer…** makes the ticked entries [transfers to or from another account](budget-setup.md#money-moved-to-another-account-transfer-to).
 
 The window says how many entries will get the category. If some already have another, or are reconciled, you are asked before anything is written. Reconciled entries stay reconciled. Split entries, transfers, and value or Bitcoin records are left as they are, and counted. Retirement, investment and Bitcoin accounts have no **Select entries**.
@@ -263,6 +268,10 @@ The register shows this calendar year, which is also the tax year. Everything st
 To close a year of imported entries, see **Tick all through** under [Reconcile](reconcile.md). History, the budget, the calculators, **Export CSV** and **Print** always cover every year.
 
 ## Finding entries
+
+Type in **Search and filter** and press **Find in all accounts** to search payees, memos, categories and amounts across all years in open accounts. Press a result to open the entry in its register.
+Choose **No category** in the category filter to find entries without a category, including zero amounts. In Gross, deposits linked to a paycheck are excluded from this filter.
+
 **Search and filter** narrows by text, category, mark and dates, among the years shown. When earlier years are not included, the app says so and how many more entries pass there; press **Search all years** to include them (**Clear** ends that). Filters stay, through editing and reloading, until you press **Clear**. If something you just added is hidden by them, the app says so. The balance beside each row is always that of the whole account.
 
 Rows are listed newest first, 200 at a time (**Show more**). Each row shows the account's **Balance** after it, in the year view too.

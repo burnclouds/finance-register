@@ -144,6 +144,9 @@ test('undecided rows block Import; a match and an add are written once, and one 
   assert.equal(rows(s).length, 4);
   assert.match(rowFor(s, 'Invented Landlord').textContent, /Possible duplicate.*In the register: 2026-01-05/);
   assert.match(rowFor(s, 'CARD PURCHASE').textContent, /May be this entry.*Typed By Hand/);
+  assert.match(rowFor(s, 'Landlord').textContent, /Suggested: match/);
+  assert.doesNotMatch(rowFor(s, 'Landlord').textContent, /Imported 2026/);
+  assert.doesNotMatch(rowFor(s, 'CARD PURCHASE').textContent, /Suggested: match/);
   assert.match(s.root.textContent, /Money out \$4\.50/);
   assert.equal(rowFor(s, 'Landlord').querySelectorAll('input[type=radio]').filter(r => r.checked).length, 0);
   assert.equal(go(s).disabled, true);
@@ -489,4 +492,18 @@ test('matching rows take precedence over open and closed import preferences', as
     assert.ok(clearKept('/t/'));
     assert.equal(last.get('invented bank'), '');
   }
+});
+
+test('preview shows the first import date without changing stored entries or choosing a match', async () => {
+  const s = await page();
+  await start(s, 'Date,Description,Amount\n01/15/2026,Invented Cafe,-4.50\n');
+  await submit(s);
+  const before = (await s.data()).entries;
+  const cafe = before.find(e => e.payee === 'Invented Cafe');
+  await start(s, 'Date,Description,Amount\n01/16/2026,Invented Cafe,-4.50\n');
+  const row = rowFor(s, 'Invented Cafe');
+  assert.ok(row.textContent.includes('Example Checking · Imported ' + cafe.imports[0].at.slice(0, 10)));
+  assert.doesNotMatch(row.textContent, /Suggested: match/);
+  assert.equal(row.querySelectorAll('input[type=radio]').some(r => r.checked), false);
+  assert.deepEqual((await s.data()).entries, before);
 });

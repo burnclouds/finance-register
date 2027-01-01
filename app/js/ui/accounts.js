@@ -400,7 +400,8 @@ export function accountsPane(app) {
   const closedSlot = el('div');
   const warningSlot = el('div');
   // With no account yet, one can be made from the bank's file.
-  const importFirst = button('Import a bank file', () => app.startImport(''), { class: 'button import-first' });
+  const importBank = button('Import a bank file', () => app.startImport(''), { class: 'button import-first' });
+  importBank.hidden = false;
   // For a register with nothing in it yet.
   const setup = button('Set up a budget from bank files', () => {
     location.hash = '#setup';
@@ -420,7 +421,11 @@ export function accountsPane(app) {
       button('Paychecks', () => { location.hash = '#paychecks'; })),
     el('div', { class: 'pane-head' }, el('h2', {}, 'Accounts'),
       button('Add account', () => accountDialog(app), { class: 'button primary' })),
-    importFirst, setup,
+    el('div', { class: 'actions' }, importBank),
+    el('div', { class: 'actions' },
+      el('a', { href: '#payees', class: 'button small' }, 'Payees'),
+      el('a', { href: '#categories', class: 'button small' }, 'Categories')),
+    setup,
     list, closedSlot,
     el('label', { class: 'check' }, closed, 'Show closed'),
     warningSlot);
@@ -430,7 +435,6 @@ export function accountsPane(app) {
     const data = app.data();
     closed.checked = app.filters.get().showClosed;
     setup.hidden = data.entries.some(r => !r.deletedAt);
-    importFirst.hidden = data.accounts.some(a => !a.deletedAt);
     const accounts = accountList(data, { showClosed: closed.checked });
     const row = a => el('li', {},
       el('a', { href: `#a/${a.id}`, 'aria-current': app.accountId() === a.id ? 'page' : null },

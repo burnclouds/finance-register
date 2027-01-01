@@ -1,6 +1,7 @@
 // One account's register: the filters and the rows, with edit and delete in place. New entries are made in the window of
 // `newentry.js`. The filters and an open edit stay as they are while the rows are redrawn around them.
 
+import { NO_CATEGORY } from '../view.js';
 import { liveIds } from '../../kit/merge.js';
 import { canonical } from '../../kit/records.js';
 import { formatSats } from '../btc.js';
@@ -93,6 +94,10 @@ export function registerScreen(app, accountId) {
   }
   // Read afresh each time, so that a page left open over New Year turns with it.
   const thisYear = () => (app.today?.() ?? today()).slice(0, 4);
+  node.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented) picker.clearRange();
+  });
+
   const inScope = date => scope === 'all' || (scope ? date.startsWith(`${scope}-`) : years.inScope(date.slice(0, 4)));
   const scopeOf = date => (years.inScope(date.slice(0, 4)) ? '' : date.slice(0, 4));
 
@@ -136,21 +141,44 @@ export function registerScreen(app, accountId) {
     limit = PAGE;
     drawRows();
   };
-  filterText.addEventListener('input', () => filtered({ text: filterText.value }));
+  filterText.addEventListener('input', () => {
+    matches.replaceChildren();
+    filtered({ text: filterText.value });
+  });
   filterStatus.addEventListener('change', () => filtered({ status: filterStatus.value }));
   dateFrom.addEventListener('input', () => filtered({ dateFrom: dateFrom.value }));
   dateTo.addEventListener('input', () => filtered({ dateTo: dateTo.value }));
   const filterTitle = el('summary', {}, 'Search and filter');
   const filterBox = el('details', { class: 'filters' }, filterTitle);
 
+  const matches = el('div', { class: 'actions' });
+  function findAcrossAccounts() {
+    const text = filterText.value.trim();
+    matches.replaceChildren();
+    if (!text) {
+      matches.textContent = 'Type a search first.';
+      return;
+    }
+    const data = app.data();
+    for (const account of accountList(data)) {
+      const rows = registerView(data, account.id).rows;
+      for (const row of filterRows(data, rows, { text }).rows) {
+        matches.append(button(`${account.name} · ${row.date} · ${row.payee} · ${money(row.amountCents)}`,
+          () => app.openEntry(account.id, row.id)));
+      }
+    }
+    if (!matches.children.length) matches.textContent = 'No matching entries.';
+  }
+
   function drawFilters() {
     const held = app.filters.get();
+    matches.replaceChildren();
     filterText.value = held.text;
     filterStatus.value = held.status;
     dateFrom.value = held.dateFrom;
     dateTo.value = held.dateTo;
     filterCategory = categoryBox(app, {
-      name: 'filterCategory', filter: true, text: categoryLabels(app.data()).get(held.categoryId) ?? '',
+      name: 'filterCategory', filter: true, text: held.categoryId === NO_CATEGORY ? 'No category' : categoryLabels(app.data()).get(held.categoryId) ?? '',
       // Narrowed only once the text names a category.
       onChange: (categoryId, text) => filtered({ categoryId: text ? categoryId || resolveName(searchCategories(app.data(), ''), text) : '' }),
     });
@@ -163,7 +191,8 @@ export function registerScreen(app, accountId) {
         if (scope === 'all') scope = '';
         drawFilters();
         app.refresh();
-      })));
+      }),
+      button('Find in all accounts', findAcrossAccounts)), matches);
     filterBox.open = app.filters.isActive() || filterBox.open;
     filterSlot.replaceChildren(filterBox);
   }
@@ -498,7 +527,7 @@ export function registerScreen(app, accountId) {
     const labels = categoryLabels(app.data());
     const parts = [
       held.text.trim() && `Search “${held.text.trim()}”.`,
-      held.categoryId && `Category ${labels.get(held.categoryId) ?? 'missing'} and under.`,
+      held.categoryId === NO_CATEGORY ? 'No category.' : held.categoryId && `Category ${labels.get(held.categoryId) ?? 'missing'} and under.`,
       held.status && `Mark: ${held.status}.`,
     ].filter(Boolean);
     const dates = held.dateFrom && held.dateTo ? `From ${held.dateFrom} to ${held.dateTo}.`
@@ -715,6 +744,10 @@ export function registerScreen(app, accountId) {
     warningSlot.replaceChildren(warningBox(warningLines(data, checked.found, accountId)));
     drawClosed();
     readYears(data);
+    if (app.uncategorisedAsked === accountId) {
+      scope = years.closed.length ? 'all' : '';
+      app.uncategorisedAsked = null;
+    }
     drawYears();
     if (!filterCategory || !filterSlot.contains(document.activeElement)) drawFilters();
     drawRows();

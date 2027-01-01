@@ -62,7 +62,7 @@ const showClosed = (root, on = true) => {
 const pane = root => root.querySelector('.accounts');
 const lists = root => pane(root).querySelectorAll('.account-list')
   .map(list => list.querySelectorAll('.account-name').map(n => n.textContent));
-const balancesShown = root => Object.fromEntries(pane(root).querySelectorAll('a')
+const balancesShown = root => Object.fromEntries([...pane(root).querySelectorAll('a')].filter(a => a.querySelector('.account-name'))
   .map(a => [a.querySelector('.account-name').textContent, a.querySelector('.account-balance').textContent]));
 
 test('closed accounts come after a divider and a "Closed" heading, each tagged with its date', async () => {

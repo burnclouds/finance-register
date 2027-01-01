@@ -33,7 +33,7 @@ export function formatBtc(sats) {
   return `${sats < 0 ? '-' : ''}${grouped(whole)}${decimals ? `.${decimals}` : ''} BTC`;
 }
 
-// Both units, so that neither can be taken for the other: "₿233,179 · 0.00233179 BTC". ₿ is satoshis, as in Cash App.
+// Both units, so that neither can be taken for the other: "₿233,179 · 0.00233179 BTC". ₿ is satoshis, as.
 export function formatSats(sats) {
   if (!Number.isSafeInteger(sats)) return 'unknown';
   return `${sats < 0 ? '-' : ''}₿${grouped(Math.abs(sats))} · ${formatBtc(sats)}`;
@@ -41,7 +41,7 @@ export function formatSats(sats) {
 
 const grouped = whole => String(whole).replace(/\B(?=(\d{3})+$)/g, ',');
 
-export const UNITS = [['sats', 'Satoshis (₿ in Cash App)'], ['btc', 'BTC']];
+export const UNITS = [['sats', 'Satoshis (₿)'], ['btc', 'BTC']];
 // All the Bitcoin there can ever be. A limit on what is typed, not on what a file holds.
 const CAP = 21_000_000n * SATS;
 

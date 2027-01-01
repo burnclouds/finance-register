@@ -17,7 +17,6 @@ export function newEntry(app) {
   let form = null;
   const failure = el('p', { class: 'problem entry-failed', role: 'alert' });
   const added = el('p', { class: 'notice', role: 'status' });
-  // On the Budget screen the same button adds a budget line instead.
   const onBudget = () => app.hash?.() === '#budget';
   const onPaychecks = () => app.hash?.() === '#paychecks';
   // The window closes first, keeping what is typed in it.
@@ -25,16 +24,20 @@ export function newEntry(app) {
     box.close();
     app.openPaycheck();
   }, { class: 'button small entry-paycheck' });
+  const line = button('New budget line', () => {
+    box.close();
+    app.addLine();
+  }, { class: 'button small' });
   const move = button('Budget transfer…', async () => {
     box.close();
     const said = await budgetTransferDialog(app, { accountId: defaultAccount() });
     if (said) app.refresh();
   }, { class: 'button small', name: 'budget-transfer' });
-  const opener = button('+ New entry', () => (onBudget() ? app.addLine() : onPaychecks() ? app.openPaycheck() : open()),
+  const opener = button('+ New entry', () => (onBudget() && !openAccounts().length ? app.addLine() : onPaychecks() ? app.openPaycheck() : open()),
     { class: 'button primary new-entry', 'aria-haspopup': 'dialog' });
   const box = el('dialog', { class: 'entry-dialog', 'aria-labelledby': 'entry-title' },
     el('div', { class: 'entry-head' }, el('h2', { id: 'entry-title' }, 'New entry'), button('Close', () => box.close())),
-    el('div', { class: 'actions' }, paycheck, move), failure, added);
+    el('div', { class: 'actions' }, paycheck, move, line), failure, added);
   box.addEventListener('close', () => {
     // A notice of a write still running stays in sight.
     for (const notice of box.querySelectorAll('.busy')) document.body.append(notice);
@@ -121,7 +124,7 @@ export function newEntry(app) {
     keepTyped: () => !form || app.drafts.keep(NEW_ENTRY, form.value()),
     refresh() {
       // It would cover the cards of the setup and matching screens.
-      opener.textContent = onBudget() ? '+ New budget line' : onPaychecks() ? '+ New paycheck' : '+ New entry';
+      opener.textContent = onBudget() ? '+ Add entry' : onPaychecks() ? '+ New paycheck' : '+ New entry';
       opener.hidden = !onBudget() && !onPaychecks() && (!openAccounts().length || ['#setup', '#match', '#payees', '#categories'].includes(app.hash?.()));
       form?.syncAccounts();
     },

@@ -71,7 +71,7 @@ test('the first screen offers the import, which starts a register and offers a n
   assert.deepEqual((await s.data()).accounts, []);
 });
 
-test('the empty Accounts pane offers the import only while there is no account', async () => {
+test('the empty Accounts pane offers the import before the first account', async () => {
   const s = await page();
   const button = buttonNamed(s.root.querySelector('.accounts'), 'Import a bank file');
   assert.equal(button.hidden, false);
@@ -103,6 +103,10 @@ test('an OFX file fills in the institution, type, name, balance and date; Import
   const data = await s.data();
   assert.deepEqual(data.accounts.map(a => [a.name, a.type, a.openingBalanceCents, a.openingDate]),
     [['Rainy day', 'savings', 90000, '2026-01-10']]);
+  const pane = s.root.querySelector('.accounts');
+  assert.equal(buttonNamed(pane, 'Import a bank file').hidden, false);
+  assert.match(pane.textContent, /Payees/);
+  assert.match(pane.textContent, /Categories/);
   assert.equal(data.entries.length, 2);
   assert.match(s.root.textContent, /New account: Rainy day\. Imported into Rainy day\. Added: 2/);
   // The next file keeps the institution, and takes a new one the file names.
@@ -185,24 +189,24 @@ test('the payment-app export: Bitcoin offered, ticked, its cost asked for, and b
   const s = await page();
   await s.go('#import');
   await giveFile(APP_CSV, 'app.csv');
-  type(named('institution'), 'Cash App');
+  type(named('institution'), 'Payment App');
   await change(named('newType'), 'checking');
   type(named('newAmount'), '0');
   const coin = () => s.root.querySelector('.new-bitcoin');
   assert.ok(s.root.querySelector('.new-account').contains(coin()));
   assert.equal(coin().hidden, false);
   assert.equal(named('bitcoinTransfers').checked, true);
-  assert.match(coin().textContent, /Bitcoin account, “Cash App - Bitcoin”/);
+  assert.match(coin().textContent, /Bitcoin account, “Payment App - Bitcoin”/);
   assert.match(why(s), /Bitcoin/);
   type(named('bitcoinQuantity'), '0');
   assert.match(s.root.textContent, /3 rows held back/);
   assert.match(s.root.textContent, /Paid from “Visa Debit 0000”/);
   await submit(s);
   const data = await s.data();
-  assert.deepEqual(data.accounts.map(a => a.name).sort(), ['Cash App - Bitcoin', 'Cash App - Checking']);
+  assert.deepEqual(data.accounts.map(a => a.name).sort(), ['Payment App - Bitcoin', 'Payment App - Checking']);
   assert.equal(data.entries.filter(e => e.type === 'transfer').length, 2);
   assert.equal(data.entries.length, 7);
-  const coinAccount = data.accounts.find(a => a.name === 'Cash App - Bitcoin');
+  const coinAccount = data.accounts.find(a => a.name === 'Payment App - Bitcoin');
   assert.deepEqual([coinAccount.type, coinAccount.openingSats], ['bitcoin', 0]);
 });
 

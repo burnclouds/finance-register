@@ -1,7 +1,7 @@
 # Slice 13: opening or current balance, and payment-app accounts
 
 Owner, 2026-12-30: "This field should be a selector, opening or current balance. Also we need to be able to support
-applications like Amazon, PayPal, cashapp, that have their own type of balance."
+applications like Amazon, PayPal, a payment app, that have their own type of balance."
 
 ## Opening or current balance
 - Wherever an account's balance is typed (Add account, Edit account, new account on the import screen): a choice,
@@ -16,7 +16,7 @@ applications like Amazon, PayPal, cashapp, that have their own type of balance."
   marker this question is put for any such import.
 
 ## Payment-app and store balances
-- A new account type **Payment app or store balance** (`wallet`): PayPal, Cash App, Venmo, Amazon gift card balance and
+- A new account type **Payment app or store balance** (`wallet`): PayPal, a payment app, Venmo, Amazon gift card balance and
   the like. It counts like cash or savings: money you hold, may go to zero, has transfers to and from banks.
 - A new type value is a data format change: raise `schemaVersion` to 3 with an upgrade that changes nothing else, per
   the kit's rule, so an older copy refuses the file rather than failing on it.

@@ -50,6 +50,8 @@ async function page({ hash = '#budget', account = true, prepare } = {}) {
 const named = title => document.querySelectorAll('dialog').find(d => d.querySelector('h2').textContent === title);
 const open = async s => {
   click(s.opener());
+  await settle(() => named('New entry') || named('New budget line'));
+  if (!named('New budget line')) click(buttonNamed(named('New entry'), 'New budget line'));
   await settle(() => named('New budget line'));
   return named('New budget line');
 };
@@ -62,12 +64,12 @@ const field = (window, name) => window.querySelector(`[name=${name}]`);
 
 test('on the Budget screen and its views the button adds a budget line; elsewhere an entry', async () => {
   const s = await page();
-  assert.equal(s.opener().textContent, '+ New budget line');
+  assert.equal(s.opener().textContent, '+ Add entry');
   assert.equal(buttonNamed(s.root.querySelector('.budget'), 'Add category'), null);
   click(buttonNamed(s.root, 'Year review'));
-  assert.equal(s.opener().textContent, '+ New budget line');
+  assert.equal(s.opener().textContent, '+ Add entry');
   await open(s);
-  assert.equal(named('New entry'), undefined);
+  assert.equal(named('New entry').hasAttribute('open'), false);
   click(buttonNamed(named('New budget line'), 'Cancel'));
   await s.go('');
   assert.equal(s.opener().textContent, '+ New entry');
@@ -79,6 +81,9 @@ test('on the Budget screen and its views the button adds a budget line; elsewher
 test('it is there with no account, and hidden on the payee screen', async () => {
   const s = await page({ account: false });
   assert.equal(s.opener().hidden, false);
+  click(s.opener());
+  await settle(() => named('New budget line'));
+  click(buttonNamed(named('New budget line'), 'Cancel'));
   await s.go('');
   assert.equal(s.opener().hidden, true);
   await s.go('#payees');

@@ -1,6 +1,6 @@
 # Importing a bank file
 
-**Import bank file** brings the transactions from a bank's export into an account. It is in the **File** menu, and as a button on an open account. With no account yet, **Import a bank file** is also on the first screen (it starts a new register, and cancelling leaves that register empty) and in the empty **Accounts** list. The file picker takes CSV, OFX, QFX and QBO files. A file over 20 MB is refused.
+**Import bank file** brings the transactions from a bank's export into an account. It is in the **File** menu, and as a button on an open account. With no account yet, **Import a bank file** is also on the first screen (it starts a new register, and cancelling leaves that register empty) and stays in the **Accounts** list after you add accounts. The file picker takes CSV, OFX, QFX and QBO files. A file over 20 MB is refused.
 
 Nothing is written until you press **Import**.
 
@@ -41,12 +41,12 @@ Each row in the preview says **Balance after:** the account's balance once that 
 ## Rows from before the balance you typed
 When rows to be added to an account you already have are dated on or before its balance date, the screen asks above **Import** whether the balance already includes them. **Import** waits for an answer. An existing Bitcoin account that takes the other side of a transfer is asked about too. See [Importing history later](register.md#opening-or-current-balance). Only rows being added count: an amount you let the import change on a matched entry is not part of the question.
 
-## A payment app's export (Cash App style)
+## A payment app's export
 It is recognised by its column headings and needs no column choices. The type **Payment app or store balance** is suggested; you can change it. The file gives no balance, so enter the opening or current balance. For other payment apps and stores, including PayPal and Amazon, type entries by hand or choose the CSV columns yourself.
 
 - The amount is **Net Amount**. The date is taken as written, whatever the time zone.
 - The payee is the sender or receiver, else the notes, else the transaction type.
-- Held back, with the reason: a status other than COMPLETE, a zero amount, a currency other than USD (Bitcoin rows are [recorded by quantity](#a-payment-apps-export-cash-app-style) instead).
+- Held back, with the reason: a status other than COMPLETE, a zero amount, a currency other than USD (Bitcoin rows are [recorded by quantity](#a-payment-apps-export) instead).
 - A row whose **Account** column names a card or bank, not the app's balance ("Cash", "Your Cash" or a name with "Balance"), is left unticked: that account's own file should have it. Tick it to import it anyway. Deposits and cash-outs are always ticked, as they move money in or out of the balance.
 - **Bitcoin** is recorded by quantity on a [Bitcoin account](register.md#bitcoin-accounts), *<Institution> - Bitcoin*, made with the import and offered ticked. A later file uses the same account.
   - A **buy** or **sell** paid from the balance is a transfer with it: the *Asset Amount* is the quantity, the *Asset Price* the trade's price.
@@ -115,6 +115,8 @@ Each row shows its date, payee and amount, and a label:
 - **May be this repeating entry**: an entry accepted from **Recurring** (or one you said was a repeating item), with no bank ID yet, in this account, with the same payee and money going the same way, within 10 days, but with another amount or more than 3 days off. A transfer is offered only for the same amount. Neither **Match** nor **Add as new** is chosen for you, and the two buttons for all rows leave these alone. Where the amounts differ, choose **Match and change the amount from … to …** (the bank's amount, which is what really moved), **Match and keep …**, or **Add as new**. A reconciled entry, or one with several splits, can only keep its amount. With one split, the split changes with the amount.
 - **Same bank ID, different amount**: choose **Skip** or **Add as new**.
 - **Already on an entry in another account**: choose **Skip** or **Add as new**.
+
+For either kind of possible match, the account and local date appear when an import created the entry on that account. **Suggested: match** means the date, amount and payee agree. You still choose.
 
 **Match** puts the row's ID and posted date on the existing entry. It is marked **✓ cleared** if it was not already reconciled. **Add as new** adds the row as an entry. Added rows can have a category; press the category button on the row. A category box whose text matches none of your categories blocks **Import**. The row shows a red flag quoting the text, with a list to choose from, **Create** and **Clear the box**; **Show me** by the Import button lists only those rows.
 

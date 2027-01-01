@@ -70,7 +70,10 @@ const dialogBox = () => document.querySelector('dialog');
 test('ticking is saved at once; Done records a dated line that shows in the register in date order', async () => {
   const s = await page();
   assert.equal(named(s, 'statementDate').value, today());
+  assert.match(s.root.textContent, /Type the balance the bank shows/);
   await fill(s, '2026-01-31', '75');
+  assert.match(s.root.textContent, /Balance the bank shows on 2026-01-31/);
+  assert.match(s.root.textContent, /The difference is not zero/);
   assert.deepEqual(totals(s),
     { 'Bank balance': '$75.00', 'Reconciled and ticked': '$100.00', Difference: '-$25.00' });
   assert.equal(action(s, 'finish').disabled, true);

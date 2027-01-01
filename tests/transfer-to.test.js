@@ -197,10 +197,16 @@ const choose = async id => {
   await settle();
 };
 
+test('ordinary purchases have no transfer action on the card', async () => {
+  const s = await page(register(entry('a', 'chk', '2026-02-01', -4000, { payee: 'Example Pharmacy' })));
+  assert.equal(s.root.querySelector('[name=group-transfer]'), null);
+});
+
 test('a card says Transfer to…, shows what would happen, and writes only when confirmed', async () => {
-  const s = await page(register(entry('a', 'chk', '2026-02-01', -4000), entry('b', 'chk', '2026-03-01', -6000),
+  const s = await page(register(entry('a', 'chk', '2026-02-01', -4000, { payee: 'ATM Withdrawal transfer' }), entry('b', 'chk', '2026-03-01', -6000, { payee: 'ATM Withdrawal transfer' }),
     entry('c', 'cash', '2026-02-01', 4000, { payee: 'Pocket money' })));
   const card = () => s.root.querySelectorAll('.budget-row').find(li => li.textContent.includes('ATM Withdrawal'));
+  assert.match(s.root.textContent, /Set category… saves/);
   await press(buttonNamed(card(), 'Transfer to…'));
   await choose('cash');
   assert.match(top().textContent, /Mark 2 transfers\?/);
@@ -213,7 +219,7 @@ test('a card says Transfer to…, shows what would happen, and writes only when 
 });
 
 test('money in says Transfer from…, and a new cash account can be made on the spot', async () => {
-  const s = await page(register(entry('a', 'chk', '2026-02-01', 4000, { payee: 'Till' })));
+  const s = await page(register(entry('a', 'chk', '2026-02-01', 4000, { payee: 'Till transfer' })));
   const card = () => s.root.querySelectorAll('.budget-row').find(li => li.textContent.includes('Till'));
   await press(buttonNamed(card(), 'Transfer from…'));
   await press(document.querySelector('[name=new-account]'));
@@ -240,7 +246,7 @@ test('ticked entries have Transfer… too', async () => {
 });
 
 test('adding to a card that has no imports still warns about a later one; cash does not', async () => {
-  const base = register(entry('a', 'chk', '2026-02-01', -4000));
+  const base = register(entry('a', 'chk', '2026-02-01', -4000, { payee: 'Cash transfer' }));
   const s = await page({ ...base, accounts: [...base.accounts, account('card', 'Card', 'credit')] });
   await press(s.root.querySelector('[name=group-transfer]'));
   await choose('card');

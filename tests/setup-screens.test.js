@@ -151,7 +151,7 @@ test('the import is linked, the way back is offered, and the step survives a rel
 test('pairs are made only when pressed, after saying what is left behind', async () => {
   const s = await page();
   await step(s, 'transfers');
-  assert.match(text(s), /1 likely, 0 to check, 0 unmatched/);
+  assert.match(text(s), /1 likely transfer\. No transfers to check\. 0 unmatched transfers/);
   assert.match(text(s), /You can take this back with Unmark, under Marked transfers/);
   await press(action(s, 'pair'));
   assert.match(document.querySelector('dialog[open]').textContent, /Payee "Transfer in"/);
@@ -208,7 +208,7 @@ test('starter categories are offered to a register with none', async () => {
   await step(s, 'payees');
   await tick(named('starter-0'), false);
   await press(buttonNamed(s.root, 'Add these categories'));
-  assert.match(s.root.querySelector('.setup-body').children[1].textContent, /categories added/);
+  assert.match(text(s), /categories added/);
   const names = live(await s.data(), 'categories').map(c => c.name);
   assert.ok(names.includes('Fuel') && !names.includes('Groceries'));
 });
@@ -220,10 +220,13 @@ test('repeating payments are chosen, with their amounts, and set up', async () =
   assert.match(li.textContent, /Monthly\. \$15\.99 each time\. \$191\.88 a year/);
   const box = li.querySelector('input[type=checkbox]');
   if (!box.checked) {
-    assert.match(li.textContent, /Seems to have stopped/);
+    assert.match(li.textContent, /No payment since .*more than the usual gap ago/);
     await tick(box, true);
   }
   await tick(cardFor(s, 'Invented Grocer').querySelector('input[type=checkbox]'), false);
+  await tick(box, false);
+  assert.equal(action(s, 'rules').disabled, true);
+  await tick(box, true);
   type(li.querySelector('input[type=text]'), '17.00');
   assert.match(text(s), /Chosen: 1 item\. A year: \$204\.00 out/);
   await press(action(s, 'rules'));
@@ -238,6 +241,7 @@ test('proposals: coverage said, scaled or as is, typed amounts, leave out, and e
     prepare: ({ ok, ids }) => ok(R.setYearBudget, { categoryId: ids.food, year: 2027, cents: 999900 }),
   });
   await step(s, 'budget');
+  assert.match(text(s), /Scale to twelve months\?/);
   assert.match(text(s), /10 months of 2026/);
   assert.match(text(s), /2027 already has \$9,999\.00 a year/);
   assert.equal(named('line-0').value, '40.00');
@@ -380,7 +384,7 @@ test('budget requires review of positive card spending and offers category maint
   await tick(named('review-card-0'), true);
   assert.equal(action(s, 'write').disabled, false);
   assert.ok(buttonNamed(s.root, 'Rename'));
-  assert.ok(buttonNamed(s.root, 'Delete'));
+  assert.equal(buttonNamed(s.root, 'Delete'), null);
   assert.ok(s.root.querySelector('.setup-body').querySelectorAll('summary').some(one => /Not proposed.*1/.test(one.textContent)));
 });
 
@@ -404,7 +408,7 @@ test('removing the displayed year clears its overrides only after confirmation',
 test('matching feedback follows the matching buttons', async () => {
   const s = await page();
   await step(s, 'transfers');
-  assert.match(text(s), /1 likely, 0 to check, 0 unmatched/);
+  assert.match(text(s), /1 likely transfer\. No transfers to check\. 0 unmatched transfers/);
   assert.match(text(s), /You can take this back with Unmark, under Marked transfers/);
   await press(action(s, 'pair'));
   assert.match(document.querySelector('dialog[open]').textContent, /Payee "Transfer in"/);
@@ -456,4 +460,70 @@ test('writing keeps the editor open until confirmation and redraws once', async 
   assert.ok(body.contains(editor) && editor.open);
   await confirm();
   assert.equal(draws, 1);
+});
+
+const reviewNext = () => answer('Review amount');
+const saveNext = () => press(buttonNamed(document.querySelectorAll('dialog[open]').at(-1), 'Write these'));
+
+test('step 5 copies the annual budget and month exceptions', async () => {
+  const s = await page({ prepare: async ({ ok, ids }) => {
+    await ok(R.setYearBudget, { categoryId: ids.food, year: 2026, cents: 12001 });
+    await ok(R.setMonthBudget, { categoryId: ids.food, month: '2026-03', cents: 321 });
+  } });
+  await step(s, 'budget');
+  await press(buttonNamed(s.root, 'Set 2027 amount for Groceries'));
+  await reviewNext();
+  await saveNext();
+  const data = await s.data();
+  assert.equal(live(data, 'annualBudgets').find(one => one.id.startsWith('ab:2027:')).annualCents, 12001);
+  assert.equal(live(data, 'budgetMonths').find(one => one.id.startsWith('bm:2027-03:')).budgetedCents, 321);
+});
+
+test('step 5 reports missing copy and accepts a yearly amount with a remainder', async () => {
+  const s = await page();
+  await step(s, 'budget');
+  await press(buttonNamed(s.root, 'Set 2027 amount for Groceries'));
+  await reviewNext();
+  assert.match(document.body.textContent, /there is no budget to copy/);
+  await press(buttonNamed(document.querySelectorAll('dialog[open]').at(-1), 'Done'));
+  named('next-method').value = 'year';
+  named('next-method').fire('change');
+  named('next-annual').value = '120.01';
+  named('next-remainder').value = '5';
+  await reviewNext();
+  await saveNext();
+  const [record] = live(await s.data(), 'annualBudgets');
+  assert.equal(record.annualCents, 12001);
+  assert.equal(record.remainderMonth, 5);
+});
+
+test('step 5 replaces typed months under Keep after a budget change', async () => {
+  const s = await page({ prepare: async ({ ok, ids }) => {
+    await ok(R.setMonthBudget, { categoryId: ids.food, month: '2027-04', cents: 5000 });
+  } });
+  await step(s, 'budget');
+  await press(buttonNamed(s.root, 'Set 2027 amount for Groceries'));
+  named('next-method').value = 'months';
+  named('next-method').fire('change');
+  named('next-month-4').value = '4.56';
+  await s.ok(R.setYearBudget, { categoryId: s.ids.food, year: 2027, cents: 12000, clear: false });
+  await reviewNext();
+  await saveNext();
+  const preview = document.querySelectorAll('dialog[open]').at(-1);
+  assert.match(preview.textContent, /changed while you were choosing/);
+  await press(buttonNamed(preview, 'Cancel'));
+  await reviewNext();
+  await saveNext();
+  const [record] = live(await s.data(), 'budgetMonths');
+  assert.match(record.id, /^bm:2027-04:/);
+  assert.equal(record.budgetedCents, 456);
+});
+
+test('year review route opens step 5 for a budget-only source year', async () => {
+  const s = await page({ hash: '#setup/2024/budget', prepare: async ({ ok, ids }) => {
+    await ok(R.setYearBudget, { categoryId: ids.food, year: 2024, cents: 12000 });
+  } });
+  assert.match(text(s), /proposed 2025 budget/);
+  await step(s, 'year');
+  assert.equal(named('sourceYear').value, '2024');
 });

@@ -5,7 +5,7 @@ Reconciling checks an account's register against what the bank or card company s
 ## How to reconcile an account
 
 1. Open the account and press **Reconcile**.
-2. Give the **Balance the bank shows**. For a credit card or loan this box reads **Amount owed the bank shows**. The **Statement date** starts as today; change it if you like.
+2. Give the **Balance the bank shows** on the date in the label (day/month/year). Changing the statement date updates the label. A note beside **Done** explains why it is disabled. For a credit card or loan this box reads **Amount owed the bank shows**. The **Statement date** starts as today; change it if you like.
 3. Tick each entry that has appeared at the bank. A tick is saved at once, so you can leave and come back.
 4. Watch the three figures: **Bank balance**, **Reconciled and ticked** (the opening balance with everything reconciled or ticked), and **Difference**.
 5. When the difference is $0.00, press **Done**. The ticked entries become reconciled.

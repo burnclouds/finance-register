@@ -176,7 +176,7 @@ test('the payment-app export suggests the payment-app type', async () => {
   const s = await page();
   await s.go('#import');
   await giveFile(APP_CSV, 'app.csv');
-  type(named('institution'), 'Cash App');
+  type(named('institution'), 'Payment App');
   assert.equal(named('newType').value, 'wallet');
-  assert.equal(named('newName').value, 'Cash App - Payment app');
+  assert.equal(named('newName').value, 'Payment App - Payment app');
 });

@@ -1107,6 +1107,8 @@ export function openSaving({
     }
     return {
       state: 'ready',
+      fileId,
+      dirtySince: since,
       pickers,
       writing: writing > 0,
       colour: writing ? 'green' : dirty ? 'yellow' : 'blue',

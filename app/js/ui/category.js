@@ -1,5 +1,6 @@
 // Choosing a category by typing, with "New…" in place.
 
+import { NO_CATEGORY } from '../view.js';
 import { addCategory } from '../register.js';
 import { resolveName } from '../forms.js';
 import { searchCategories } from '../suggest.js';
@@ -90,10 +91,12 @@ export function categoryBox(app, { name, label = 'Category', text = '', onChange
   const box = combo({
     name, label, value: text,
     options: typed => [
+      ...(filter && 'no category'.includes(typed.trim().toLowerCase()) ? [{ label: 'No category', id: NO_CATEGORY }] : []),
       ...found(typed).map(c => ({ label: c.label, id: c.id })),
       ...(filter ? [] : [{ label: 'New…', action: true }]),
     ],
-    onType: typed => onChange(resolveName(found(''), typed), typed),
+    onType: typed => onChange(filter && typed.trim().toLowerCase() === 'no category'
+      ? NO_CATEGORY : resolveName(found(''), typed), typed),
     onPick: async item => {
       if (!item.action) {
         box.set(item.label);

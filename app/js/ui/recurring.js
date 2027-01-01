@@ -524,7 +524,8 @@ export function recurringScreen(app) {
         }),
         first.has(one) && skipButton(rule),
         first.has(one) && button('Delete rule', () => remove(app, rule,
-          queue(data, today()).due.filter(item => item.rule.id === rule.id).length, say)),
+          queue(data, today()).due.filter(item => item.rule.id === rule.id).length, say),
+          { class: 'button small danger' }),
         button('Skip', () => skip(app, one, say),
           { class: 'button small', 'data-action': 'skip', 'aria-label': `Skip ${label}` })));
   };
@@ -579,8 +580,8 @@ export function recurringScreen(app) {
         actions(
           button('Edit', () => ruleDialog(app, { rule }),
             { class: 'button small', 'data-action': 'edit-rule', 'aria-label': `Edit ${what}` }),
-          button('Remove', () => remove(app, rule, waiting, say),
-            { class: 'button small danger', 'data-action': 'remove-rule', 'aria-label': `Remove ${what}` })));
+          button('Delete rule', () => remove(app, rule, waiting, say),
+            { class: 'button small danger', 'data-action': 'remove-rule', 'aria-label': `Delete rule for ${what}` })));
     })));
 
     slots.answered.hidden = !found.answered.length;
