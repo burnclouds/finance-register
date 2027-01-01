@@ -312,6 +312,12 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .dot.s1 { fill: var(--sheet); stroke: var(--series-b); stroke-width: 2; }
 .chart-list { padding-left: 1.2rem; }
 
+@media screen and (width < 600px) {
+  #app > .warnings[role=status]:has(> p + .button.small) { font-size: .85rem; padding: .2rem .5rem; }
+  #app > .warnings[role=status] > p:has(+ .button.small) { display: inline; margin-right: .35rem; }
+  .new-entry { min-height: 44px; padding: .2rem .75rem; font-size: .9rem; }
+}
+
 @media (min-width: 640px) {
   .figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .entry-fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
