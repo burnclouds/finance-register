@@ -4,6 +4,8 @@ The app keeps a register for each of your accounts, and a budget by category. It
 
 With a register open and no screen selected, windows at least 900 pixels wide show Budget beside the accounts. On smaller screens, choose an account or a screen from the accounts list.
 
+In the **File** menu under **Tools**, choose **Colour** to match the system or use light or dark mode, which only changes how the app looks on this device.
+
 ## How to start a register
 On the first screen choose one of these:
 

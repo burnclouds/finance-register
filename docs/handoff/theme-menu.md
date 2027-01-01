@@ -1,0 +1,2 @@
+2027-01-01 — Added device colour preference, startup application, Tools select, manual and tests. Corrected a broken import manual anchor to rebuild Help. Refreshed service worker. Theme 4/4, help 8/8, import-screens 23/23 passed individually. Full suite skipped per scope. No open design decisions. Next: owner browser review.
+Codex usage, 2027-01-01 00:33 EST: reading missing, windows and resets unavailable.
