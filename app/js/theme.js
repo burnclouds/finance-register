@@ -1,24 +1,15 @@
+import * as theme from '../kit/theme.js';
+
 const key = 'finance-register:theme';
 
 export function themeChoice() {
-  try {
-    const choice = localStorage.getItem(key);
-    return choice === 'light' || choice === 'dark' ? choice : 'system';
-  } catch {
-    return 'system';
-  }
+  return theme.themeChoice(key);
 }
 
 export function setThemeChoice(choice) {
-  try {
-    localStorage.setItem(key, choice);
-  } catch {
-    // The current page can still apply the choice.
-  }
+  theme.setThemeChoice(key, choice);
 }
 
 export function applyTheme(choice) {
-  const root = document.documentElement;
-  if (choice === 'light' || choice === 'dark') root.dataset.theme = choice;
-  else delete root.dataset.theme;
+  theme.applyTheme(choice);
 }

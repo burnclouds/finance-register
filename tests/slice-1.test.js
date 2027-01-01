@@ -112,7 +112,7 @@ test('the vendored kit matches its hash and version', () => {
   const folder = new URL('../app/kit/', import.meta.url);
   assert.deepEqual(readdirSync(folder).sort(), [
     'KIT_HASH', 'KIT_VERSION', 'backends.js', 'envelopes.js', 'help-build.mjs', 'helptext.js', 'helpview.js', 'merge.js',
-    'records.js', 'store.js', 'sw-stamp.mjs', 'sw-template.js', 'update.js', 'updatebox.js',
+    'records.js', 'store.js', 'sw-stamp.mjs', 'sw-template.js', 'theme.js', 'update.js', 'updatebox.js',
   ]);
   assert.equal(kitHash(folder), readFileSync(new URL('KIT_HASH', folder), 'utf8').trim(), 'app/kit was edited');
   assert.equal(readFileSync(new URL('KIT_VERSION', folder), 'utf8').trim(), S.KIT_VERSION);

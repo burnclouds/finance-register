@@ -38,7 +38,7 @@ const both = (a, b) => merge(a, b, manifest, { now: t(9000) });
 // ---------------------------------------------------------------- the upgrade
 
 test('the schema version and the shape of the data are pinned together', () => {
-  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest), S.KIT_VERSION], [4, '4d9b67417d01d59c', '0.7.0']);
+  assert.deepEqual([S.SCHEMA_VERSION, shapeOf(manifest), S.KIT_VERSION], [4, '4d9b67417d01d59c', '0.8.0']);
 });
 
 test('a version 3 file opens as version 4 with every figure and mark as before, no warnings, the same every time', () => {
