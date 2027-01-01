@@ -207,7 +207,7 @@ export function bankPanel(app, redraw, saved) {
     const summary = canonical({ review, rules, remember });
     const groups = review.groups.slice().sort((a, b) =>
       Number(b.entries.some(needsChoice)) - Number(a.entries.some(needsChoice)));
-    host.append(el('h3', {}, 'Bank categories'),
+    host.append(el('h4', {}, 'Bank labels'),
       note('Tap a label to check entries or change its category.'),
       ...groups.slice(0, limit).map(compact));
     if (review.groups.length > limit) host.append(note((review.groups.length - limit) +

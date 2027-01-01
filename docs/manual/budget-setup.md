@@ -34,7 +34,7 @@ Money moved between your own accounts shows as money out of one and into another
 
 ## 3. Categories
 
-### Bank categories
+### Bank labels
 
 Tap a label to open its choices and **Show me**. Labels needing a choice come first, largest first within each group. The second line shows the proposed category or **Choose…**. A bank category is the label in the bank file. **Show me** lists the dates, accounts, payees, signed amounts, original labels and proposed changes. Open **Show more entries** for the rest. Counts cover the whole year. Entries with no label go to payee review. Entries with a category or split, reconciled or deleted entries, transfers, linked entries and balance adjustments stay as they are.
 
@@ -86,7 +86,7 @@ Under each category, the left figure shows last year's recorded amount and the r
 
 - With less than a full year, choose whether to scale up or use what was there.
 - A category where one month dominates is pointed out. If it is a yearly bill, check the amount.
-- Money without a category is not in the budget; the screen says how much.
+- Money without a category is not in the budget; the screen says how much. Press **Categorise them** to return to Categories.
 - A category that already has an amount for the new year keeps it unless you tick **Replace it**, which also removes that year's month amounts.
 
 Press **Write the 2027 budget** (the year it is for) and confirm. Amounts can be changed afterwards on the **Budget** screen.
