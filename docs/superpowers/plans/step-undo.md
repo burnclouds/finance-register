@@ -43,3 +43,8 @@ Settled:
 - Tests added: change, save, undo, then merge the saved file; data written without a record is refused and untouched; two stores on one backend; PRE_UPGRADE and BEFORE_REPAIR copies survive undo; `load()` and a new change after undo use restored data; a failed write leaves DATA and UNDO unchanged; an old-shape file-action record with `was` still undoes; `change` without the option records nothing; a second undo is refused.
 
 Owner decision (not yet made): **undo after Quick Save.** Option A: refuse the step undo once the change has been saved. Option B: undo as a new edit, with new times and deletion marks, so the saved file stays correct when merged.
+
+## Decided (owner, 2026-01-01): option A
+- Saving clears the step. When a save writes the register (Quick Save or any `lastSaved` write), the UNDO record is removed in the same write. Undo after a save is refused with "Saved; this change can no longer be undone." (a new refusal code, e.g. `saved`).
+- Implement the clear in the save path (`setLastSaved` / the device write that records lastSaved), so it is one atomic write with the save.
+- Tests: change, save, undo is refused and data untouched; change, undo works; change, save, change, undo reverses only the second change.
