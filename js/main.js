@@ -3,6 +3,9 @@
 import { indexedDBBackend, openStore } from '../kit/store.js';
 import { APP_ID, manifest } from './schema.js';
 import { startApp } from './ui/start.js';
+import { applyTheme, themeChoice } from './theme.js';
+
+applyTheme(themeChoice());
 
 const folder = new URL('.', location.href).pathname;
 const store = openStore({ manifest, backend: indexedDBBackend({ app: APP_ID, folder }) });

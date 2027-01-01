@@ -1,7 +1,8 @@
 // The File menu, and handing a file to the browser.
 
-import { button, el } from './dom.js';
+import { button, el, field, select } from './dom.js';
 import { helpLink } from './helplink.js';
+import { applyTheme, setThemeChoice, themeChoice } from '../theme.js';
 
 // The text as a file.
 export function download(text, name, type = 'application/json') {
@@ -32,6 +33,13 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     work();
   });
   const help = helpLink('Help', { class: 'button' });
+  const colour = select('theme', [
+    ['system', 'Match the system'], ['light', 'Light'], ['dark', 'Dark'],
+  ], themeChoice());
+  colour.addEventListener('change', () => {
+    setThemeChoice(colour.value);
+    applyTheme(colour.value);
+  });
   const items = [
     item('Open a file', open),
     // Without pickers a save is always a new download, which is what Quick Save does.
@@ -82,7 +90,7 @@ export function fileMenu({ pickers, open, saveAs, saveCopy, importFile, undo, re
     restoreItem,
     driveGroup,
     el('div', { class: 'menu-tools', role: 'group', 'aria-label': 'Tools' },
-      importItem, helpLink('Help', { class: 'button' })),
+      importItem, help, field('Colour', colour)),
     !pickers && el('p', { class: 'note' },
       'Quick Save downloads a dated file. On another device, or after working elsewhere, open the newest file first.'),
     el('p', { class: 'note' },
