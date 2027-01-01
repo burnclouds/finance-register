@@ -303,6 +303,11 @@ test('Edit on the budget chart’s entries opens the paycheck', async () => {
   const s = await page('#budget', grossPaid);
   const line = all(s.root, '.budget-row').find(r => /Gross pay/.test(r.textContent));
   click(buttonNamed(line, 'By month'));
+  const year = Number(all(s.root, 'h2').find(h => /^\d{4}$/.test(h.textContent)).textContent);
+  const direction = year > 2026 ? 'Previous year' : 'Next year';
+  for (let i = 0; i < Math.abs(year - 2026); i += 1) {
+    click(all(s.root, 'button').find(b => b.getAttribute('aria-label') === direction));
+  }
   click(all(s.root, 'button').find(b => b.getAttribute('aria-label') === 'Entries of March 2026'));
   click(all(s.root, 'button').find(b => b.getAttribute('aria-label') === 'Edit 2026-03-06 Example Co'));
   await settle(() => paycheckWindow());
